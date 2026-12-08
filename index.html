@@ -1,0 +1,67 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BNB Flash Loan Manager</title>
+<style>
+body{background:#0b1424;color:white;font-family:Tahoma;text-align:center;padding:15px}
+.card{background:#192941;padding:18px;margin:15px 0;border-radius:15px}
+button{background:#1769e0;color:white;border:0;padding:13px;border-radius:10px;margin:5px}
+input{padding:12px;width:80%;margin:7px;border-radius:8px}
+p{color:#aabbd0}
+</style>
+</head>
+<body>
+<h2>BNB Flash Loan Manager</h2>
+<p>Venus Network | BNB Chain</p>
+
+<div class="card">
+<h3>وضعیت ربات</h3>
+<p id="status">آماده بررسی</p>
+<button onclick="check()">بررسی اتصال Venus</button>
+</div>
+
+<div class="card">
+<h3>استراتژی‌ها</h3>
+<p>Liquidation Scanner</p>
+<p>Debt / Arbitrage Scanner</p>
+<p>حالت فعلی: فقط آزمایشی</p>
+</div>
+
+<div class="card">
+<h3>محاسبه سود</h3>
+<input id="a" type="number" placeholder="ارزش وثیقه دریافتی">
+<input id="b" type="number" placeholder="مبلغ بازپرداخت">
+<input id="c" type="number" placeholder="کارمزد و گس">
+<button onclick="calc()">محاسبه سود</button>
+<h3 id="profit">0 دلار</h3>
+</div>
+
+<div class="card">
+<p>اجرای تراکنش واقعی غیرفعال است.</p>
+<p>هیچ کلید خصوصی یا عبارت بازیابی وارد نکن.</p>
+</div>
+
+<script>
+async function check(){
+document.getElementById('status').innerText='در حال بررسی...';
+try{
+let r=await fetch('https://api.venus.io/markets?chainId=56&limit=1');
+if(!r.ok) throw Error();
+await r.json();
+document.getElementById('status').innerText='اتصال API برقرار شد';
+}catch(e){
+document.getElementById('status').innerText='اتصال برقرار نشد؛ بعداً بررسی کن';
+}
+}
+function calc(){
+let a=Number(document.getElementById('a').value)||0;
+let b=Number(document.getElementById('b').value)||0;
+let c=Number(document.getElementById('c').value)||0;
+document.getElementById('profit').innerText=(a-b-c).toFixed(2)+' دلار';
+}
+</script>
+</body>
+</html>
