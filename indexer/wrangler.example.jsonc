@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bnb-venus-readonly-indexer",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": true,
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bnb-venus-index",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "vars": {
+    "CHUNK_BLOCKS": "100"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
