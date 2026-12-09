@@ -120,9 +120,17 @@ async function autoScan(){
    let lastError;
    for(let attempt=0;attempt<3;attempt++){
     try{return await rpc("eth_getLogs",[filter]);}
-    catch(e){lastError=e;await sleep(900*(attempt+1));}
+    catch(e){
+     lastError=e;
+     const msg=String(e.message||e).toLowerCase();
+     // A quota/rate-limit response is not a block-range error. Splitting would multiply requests.
+     if(/limit exceeded|rate.?limit|too many requests|http 429|quota/.test(msg)){
+      throw new Error("محدودیت سهمیه یا تعداد درخواست RPC در eth_getLogs: "+e.message+"؛ اسکن متوقف شد تا درخواست‌های بیشتر باعث تشدید محدودیت نشوند.");
+     }
+     if(attempt<2) await sleep(1500*(attempt+1));
+    }
    }
-   // If the provider caps log-range/result size, split the block interval and retry smaller requests.
+   // Split only for genuine block-range/result-size errors, never for quota/rate limits.
    if(depth<6 && end>start){
     const mid=Math.floor((start+end)/2);
     const left=await resilientLogs(start,mid,depth+1);
