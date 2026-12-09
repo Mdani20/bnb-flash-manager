@@ -123,10 +123,12 @@ async function autoScan(){
   setStatus("در حال دریافت فهرست بازارهای Venus…");
   const marketData=await apiMarkets(limit);const markets=marketData.items;if(!markets.length)throw new Error("از API بازار معتبر مربوط به Venus Core Pool در BNB Chain دریافت نشد. پاسخ API باید بررسی شود.");
   const marketList=document.getElementById("marketList");
-  marketList.textContent="بازارهای معتبر دریافت‌شده ("+markets.length+" از "+marketData.total+" بازار کل): "+markets.map(m=>m.symbol||m.name).join(" · ");
+  const marketsWithBorrowers=markets.filter(m=>m.borrowerCount>0);
+  const reportedBorrowers=markets.reduce((sum,m)=>sum+m.borrowerCount,0);
+  marketList.textContent="بازارهای Venus Core Pool: "+markets.length+" بازار از "+marketData.total+" بازار کل BNB Chain. بازارهای دارای borrowerCount مثبت: "+marketsWithBorrowers.length+"؛ مجموع شمارنده‌های گزارش‌شده: "+reportedBorrowers+". فهرست: "+markets.map(m=>(m.symbol||m.name)+(m.borrowerCount>0?" ("+m.borrowerCount+" وام‌گیرنده)":"")).join(" · ");
   const latest=Number(BigInt(await rpc("eth_blockNumber",[])));
   const from=Math.max(0,latest-blocks);
-  document.getElementById("mMarkets").textContent=markets.length+" / "+marketData.total;
+  document.getElementById("mMarkets").textContent=markets.length+" Core / "+marketData.total+" کل";
   setStatus("در حال جست‌وجوی Borrow eventها از بلاک "+from+" تا "+latest+"…");
   const found=new Set();let eventCount=0;const addresses=markets.map(m=>m.address);
   // Small block windows reduce public-RPC getLogs range failures.
