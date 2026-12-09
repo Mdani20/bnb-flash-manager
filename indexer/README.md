@@ -14,13 +14,15 @@ This folder is the backend indexing milestone for BNB Flash Manager. It is delib
 
 The intended event set is `Mint`, `Redeem`, `Borrow`, and `RepayBorrow`. These capture accounts interacting with the vToken markets more comprehensively than Borrow-only scanning.
 
-**Important implementation gate:** before deploying, fill the four `EVENT_TOPICS` values in `worker.js` from the canonical BNB Core vToken ABI. The worker intentionally refuses to advance its cursor until all four are valid. Do not guess event topic hashes.
+The four event topics in `worker.js` are set for the canonical vToken event signatures: `Mint(address,uint256,uint256,uint256)`, `Redeem(address,uint256,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, and `RepayBorrow(address,address,uint256,uint256,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
 
 ## D1 setup
 
 Run `schema.sql` against a new D1 database.
 
 ## Worker bindings and variables
+
+A sample Wrangler configuration is provided in `wrangler.example.jsonc`. It deliberately contains a placeholder D1 database ID; replace it with the ID of the D1 database you create.
 
 Required:
 - `DB`: D1 database binding.
@@ -49,4 +51,4 @@ Suggested Cron Trigger: every 5 minutes (`*/5 * * * *`). Each run indexes one bo
 
 ## Current milestone
 
-This is a deployment blueprint and guarded indexer scaffold. It is not yet live or connected to the existing Cloudflare Worker. Do not enable the Cron Trigger until the ABI topics and start block have been verified.
+The code and D1 schema are committed, but the service is not yet live or connected to the existing Cloudflare Worker. Do not enable the Cron Trigger until the D1 binding, RPC secret, admin secret, and historical start block are configured. Start with a conservative chunk size and confirm RPC quota behavior.
