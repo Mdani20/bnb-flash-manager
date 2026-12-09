@@ -1,0 +1,210 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BNB Flash Manager - Liquidation Scanner</title>
+<style>
+body{margin:0;background:#0b1220;color:#e8eefc;font-family:Tahoma,Arial;padding:22px}
+.wrap{max-width:850px;margin:auto}
+h1{color:#63e6be}
+.card{background:#151f32;padding:20px;border-radius:14px;margin:16px 0}
+textarea{width:100%;height:130px;box-sizing:border-box;background:#0b1220;color:white;border:1px solid #35445f;border-radius:9px;padding:12px;font:14px monospace}
+button{background:#16a085;color:white;border:0;padding:13px 22px;border-radius:9px;font-weight:bold;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.5}
+.note{color:#aab8d0;line-height:1.9;font-size:13px}
+.status{margin-top:14px;color:#63e6be}
+.result{border:1px solid #35445f;padding:14px;border-radius:10px;margin-top:12px;direction:ltr;text-align:left;overflow-wrap:anywhere}
+.good{color:#63e6be}.bad{color:#ff7777}.warn{color:#ffd166}
+a{color:#63b3ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BNB Flash Manager</h1>
+  <h2>Liquidation Scanner</h2>
+
+  <div class="card">
+    <p>بررسی سلامت حساب‌های Venus - شبکه BNB Chain</p>
+    <textarea id="wallets" placeholder="آدرس کیف پول‌ها را وارد کن؛ هر آدرس در یک خط"></textarea>
+    <button id="scan" onclick="scanWallets()">بررسی آدرس‌ها</button>
+    <div id="status" class="status">آماده اتصال به BNB Chain</div>
+  </div>
+
+  <div class="card">
+    <h3>نتایج بررسی</h3>
+    <div id="results" class="note">هنوز آدرسی بررسی نشده است.</div>
+  </div>
+
+  <div class="card note">
+    <b>حالت امن:</b> این ابزار فقط اطلاعات عمومی بلاکچین را می‌خواند.
+    هیچ کیف پولی متصل نمی‌شود، امضایی درخواست نمی‌شود و تراکنشی ارسال نمی‌شود.
+    این نسخه آدرس‌ها را خودش کشف نمی‌کند؛ فقط آدرس‌های واردشده را بررسی می‌کند.
+  </div>
+</div>
+
+<script>
+const RPCS = [
+  "https://bsc-dataseed.binance.org/",
+  "https://bsc-dataseed1.binance.org/",
+  "https://bsc-dataseed2.binance.org/"
+];
+
+const COMPTROLLER = "0xfD36E2c2a6789Db23113685031d7F16329158384";
+const SELECTOR = "0x5ec88c79";
+
+async function rpcCall(url, method, params) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({
+      jsonrpc:"2.0",
+      id:1,
+      method,
+      params
+    })
+  });
+
+  if (!response.ok) throw new Error("RPC HTTP " + response.status);
+
+  const data = await response.json();
+  if (data.error) throw new Error(data.error.message || "RPC error");
+  return data.result;
+}
+
+async function callWithFallback(method, params) {
+  let lastError;
+
+  for (const rpc of RPCS) {
+    try {
+      return await rpcCall(rpc, method, params);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error("اتصال RPC برقرار نشد");
+}
+
+function toUsd(raw) {
+  return Number(raw) / 1e18;
+}
+
+function addResult(address, html) {
+  const div = document.createElement("div");
+  div.className = "result";
+  div.innerHTML = html;
+  document.getElementById("results").appendChild(div);
+}
+
+async function scanWallets() {
+  const button = document.getElementById("scan");
+  const status = document.getElementById("status");
+  const results = document.getElementById("results");
+
+  const addresses = [...new Set(
+    document.getElementById("wallets").value
+      .split(/[\s,;]+/)
+      .map(x => x.trim())
+      .filter(Boolean)
+  )];
+
+  if (!addresses.length) {
+    status.textContent = "اول حداقل یک آدرس وارد کن.";
+    return;
+  }
+
+  const invalid = addresses.filter(
+    x => !/^0x[a-fA-F0-9]{40}$/.test(x)
+  );
+
+  if (invalid.length) {
+    status.textContent = "یک یا چند آدرس نامعتبر است.";
+    return;
+  }
+
+  button.disabled = true;
+  results.innerHTML = "";
+  status.textContent = "در حال اتصال به شبکه...";
+
+  try {
+    const chainId = await callWithFallback("eth_chainId", []);
+
+    if (chainId !== "0x38") {
+      throw new Error("شبکه انتخاب‌شده BNB Chain نیست.");
+    }
+
+    for (let i = 0; i < addresses.length; i++) {
+      const address = addresses[i];
+      status.textContent =
+        `در حال بررسی ${i + 1} از ${addresses.length}`;
+
+      try {
+        const encodedAddress = address
+          .slice(2)
+          .toLowerCase()
+          .padStart(64, "0");
+
+        const data = SELECTOR + encodedAddress;
+
+        const raw = await callWithFallback("eth_call", [
+          {
+            to: COMPTROLLER,
+            data: data
+          },
+          "latest"
+        ]);
+
+        if (!raw || raw.length < 194) {
+          throw new Error("پاسخ قرارداد کامل نیست.");
+        }
+
+        const errorCode = BigInt("0x" + raw.slice(2, 66));
+        const liquidity = BigInt("0x" + raw.slice(66, 130));
+        const shortfall = BigInt("0x" + raw.slice(130, 194));
+
+        if (errorCode !== 0n) {
+          addResult(address,
+            `<b>${address}</b><p class="warn">خطای محاسبه قرارداد: ${errorCode}</p>`
+          );
+          continue;
+        }
+
+        const liquidityUsd = toUsd(liquidity);
+        const shortfallUsd = toUsd(shortfall);
+
+        if (shortfall > 0n) {
+          addResult(address, `
+            <b>${address}</b>
+            <p class="bad">⚠️ Shortfall مثبت؛ حساب در وضعیت قابل لیکوییدشدن</p>
+            <p>Shortfall: $${shortfallUsd.toFixed(6)}</p>
+            <p>Liquidity: $${liquidityUsd.toFixed(6)}</p>
+            <a target="_blank" href="https://bscscan.com/address/${address}">مشاهده در BscScan</a>
+          `);
+        } else {
+          addResult(address, `
+            <b>${address}</b>
+            <p class="good">✓ در این بررسی Shortfall ندارد</p>
+            <p>Liquidity: $${liquidityUsd.toFixed(6)}</p>
+            <p>Shortfall: $0</p>
+            <a target="_blank" href="https://bscscan.com/address/${address}">مشاهده در BscScan</a>
+          `);
+        }
+      } catch (error) {
+        addResult(address,
+          `<b>${address}</b><p class="bad">خطا: ${error.message}</p>`
+        );
+      }
+    }
+
+    status.textContent = "بررسی تمام شد.";
+  } catch (error) {
+    status.textContent = "خطای اتصال: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+</script>
+</body>
+</html>
