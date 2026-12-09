@@ -19,6 +19,7 @@
 <button id="autoBtn" onclick="autoScan()">کشف خودکار و بررسی</button>
 </div>
 <div id="status" class="status">آماده. این ابزار فقط داده عمومی می‌خواند.</div>
+<div id="marketList" class="muted small" style="margin-top:10px">فهرست بازارها پس از دریافت نمایش داده می‌شود.</div>
 <div class="grid" style="margin-top:14px">
 <div class="metric"><b id="mMarkets">—</b><span>بازارهای خوانده‌شده</span></div>
 <div class="metric"><b id="mEvents">—</b><span>رویدادهای Borrow پیدا شده</span></div>
@@ -55,11 +56,24 @@ async function rpc(method,params){
 }
 async function apiMarkets(limit){
  const url=API+"/markets?chainId=56&limit="+encodeURIComponent(limit)+"&page=0";
- const r=await fetch(url);if(!r.ok)throw new Error("Venus API HTTP "+r.status);
+ const r=await fetch(url,{headers:{"accept-version":"stable"}});
+ if(!r.ok)throw new Error("Venus API HTTP "+r.status);
  const j=await r.json();
  const arr=Array.isArray(j)?j:(j.result||j.markets||j.data||[]);
- if(!Array.isArray(arr))throw new Error("ساختار پاسخ بازارها قابل شناسایی نیست");
- return arr.map(m=>({name:m.name||m.symbol||m.underlyingSymbol||"Market",address:m.address||m.vTokenAddress||m.vToken||m.marketAddress})).filter(m=>/^0x[a-fA-F0-9]{40}$/.test(m.address||""));
+ if(!Array.isArray(arr))throw new Error("ساختار پاسخ بازارها قابل شناسایی نیست؛ کلیدهای پاسخ: "+Object.keys(j||{}).join(", "));
+ const valid=arr.filter(m=>
+  /^0x[a-fA-F0-9]{40}$/.test(m.address||"") &&
+  String(m.chainId||"56")==="56" &&
+  (!m.poolComptrollerAddress || m.poolComptrollerAddress.toLowerCase()===COMPTROLLER.toLowerCase()) &&
+  m.isListed!==false
+ ).map(m=>({
+  name:m.name||m.symbol||m.underlyingSymbol||"Market",
+  symbol:m.symbol||m.underlyingSymbol||"",
+  address:ethers.getAddress(m.address),
+  borrowerCount:Number(m.borrowerCount||0),
+  isListed:m.isListed!==false
+ }));
+ return {items:valid,total:Number(j.total??valid.length),page:Number(j.page??0),limit:Number(j.limit??limit)};
 }
 async function accountLiquidity(address){
  const data=LIQ_SELECTOR+address.slice(2).toLowerCase().padStart(64,"0");
@@ -107,10 +121,12 @@ async function autoScan(){
   if(!window.ethers)throw new Error("کتابخانه ethers بارگذاری نشد؛ اتصال اینترنت/CDN را بررسی کن.");
   const chain=await rpc("eth_chainId",[]);if(chain!=="0x38")throw new Error("RPC به شبکه BNB Chain متصل نیست.");
   setStatus("در حال دریافت فهرست بازارهای Venus…");
-  const markets=await apiMarkets(limit);if(!markets.length)throw new Error("از API بازار معتبری دریافت نشد. پاسخ API باید بررسی شود.");
+  const marketData=await apiMarkets(limit);const markets=marketData.items;if(!markets.length)throw new Error("از API بازار معتبر مربوط به Venus Core Pool در BNB Chain دریافت نشد. پاسخ API باید بررسی شود.");
+  const marketList=document.getElementById("marketList");
+  marketList.textContent="بازارهای معتبر دریافت‌شده ("+markets.length+" از "+marketData.total+" بازار کل): "+markets.map(m=>m.symbol||m.name).join(" · ");
   const latest=Number(BigInt(await rpc("eth_blockNumber",[])));
   const from=Math.max(0,latest-blocks);
-  document.getElementById("mMarkets").textContent=markets.length;
+  document.getElementById("mMarkets").textContent=markets.length+" / "+marketData.total;
   setStatus("در حال جست‌وجوی Borrow eventها از بلاک "+from+" تا "+latest+"…");
   const found=new Set();let eventCount=0;const addresses=markets.map(m=>m.address);
   // Small block windows reduce public-RPC getLogs range failures.
