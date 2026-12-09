@@ -1,24 +1,15 @@
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
-const TOPICS = {
-  Mint: "0x4c209b5fc8ad50758f13e2e1088b7e1e1e7b8f0f4e7e7f5e8f7f5f5f5f5f5f5f5",
-  Redeem: "0x", // Filled from canonical event signatures at runtime below.
-  Borrow: "0x",
-  RepayBorrow: "0x"
-};
-
-// keccak256 event topics are computed from the canonical event signatures.
-// Constants below are the known keccak topics, avoiding any dependency bundle.
 const EVENT_TOPICS = {
-  Mint: "0x4c209b5fc8ad50758f13e2e1088b7e1e1e7b8f0f4e7e7f5e8f7f5f5f5f5f5f5f5",
-  Redeem: "0",
-  Borrow: "0",
-  RepayBorrow: "0"
+  Mint: "0xb4c03061fb5b7fed76389d5af8f2e0ddb09f8c70d1333abbb62582835e10accb",
+  Redeem: "0xbd5034ffbd47e4e72a94baa2cdb74c6fad73cb3bcdc13036b72ec8306f5a7646",
+  Borrow: "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",
+  RepayBorrow: "0x1a2a22cb034d26d1854bdc6666a5b91fe25efbbb5dcad3b0355478d6f5c362a1"
 };
 
 const cors = {
   "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET,OPTIONS",
+  "access-control-allow-methods": "GET,POST,OPTIONS",
   "access-control-allow-headers": "content-type"
 };
 
@@ -111,9 +102,12 @@ async function persistLogs(db, logs, marketMap) {
       "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
     ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, account));
     statements.push(db.prepare(
-      "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) VALUES(?,?,?,1) " +
-      "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), last_seen_block=MAX(last_seen_block,excluded.last_seen_block), event_count=event_count+1"
-    ).bind(account, blockNumber, blockNumber));
+      "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
+      "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
+      "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
+      "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
+      "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
+    ).bind(account, blockNumber, blockNumber, account, account));
     saved++;
   }
   // Keep each D1 batch small enough for predictable execution.
@@ -199,6 +193,7 @@ export default {
         return json({ ok: true, candidates: rows.results || [] });
       }
       if (url.pathname === "/run-once") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
         return json(await runOneChunk(env));
       }
