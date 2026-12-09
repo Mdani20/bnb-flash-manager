@@ -1,210 +1,145 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BNB Flash Manager - Liquidation Scanner</title>
+<title>BNB Flash Manager — Borrower Radar</title>
 <style>
-body{margin:0;background:#0b1220;color:#e8eefc;font-family:Tahoma,Arial;padding:22px}
-.wrap{max-width:850px;margin:auto}
-h1{color:#63e6be}
-.card{background:#151f32;padding:20px;border-radius:14px;margin:16px 0}
-textarea{width:100%;height:130px;box-sizing:border-box;background:#0b1220;color:white;border:1px solid #35445f;border-radius:9px;padding:12px;font:14px monospace}
-button{background:#16a085;color:white;border:0;padding:13px 22px;border-radius:9px;font-weight:bold;cursor:pointer;margin-top:12px}
-button:disabled{opacity:.5}
-.note{color:#aab8d0;line-height:1.9;font-size:13px}
-.status{margin-top:14px;color:#63e6be}
-.result{border:1px solid #35445f;padding:14px;border-radius:10px;margin-top:12px;direction:ltr;text-align:left;overflow-wrap:anywhere}
-.good{color:#63e6be}.bad{color:#ff7777}.warn{color:#ffd166}
-a{color:#63b3ff}
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font-family:Tahoma,Arial;padding:18px}.wrap{max-width:1000px;margin:auto}h1{color:#63e6be;margin-bottom:6px}.sub,.muted{color:#aab8d0;line-height:1.9}.card{background:#151f32;border:1px solid #263650;padding:18px;border-radius:14px;margin:15px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{background:#16a085;color:white;border:0;padding:12px 18px;border-radius:9px;font-weight:bold;cursor:pointer}button:disabled{opacity:.5;cursor:wait}input{background:#0b1220;color:white;border:1px solid #35445f;border-radius:8px;padding:11px;max-width:180px}label{color:#b9c8df;font-size:13px}.status{margin-top:12px;color:#63e6be;line-height:1.8}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.metric{background:#0d1728;padding:13px;border-radius:10px}.metric b{display:block;font-size:22px;color:#63e6be;direction:ltr;text-align:right}.metric span{color:#aab8d0;font-size:12px}.result{border:1px solid #35445f;padding:14px;border-radius:10px;margin:10px 0;direction:ltr;text-align:left;overflow-wrap:anywhere}.bad{color:#ff7777}.good{color:#63e6be}.warn{color:#ffd166}a{color:#63b3ff}.small{font-size:12px}.notice{border-right:3px solid #d7a84b;padding:9px 12px;background:#201d18;color:#e7d6aa;line-height:1.9}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:9px;border-bottom:1px solid #2a3952;text-align:right;white-space:nowrap}th{color:#9fb3d1}
 </style>
 </head>
-<body>
-<div class="wrap">
-  <h1>BNB Flash Manager</h1>
-  <h2>Liquidation Scanner</h2>
-
-  <div class="card">
-    <p>بررسی سلامت حساب‌های Venus - شبکه BNB Chain</p>
-    <textarea id="wallets" placeholder="آدرس کیف پول‌ها را وارد کن؛ هر آدرس در یک خط"></textarea>
-    <button id="scan" onclick="scanWallets()">بررسی آدرس‌ها</button>
-    <div id="status" class="status">آماده اتصال به BNB Chain</div>
-  </div>
-
-  <div class="card">
-    <h3>نتایج بررسی</h3>
-    <div id="results" class="note">هنوز آدرسی بررسی نشده است.</div>
-  </div>
-
-  <div class="card note">
-    <b>حالت امن:</b> این ابزار فقط اطلاعات عمومی بلاکچین را می‌خواند.
-    هیچ کیف پولی متصل نمی‌شود، امضایی درخواست نمی‌شود و تراکنشی ارسال نمی‌شود.
-    این نسخه آدرس‌ها را خودش کشف نمی‌کند؛ فقط آدرس‌های واردشده را بررسی می‌کند.
-  </div>
+<body><main class="wrap">
+<h1>BNB Flash Manager</h1><div class="sub">Borrower Radar · Venus Core Pool · BNB Chain (56)</div>
+<section class="card">
+<h3>کشف و بررسی وام‌گیرندگان</h3>
+<p class="muted">این نسخه بازارهای Venus را از API می‌گیرد، رویدادهای Borrow اخیر را روی قراردادهای vToken می‌خواند و سپس وضعیت حساب هر آدرس را مستقیماً از Comptroller بررسی می‌کند.</p>
+<div class="row">
+<label>تعداد بلاک‌های اخیر برای جست‌وجو<br><input id="blocks" type="number" min="100" max="10000" step="100" value="1000"></label>
+<label>حداکثر بازارها<br><input id="marketLimit" type="number" min="1" max="100" value="60"></label>
+<button id="autoBtn" onclick="autoScan()">کشف خودکار و بررسی</button>
 </div>
-
+<div id="status" class="status">آماده. این ابزار فقط داده عمومی می‌خواند.</div>
+<div class="grid" style="margin-top:14px">
+<div class="metric"><b id="mMarkets">—</b><span>بازارهای خوانده‌شده</span></div>
+<div class="metric"><b id="mEvents">—</b><span>رویدادهای Borrow پیدا شده</span></div>
+<div class="metric"><b id="mAccounts">—</b><span>حساب‌های یکتا بررسی‌شده</span></div>
+<div class="metric"><b id="mRisk">—</b><span>حساب‌های دارای Shortfall</span></div>
+</div>
+</section>
+<section class="card"><h3>نتایج حساب‌ها</h3><div id="results" class="muted">هنوز اسکن اجرا نشده است.</div></section>
+<section class="card"><h3>بررسی دستی آدرس</h3><textarea id="wallets" placeholder="هر آدرس کیف پول در یک خط" style="width:100%;height:90px;background:#0b1220;color:white;border:1px solid #35445f;border-radius:9px;padding:12px"></textarea><button id="manualBtn" onclick="scanManual()">بررسی آدرس‌ها</button><div id="manualResults"></div></section>
+<section class="card notice"><b>محدودیت مهم پوشش:</b> این اسکنر «همه وام‌گیرندگان تاریخچه Venus» را تضمین نمی‌کند؛ فقط Borrow eventهای بازه بلاکی انتخاب‌شده را در بازارهایی که API برمی‌گرداند جست‌وجو می‌کند. رویدادهای قدیمی‌تر، محدودیت RPC، خطای API یا بازارهای خارج از فهرست ممکن است باعث جاافتادن حساب شوند. برای پوشش کامل و پیوسته باید ایندکسر اختصاصی رویدادهای Mint/Redeem/Borrow/RepayBorrow و همگام‌سازی وضعیت حساب‌ها اجرا شود. هر Shortfall نیز باید پیش از هر تصمیمی دوباره در بلاک تازه و با قراردادهای فعلی تأیید شود.</section>
+<section class="card muted small">حالت Read-only است: هیچ کیف پولی وصل نمی‌شود، کلید خصوصی یا Seed دریافت نمی‌شود، هیچ امضا یا تراکنشی انجام نمی‌شود. Shortfall مثبت نشانه وضعیت کمبود نقدینگی در لحظه خواندن است و به‌تنهایی تضمین نمی‌کند یک لیکوییدیشن سودآور یا مجاز باشد.</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.5/dist/ethers.umd.min.js"></script>
 <script>
-const RPCS = [
-  "https://bsc-dataseed.binance.org/",
-  "https://bsc-dataseed1.binance.org/",
-  "https://bsc-dataseed2.binance.org/"
-];
-
-const COMPTROLLER = "0xfD36E2c2a6789Db23113685031d7F16329158384";
-const SELECTOR = "0x5ec88c79";
-
-async function rpcCall(url, method, params) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({
-      jsonrpc:"2.0",
-      id:1,
-      method,
-      params
-    })
-  });
-
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-
-  const data = await response.json();
-  if (data.error) throw new Error(data.error.message || "RPC error");
-  return data.result;
+const API="https://api.venus.io";
+const RPCS=["https://bsc-dataseed.binance.org/","https://bsc-dataseed1.binance.org/","https://bsc-dataseed2.binance.org/"];
+const COMPTROLLER="0xfD36E2c2a6789Db23113685031d7F16329158384";
+const LIQ_SELECTOR="0x5ec88c79";
+const BORROW_IFACE=new ethers.Interface(["event Borrow(address borrower,uint256 borrowAmount,uint256 accountBorrows,uint256 totalBorrows)"]);
+const BORROW_TOPIC=BORROW_IFACE.getEvent("Borrow").topicHash;
+let rpcIndex=0;
+async function rpc(method,params){
+ let last;
+ for(let i=0;i<RPCS.length;i++){
+  const url=RPCS[(rpcIndex+i)%RPCS.length];
+  try{
+   const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+   if(!res.ok)throw new Error("RPC HTTP "+res.status);
+   const j=await res.json();if(j.error)throw new Error(j.error.message||"RPC error");
+   rpcIndex=(rpcIndex+i)%RPCS.length;return j.result;
+  }catch(e){last=e;}
+ }
+ throw last||new Error("RPC unavailable");
 }
-
-async function callWithFallback(method, params) {
-  let lastError;
-
-  for (const rpc of RPCS) {
-    try {
-      return await rpcCall(rpc, method, params);
-    } catch (error) {
-      lastError = error;
-    }
+async function apiMarkets(limit){
+ const url=API+"/markets?chainId=56&limit="+encodeURIComponent(limit)+"&page=0";
+ const r=await fetch(url);if(!r.ok)throw new Error("Venus API HTTP "+r.status);
+ const j=await r.json();
+ const arr=Array.isArray(j)?j:(j.result||j.markets||j.data||[]);
+ if(!Array.isArray(arr))throw new Error("ساختار پاسخ بازارها قابل شناسایی نیست");
+ return arr.map(m=>({name:m.name||m.symbol||m.underlyingSymbol||"Market",address:m.address||m.vTokenAddress||m.vToken||m.marketAddress})).filter(m=>/^0x[a-fA-F0-9]{40}$/.test(m.address||""));
+}
+async function accountLiquidity(address){
+ const data=LIQ_SELECTOR+address.slice(2).toLowerCase().padStart(64,"0");
+ const raw=await rpc("eth_call",[{to:COMPTROLLER,data},"latest"]);
+ if(!raw||raw.length<194)throw new Error("پاسخ ناقص Comptroller");
+ const code=BigInt("0x"+raw.slice(2,66));
+ const liquidity=BigInt("0x"+raw.slice(66,130));
+ const shortfall=BigInt("0x"+raw.slice(130,194));
+ return {code,liquidity,shortfall};
+}
+const usd=x=>Number(x)/1e18;
+function showAccount(address,state,source){
+ const div=document.createElement("div");div.className="result";
+ const isRisk=state.shortfall>0n;
+ const title=document.createElement("b");title.textContent=address;
+ const p=document.createElement("p");p.className=isRisk?"bad":"good";p.textContent=isRisk?"⚠ Shortfall مثبت — نیازمند تأیید مجدد":"✓ در زمان خواندن Shortfall صفر";
+ const detail=document.createElement("p");detail.textContent="Liquidity: $"+usd(state.liquidity).toFixed(6)+" | Shortfall: $"+usd(state.shortfall).toFixed(6);
+ const link=document.createElement("a");link.href="https://bscscan.com/address/"+address;link.target="_blank";link.rel="noopener";link.textContent="مشاهده در BscScan";
+ const note=document.createElement("p");note.className="muted small";note.textContent=source||"";
+ div.append(title,p,detail,link,note);return div;
+}
+async function scanAddresses(addresses,container){
+ let risk=0;container.innerHTML="";
+ for(let i=0;i<addresses.length;i++){
+  setStatus("در حال بررسی حساب "+(i+1)+" از "+addresses.length+"…");
+  try{
+   const s=await accountLiquidity(addresses[i]);
+   if(s.code!==0n)throw new Error("Comptroller error "+s.code);
+   if(s.shortfall>0n)risk++;
+   container.appendChild(showAccount(addresses[i],s,"خواندن مستقیم getAccountLiquidity در latest"));
+  }catch(e){
+   const d=document.createElement("div");d.className="result bad";d.textContent=addresses[i]+" — "+e.message;container.appendChild(d);
   }
-
-  throw lastError || new Error("اتصال RPC برقرار نشد");
+ }
+ return risk;
 }
-
-function toUsd(raw) {
-  return Number(raw) / 1e18;
-}
-
-function addResult(address, html) {
-  const div = document.createElement("div");
-  div.className = "result";
-  div.innerHTML = html;
-  document.getElementById("results").appendChild(div);
-}
-
-async function scanWallets() {
-  const button = document.getElementById("scan");
-  const status = document.getElementById("status");
-  const results = document.getElementById("results");
-
-  const addresses = [...new Set(
-    document.getElementById("wallets").value
-      .split(/[\s,;]+/)
-      .map(x => x.trim())
-      .filter(Boolean)
-  )];
-
-  if (!addresses.length) {
-    status.textContent = "اول حداقل یک آدرس وارد کن.";
-    return;
+function setStatus(t){document.getElementById("status").textContent=t;}
+async function autoScan(){
+ const btn=document.getElementById("autoBtn"),out=document.getElementById("results");
+ const blocks=Math.max(100,Math.min(10000,Number(document.getElementById("blocks").value)||1000));
+ const limit=Math.max(1,Math.min(100,Number(document.getElementById("marketLimit").value)||60));
+ btn.disabled=true;out.textContent="";
+ ["mMarkets","mEvents","mAccounts","mRisk"].forEach(id=>document.getElementById(id).textContent="…");
+ try{
+  if(!window.ethers)throw new Error("کتابخانه ethers بارگذاری نشد؛ اتصال اینترنت/CDN را بررسی کن.");
+  const chain=await rpc("eth_chainId",[]);if(chain!=="0x38")throw new Error("RPC به شبکه BNB Chain متصل نیست.");
+  setStatus("در حال دریافت فهرست بازارهای Venus…");
+  const markets=await apiMarkets(limit);if(!markets.length)throw new Error("از API بازار معتبری دریافت نشد. پاسخ API باید بررسی شود.");
+  const latest=Number(BigInt(await rpc("eth_blockNumber",[])));
+  const from=Math.max(0,latest-blocks);
+  document.getElementById("mMarkets").textContent=markets.length;
+  setStatus("در حال جست‌وجوی Borrow eventها از بلاک "+from+" تا "+latest+"…");
+  const found=new Set();let eventCount=0;const addresses=markets.map(m=>m.address);
+  // Small block windows reduce public-RPC getLogs range failures.
+  const step=250;
+  for(let start=from;start<=latest;start+=step){
+   const end=Math.min(latest,start+step-1);
+   const logs=await rpc("eth_getLogs",[{address:addresses,fromBlock:"0x"+start.toString(16),toBlock:"0x"+end.toString(16),topics:[BORROW_TOPIC]}]);
+   for(const log of logs){
+    try{const parsed=BORROW_IFACE.parseLog({topics:log.topics,data:log.data});const borrower=parsed.args.borrower;if(ethers.isAddress(borrower)){found.add(ethers.getAddress(borrower));eventCount++;}}catch(_){}
+   }
+   setStatus("جست‌وجوی رویدادها: بلاک "+end+" / "+latest+" · "+found.size+" حساب یکتا");
   }
-
-  const invalid = addresses.filter(
-    x => !/^0x[a-fA-F0-9]{40}$/.test(x)
-  );
-
-  if (invalid.length) {
-    status.textContent = "یک یا چند آدرس نامعتبر است.";
-    return;
-  }
-
-  button.disabled = true;
-  results.innerHTML = "";
-  status.textContent = "در حال اتصال به شبکه...";
-
-  try {
-    const chainId = await callWithFallback("eth_chainId", []);
-
-    if (chainId !== "0x38") {
-      throw new Error("شبکه انتخاب‌شده BNB Chain نیست.");
-    }
-
-    for (let i = 0; i < addresses.length; i++) {
-      const address = addresses[i];
-      status.textContent =
-        `در حال بررسی ${i + 1} از ${addresses.length}`;
-
-      try {
-        const encodedAddress = address
-          .slice(2)
-          .toLowerCase()
-          .padStart(64, "0");
-
-        const data = SELECTOR + encodedAddress;
-
-        const raw = await callWithFallback("eth_call", [
-          {
-            to: COMPTROLLER,
-            data: data
-          },
-          "latest"
-        ]);
-
-        if (!raw || raw.length < 194) {
-          throw new Error("پاسخ قرارداد کامل نیست.");
-        }
-
-        const errorCode = BigInt("0x" + raw.slice(2, 66));
-        const liquidity = BigInt("0x" + raw.slice(66, 130));
-        const shortfall = BigInt("0x" + raw.slice(130, 194));
-
-        if (errorCode !== 0n) {
-          addResult(address,
-            `<b>${address}</b><p class="warn">خطای محاسبه قرارداد: ${errorCode}</p>`
-          );
-          continue;
-        }
-
-        const liquidityUsd = toUsd(liquidity);
-        const shortfallUsd = toUsd(shortfall);
-
-        if (shortfall > 0n) {
-          addResult(address, `
-            <b>${address}</b>
-            <p class="bad">⚠️ Shortfall مثبت؛ حساب در وضعیت قابل لیکوییدشدن</p>
-            <p>Shortfall: $${shortfallUsd.toFixed(6)}</p>
-            <p>Liquidity: $${liquidityUsd.toFixed(6)}</p>
-            <a target="_blank" href="https://bscscan.com/address/${address}">مشاهده در BscScan</a>
-          `);
-        } else {
-          addResult(address, `
-            <b>${address}</b>
-            <p class="good">✓ در این بررسی Shortfall ندارد</p>
-            <p>Liquidity: $${liquidityUsd.toFixed(6)}</p>
-            <p>Shortfall: $0</p>
-            <a target="_blank" href="https://bscscan.com/address/${address}">مشاهده در BscScan</a>
-          `);
-        }
-      } catch (error) {
-        addResult(address,
-          `<b>${address}</b><p class="bad">خطا: ${error.message}</p>`
-        );
-      }
-    }
-
-    status.textContent = "بررسی تمام شد.";
-  } catch (error) {
-    status.textContent = "خطای اتصال: " + error.message;
-  } finally {
-    button.disabled = false;
-  }
+  const list=[...found];document.getElementById("mEvents").textContent=eventCount;document.getElementById("mAccounts").textContent=list.length;
+  if(!list.length){out.textContent="در این بازه رویداد Borrow پیدا نشد. بازه بلاکی را افزایش بده یا بعداً دوباره امتحان کن.";document.getElementById("mRisk").textContent="0";setStatus("اسکن رویدادها تمام شد؛ حسابی پیدا نشد.");return;}
+  setStatus("رویدادها پیدا شدند؛ در حال استعلام وضعیت فعلی حساب‌ها…");
+  const risk=await scanAddresses(list,out);
+  document.getElementById("mRisk").textContent=risk;
+  setStatus("تمام شد. پوشش فقط بازه بلاکی "+blocks+" بلاک اخیر است؛ نتایج ممکن است ناقص باشد.");
+ }catch(e){setStatus("خطا: "+e.message);out.textContent="اسکن کامل نشد. "+e.message;}
+ finally{btn.disabled=false;}
 }
-</script>
-</body>
-</html>
+async function scanManual(){
+ const btn=document.getElementById("manualBtn"),box=document.getElementById("manualResults");
+ const list=[...new Set(document.getElementById("wallets").value.split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean))];
+ const invalid=list.filter(x=>!/^0x[a-fA-F0-9]{40}$/.test(x));
+ if(!list.length){box.textContent="ابتدا آدرس وارد کن.";return;}
+ if(invalid.length){box.textContent="آدرس نامعتبر: "+invalid[0];return;}
+ btn.disabled=true;box.innerHTML="";
+ try{await scanAddresses(list.map(ethers.getAddress),box);}catch(e){box.textContent=e.message;}
+ finally{btn.disabled=false;}
+}
+</script></body></html>
