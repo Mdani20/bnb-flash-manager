@@ -75,11 +75,14 @@ async function setState(db, key, value) {
 }
 
 function accountFromLog(log, eventName) {
-  // Mint, Redeem and Borrow index the user in topics[1].
-  // RepayBorrow indexes payer in topics[1] and borrower in topics[2].
-  const topic = eventName === "RepayBorrow" ? log.topics[2] : log.topics[1];
-  if (!topic || topic.length !== 66) return null;
-  return "0x" + topic.slice(-40).toLowerCase();
+  // BNB Core VTokenInterfaces declares these event arguments without "indexed".
+  // Therefore the account addresses are ABI words in log.data, not topics[1]/topics[2].
+  if (typeof log.data !== "string" || !log.data.startsWith("0x")) return null;
+  const words = log.data.slice(2).match(/.{64}/g) || [];
+  const wordIndex = eventName === "RepayBorrow" ? 1 : 0;
+  const word = words[wordIndex];
+  if (!word || !/^[0-9a-fA-F]{64}$/.test(word)) return null;
+  return "0x" + word.slice(-40).toLowerCase();
 }
 
 async function persistLogs(db, logs, marketMap) {
