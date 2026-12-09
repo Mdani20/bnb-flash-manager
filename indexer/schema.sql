@@ -1,0 +1,33 @@
+CREATE TABLE IF NOT EXISTS indexer_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS indexed_markets (
+  address TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS indexed_accounts (
+  address TEXT PRIMARY KEY,
+  first_seen_block INTEGER NOT NULL,
+  last_seen_block INTEGER NOT NULL,
+  event_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS indexed_events (
+  tx_hash TEXT NOT NULL,
+  log_index INTEGER NOT NULL,
+  block_number INTEGER NOT NULL,
+  market_address TEXT NOT NULL,
+  market_symbol TEXT NOT NULL,
+  event_name TEXT NOT NULL,
+  account_address TEXT NOT NULL,
+  PRIMARY KEY(tx_hash, log_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_account ON indexed_events(account_address);
+CREATE INDEX IF NOT EXISTS idx_events_block ON indexed_events(block_number);
+CREATE INDEX IF NOT EXISTS idx_accounts_last_seen ON indexed_accounts(last_seen_block);
