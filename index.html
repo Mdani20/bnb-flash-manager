@@ -8,19 +8,30 @@
 <style>
 body{background:#0b1424;color:white;font-family:Tahoma;text-align:center;padding:15px}
 .card{background:#192941;padding:18px;margin:15px 0;border-radius:15px}
-button{background:#1769e0;color:white;border:0;padding:13px;border-radius:10px;margin:5px}
+button{background:#1769e0;color:white;border:0;padding:13px;border-radius:10px;margin:5px;cursor:pointer}
 input{padding:12px;width:80%;margin:7px;border-radius:8px}
 p{color:#aabbd0}
+.market{background:#253b58;padding:12px;margin:8px;border-radius:10px;text-align:right}
+.error{color:#ff8585}
+.success{color:#72e6a0}
 </style>
 </head>
 <body>
+
 <h2>BNB Flash Loan Manager</h2>
 <p>Venus Network | BNB Chain</p>
 
 <div class="card">
-<h3>وضعیت ربات</h3>
+<h3>وضعیت اتصال</h3>
 <p id="status">آماده بررسی</p>
 <button onclick="check()">بررسی اتصال Venus</button>
+</div>
+
+<div class="card">
+<h3>بازارهای Venus</h3>
+<p id="count">هنوز اطلاعاتی دریافت نشده</p>
+<div id="markets"></div>
+<button onclick="loadMarkets()">دریافت بازارها</button>
 </div>
 
 <div class="card">
@@ -45,23 +56,82 @@ p{color:#aabbd0}
 </div>
 
 <script>
+const API = "https://api.venus.io";
+
+async function request(url){
+const response = await fetch(url);
+const data = await response.json();
+
+if(!response.ok){
+throw new Error(JSON.stringify(data));
+}
+return data;
+}
+
 async function check(){
-document.getElementById('status').innerText='در حال بررسی...';
+const status = document.getElementById("status");
+status.innerText = "در حال بررسی...";
+
 try{
-let r=await fetch('https://api.venus.io/markets?chainId=56&limit=1');
-if(!r.ok) throw Error();
-await r.json();
-document.getElementById('status').innerText='اتصال API برقرار شد';
+await request(API + "/markets?chainId=56&limit=1");
+status.innerText = "اتصال API برقرار شد";
+status.className = "success";
 }catch(e){
-document.getElementById('status').innerText='اتصال برقرار نشد؛ بعداً بررسی کن';
+status.innerText = "خطا: " + e.message;
+status.className = "error";
 }
 }
+
+async function loadMarkets(){
+const box = document.getElementById("markets");
+const count = document.getElementById("count");
+
+box.innerHTML = "در حال دریافت اطلاعات...";
+count.innerText = "";
+
+try{
+const data = await request(
+API + "/markets?chainId=56&limit=50&page=0"
+);
+
+const markets = data.result || [];
+
+count.innerText = "تعداد بازارهای دریافتی: " + markets.length;
+
+box.innerHTML = "";
+
+markets.forEach(m=>{
+const div = document.createElement("div");
+div.className = "market";
+
+const name = document.createElement("b");
+name.textContent = m.name || m.symbol || "Unknown";
+
+const info = document.createElement("p");
+info.textContent =
+"نماد: " + (m.underlyingSymbol || m.symbol || "-") +
+" | سود وام: " + (m.borrowApy || "-") + "%" +
+" | سود سپرده: " + (m.supplyApy || "-") + "%";
+
+div.append(name,info);
+box.appendChild(div);
+});
+
+}catch(e){
+count.innerText = "دریافت اطلاعات ناموفق بود";
+box.textContent = e.message;
+}
+}
+
 function calc(){
-let a=Number(document.getElementById('a').value)||0;
-let b=Number(document.getElementById('b').value)||0;
-let c=Number(document.getElementById('c').value)||0;
-document.getElementById('profit').innerText=(a-b-c).toFixed(2)+' دلار';
+const a = Number(document.getElementById("a").value)||0;
+const b = Number(document.getElementById("b").value)||0;
+const c = Number(document.getElementById("c").value)||0;
+
+document.getElementById("profit").innerText =
+(a-b-c).toFixed(2)+" دلار";
 }
 </script>
+
 </body>
 </html>
