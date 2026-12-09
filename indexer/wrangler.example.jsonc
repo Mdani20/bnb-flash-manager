@@ -15,7 +15,8 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "100"
+    "CHUNK_BLOCKS": "100",
+    "START_BLOCK": "REPLACE_WITH_VERIFIED_START_BLOCK"
   },
   "observability": {
     "enabled": true
