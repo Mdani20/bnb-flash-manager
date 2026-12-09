@@ -114,14 +114,33 @@ async function autoScan(){
   setStatus("در حال جست‌وجوی Borrow eventها از بلاک "+from+" تا "+latest+"…");
   const found=new Set();let eventCount=0;const addresses=markets.map(m=>m.address);
   // Small block windows reduce public-RPC getLogs range failures.
-  const step=250;
+  async function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+  async function resilientLogs(start,end,depth=0){
+   const filter={address:addresses,fromBlock:"0x"+start.toString(16),toBlock:"0x"+end.toString(16),topics:[BORROW_TOPIC]};
+   let lastError;
+   for(let attempt=0;attempt<3;attempt++){
+    try{return await rpc("eth_getLogs",[filter]);}
+    catch(e){lastError=e;await sleep(900*(attempt+1));}
+   }
+   // If the provider caps log-range/result size, split the block interval and retry smaller requests.
+   if(depth<6 && end>start){
+    const mid=Math.floor((start+end)/2);
+    const left=await resilientLogs(start,mid,depth+1);
+    await sleep(350);
+    const right=await resilientLogs(mid+1,end,depth+1);
+    return left.concat(right);
+   }
+   throw lastError||new Error("RPC log limit reached");
+  }
+  const step=100;
   for(let start=from;start<=latest;start+=step){
    const end=Math.min(latest,start+step-1);
-   const logs=await rpc("eth_getLogs",[{address:addresses,fromBlock:"0x"+start.toString(16),toBlock:"0x"+end.toString(16),topics:[BORROW_TOPIC]}]);
+   const logs=await resilientLogs(start,end);
    for(const log of logs){
     try{const parsed=BORROW_IFACE.parseLog({topics:log.topics,data:log.data});const borrower=parsed.args.borrower;if(ethers.isAddress(borrower)){found.add(ethers.getAddress(borrower));eventCount++;}}catch(_){}
    }
    setStatus("جست‌وجوی رویدادها: بلاک "+end+" / "+latest+" · "+found.size+" حساب یکتا");
+   await sleep(300);
   }
   const list=[...found];document.getElementById("mEvents").textContent=eventCount;document.getElementById("mAccounts").textContent=list.length;
   if(!list.length){out.textContent="در این بازه رویداد Borrow پیدا نشد. بازه بلاکی را افزایش بده یا بعداً دوباره امتحان کن.";document.getElementById("mRisk").textContent="0";setStatus("اسکن رویدادها تمام شد؛ حسابی پیدا نشد.");return;}
