@@ -12,7 +12,7 @@
 <h1>BNB Flash Manager</h1><div class="sub">Borrower Radar · Venus Core Pool · BNB Chain (56)</div>
 <section class="card">
 <h3>کشف و بررسی وام‌گیرندگان</h3>
-<p class="muted">این نسخه بازارهای Venus را از API می‌گیرد، رویدادهای Borrow اخیر را روی قراردادهای vToken می‌خواند و سپس وضعیت حساب هر آدرس را مستقیماً از Comptroller بررسی می‌کند.</p>
+<p class="muted">این نسخه بازارهای Venus را از API می‌گیرد، رویدادهای Borrow اخیر را با RPC دارای پشتیبانی eth_getLogs می‌خواند و سپس وضعیت حساب هر آدرس را مستقیماً از Comptroller بررسی می‌کند.</p>
 <div class="row">
 <label>تعداد بلاک‌های اخیر برای جست‌وجو<br><input id="blocks" type="number" min="100" max="10000" step="100" value="1000"></label>
 <label>حداکثر بازارها<br><input id="marketLimit" type="number" min="1" max="100" value="60"></label>
@@ -28,13 +28,13 @@
 </section>
 <section class="card"><h3>نتایج حساب‌ها</h3><div id="results" class="muted">هنوز اسکن اجرا نشده است.</div></section>
 <section class="card"><h3>بررسی دستی آدرس</h3><textarea id="wallets" placeholder="هر آدرس کیف پول در یک خط" style="width:100%;height:90px;background:#0b1220;color:white;border:1px solid #35445f;border-radius:9px;padding:12px"></textarea><button id="manualBtn" onclick="scanManual()">بررسی آدرس‌ها</button><div id="manualResults"></div></section>
-<section class="card notice"><b>محدودیت مهم پوشش:</b> این اسکنر «همه وام‌گیرندگان تاریخچه Venus» را تضمین نمی‌کند؛ فقط Borrow eventهای بازه بلاکی انتخاب‌شده را در بازارهایی که API برمی‌گرداند جست‌وجو می‌کند. رویدادهای قدیمی‌تر، محدودیت RPC، خطای API یا بازارهای خارج از فهرست ممکن است باعث جاافتادن حساب شوند. برای پوشش کامل و پیوسته باید ایندکسر اختصاصی رویدادهای Mint/Redeem/Borrow/RepayBorrow و همگام‌سازی وضعیت حساب‌ها اجرا شود. هر Shortfall نیز باید پیش از هر تصمیمی دوباره در بلاک تازه و با قراردادهای فعلی تأیید شود.</section>
+<section class="card notice"><b>محدودیت مهم پوشش:</b> این اسکنر «همه وام‌گیرندگان تاریخچه Venus» را تضمین نمی‌کند؛ فقط Borrow eventهای بازه بلاکی انتخاب‌شده را در بازارهایی که API برمی‌گرداند جست‌وجو می‌کند. رویدادهای قدیمی‌تر، محدودیت RPC، خطای API یا بازارهای خارج از فهرست ممکن است باعث جاافتادن حساب شوند. RPCهای عمومی رسمی BNB Chain متد eth_getLogs را غیرفعال کرده‌اند؛ این نسخه از RPC جایگزین Blockmachine استفاده می‌کند که محدودیت درخواست رایگان دارد. برای پوشش کامل و پیوسته باید ایندکسر اختصاصی رویدادهای Mint/Redeem/Borrow/RepayBorrow و همگام‌سازی وضعیت حساب‌ها اجرا شود. هر Shortfall نیز باید پیش از هر تصمیمی دوباره در بلاک تازه و با قراردادهای فعلی تأیید شود.</section>
 <section class="card muted small">حالت Read-only است: هیچ کیف پولی وصل نمی‌شود، کلید خصوصی یا Seed دریافت نمی‌شود، هیچ امضا یا تراکنشی انجام نمی‌شود. Shortfall مثبت نشانه وضعیت کمبود نقدینگی در لحظه خواندن است و به‌تنهایی تضمین نمی‌کند یک لیکوییدیشن سودآور یا مجاز باشد.</section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.5/dist/ethers.umd.min.js"></script>
 <script>
 const API="https://api.venus.io";
-const RPCS=["https://bsc-dataseed.binance.org/","https://bsc-dataseed1.binance.org/","https://bsc-dataseed2.binance.org/"];
+const RPCS=["https://rpc-bsc.blockmachine.io"];
 const COMPTROLLER="0xfD36E2c2a6789Db23113685031d7F16329158384";
 const LIQ_SELECTOR="0x5ec88c79";
 const BORROW_IFACE=new ethers.Interface(["event Borrow(address borrower,uint256 borrowAmount,uint256 accountBorrows,uint256 totalBorrows)"]);
@@ -132,7 +132,7 @@ async function autoScan(){
    }
    throw lastError||new Error("RPC log limit reached");
   }
-  const step=100;
+  const step=100; // Blockmachine public endpoint: keep each log query within the low-cost 100-block tier.
   for(let start=from;start<=latest;start+=step){
    const end=Math.min(latest,start+step-1);
    const logs=await resilientLogs(start,end);
