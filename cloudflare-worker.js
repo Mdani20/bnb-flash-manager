@@ -711,7 +711,7 @@ export default {
         if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return json({ error: "Invalid payment_id" }, 400);
 
         const intent = await env.DB.prepare(
-          "SELECT payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, expires_at FROM payment_intents WHERE payment_id = ?"
+          "SELECT payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, expires_at, tx_hash FROM payment_intents WHERE payment_id = ?"
         ).bind(paymentId).first();
         if (!intent) return json({ error: "Payment intent not found" }, 404);
         if (intent.status === "paid") {
