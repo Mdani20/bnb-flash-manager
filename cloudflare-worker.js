@@ -264,7 +264,7 @@ export default {
         status: "ok",
         service: "BNB Flash Manager",
         network: "BNB Chain",
-        mode: "read-only monitor",
+        mode: "read-only public queries + authenticated database ingestion/market maintenance + membership payments",
         database: "D1"
       });
     }
@@ -466,7 +466,8 @@ export default {
       }
     }
 
-    // Secure ingestion endpoint; incoming amounts follow the existing cents format.
+    // Secure ingestion endpoint. Existing payload contract: integer cents.
+    // Missing or invalid fields are not written over previously stored valid values.
     if (url.pathname === "/ingest") {
       if (request.method !== "POST") return json({ error: "POST required" }, 405);
       if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN is not configured" }, 503);
@@ -482,47 +483,113 @@ export default {
         }
         if (markets.length > 100) return json({ error: "Maximum 100 markets per request" }, 400);
 
+        // 9 quadrillion cents = 90 trillion display units. Reject decimals and exponent notation.
+        const centsToAmount = value => {
+          if (!(typeof value === "string" || typeof value === "number")) return null;
+          const text = String(value).trim();
+          if (!/^\d+$/.test(text)) return null;
+          try {
+            const cents = BigInt(text);
+            if (cents > 9000000000000000n) return null;
+            return Number(cents) / 100;
+          } catch { return null; }
+        };
+        const validBorrowerCount = value => {
+          if (!(typeof value === "string" || typeof value === "number")) return null;
+          const text = String(value).trim();
+          if (!/^\d+$/.test(text)) return null;
+          const count = Number(text);
+          return Number.isSafeInteger(count) && count <= 1000000000 ? count : null;
+        };
+        const validSymbol = value => {
+          if (typeof value !== "string") return null;
+          const symbol = value.trim();
+          return /^[A-Za-z0-9._-]{1,50}$/.test(symbol) && symbol.toUpperCase() !== "UNKNOWN"
+            ? symbol : null;
+        };
+
         const now = Math.floor(Date.now() / 1000);
         const statements = [];
+        let invalidAddresses = 0;
+        let rowsWithoutValidFields = 0;
+        let rejectedFields = 0;
+
         for (const market of markets) {
           if (!market || typeof market.address !== "string" ||
-              !/^0x[a-fA-F0-9]{40}$/.test(market.address)) continue;
+              !/^0x[a-fA-F0-9]{40}$/.test(market.address)) {
+            invalidAddresses++;
+            continue;
+          }
 
-          const centsToAmount = value => {
-            const n = Number(value);
-            return Number.isFinite(n) && n >= 0 ? n / 100 : 0;
-          };
-          const borrowerCount = Number(market.borrowerCount);
-          const symbol = String(market.symbol || market.underlyingSymbol || "UNKNOWN").slice(0, 50);
-          statements.push(env.DB.prepare(`
-            INSERT INTO markets (
-              market_address, symbol, borrower_count,
-              total_borrows, total_supply, liquidity, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(market_address) DO UPDATE SET
-              symbol = excluded.symbol,
-              borrower_count = excluded.borrower_count,
-              total_borrows = excluded.total_borrows,
-              total_supply = excluded.total_supply,
-              liquidity = excluded.liquidity,
-              updated_at = excluded.updated_at
-          `).bind(
+          const assignments = [];
+          const symbol = validSymbol(market.symbol) ?? validSymbol(market.underlyingSymbol);
+          const borrowerCount = validBorrowerCount(market.borrowerCount);
+          const totalBorrows = centsToAmount(market.totalBorrowCents);
+          const totalSupply = centsToAmount(market.totalSupplyUnderlyingCents);
+          const liquidity = centsToAmount(market.liquidityCents);
+
+          if (symbol !== null) assignments.push("symbol = excluded.symbol");
+          else if (market.symbol !== undefined || market.underlyingSymbol !== undefined) rejectedFields++;
+
+          if (borrowerCount !== null) assignments.push("borrower_count = excluded.borrower_count");
+          else if (market.borrowerCount !== undefined && market.borrowerCount !== null) rejectedFields++;
+
+          if (totalBorrows !== null) assignments.push("total_borrows = excluded.total_borrows");
+          else if (market.totalBorrowCents !== undefined && market.totalBorrowCents !== null) rejectedFields++;
+
+          if (totalSupply !== null) assignments.push("total_supply = excluded.total_supply");
+          else if (market.totalSupplyUnderlyingCents !== undefined && market.totalSupplyUnderlyingCents !== null) rejectedFields++;
+
+          if (liquidity !== null) assignments.push("liquidity = excluded.liquidity");
+          else if (market.liquidityCents !== undefined && market.liquidityCents !== null) rejectedFields++;
+
+          if (assignments.length === 0) {
+            rowsWithoutValidFields++;
+            continue;
+          }
+
+          // Omitted fields use placeholders only for new rows. On conflict, only validated
+          // fields are updated, so missing/invalid data cannot zero out existing metrics.
+          const sql = "INSERT INTO markets (" +
+            "market_address, symbol, borrower_count, total_borrows, total_supply, liquidity, updated_at" +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT(market_address) DO UPDATE SET " +
+            assignments.join(", ") + ", updated_at = excluded.updated_at";
+          statements.push(env.DB.prepare(sql).bind(
             market.address.toLowerCase(),
-            symbol,
-            Number.isFinite(borrowerCount) && borrowerCount >= 0 ? Math.floor(borrowerCount) : 0,
-            centsToAmount(market.totalBorrowCents),
-            centsToAmount(market.totalSupplyUnderlyingCents),
-            centsToAmount(market.liquidityCents),
+            symbol ?? "UNKNOWN",
+            borrowerCount ?? 0,
+            totalBorrows ?? 0,
+            totalSupply ?? 0,
+            liquidity ?? 0,
             now
           ));
         }
-        if (!statements.length) return json({ error: "No valid market addresses found" }, 400);
+
+        if (!statements.length) {
+          return json({
+            error: "No market rows contained valid addresses and update fields",
+            invalid_addresses: invalidAddresses,
+            rows_without_valid_fields: rowsWithoutValidFields,
+            rejected_fields: rejectedFields
+          }, 400);
+        }
+
         for (let i = 0; i < statements.length; i += 50) {
           await env.DB.batch(statements.slice(i, i + 50));
         }
-        return json({ status: "success", received: markets.length, saved: statements.length, updated_at: now });
+        return json({
+          status: "success",
+          received: markets.length,
+          saved: statements.length,
+          invalid_addresses: invalidAddresses,
+          rows_without_valid_fields: rowsWithoutValidFields,
+          rejected_fields: rejectedFields,
+          amount_unit: "integer cents converted to display units",
+          updated_at: now
+        });
       } catch (error) {
-        return json({ error: "Ingestion failed", details: String(error) }, 500);
+        return json({ error: "Ingestion failed", details: String(error?.message || error) }, 500);
       }
     }
 
