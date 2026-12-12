@@ -714,7 +714,17 @@ export default {
           "SELECT payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, expires_at FROM payment_intents WHERE payment_id = ?"
         ).bind(paymentId).first();
         if (!intent) return json({ error: "Payment intent not found" }, 404);
-        if (intent.status === "paid") return json({ status: "already_verified", payment_id: paymentId, wallet: intent.wallet });
+        if (intent.status === "paid") {
+          return json({
+            status: "already_verified",
+            payment_id: paymentId,
+            wallet: intent.wallet,
+            tx_hash: intent.tx_hash || null
+          });
+        }
+        if (intent.status !== "pending") {
+          return json({ error: "Payment intent is already being processed or is not payable" }, 409);
+        }
         const now = Math.floor(Date.now() / 1000);
         if (Number(intent.expires_at) < now) return json({ error: "Payment intent expired; create a new one" }, 410);
 
@@ -772,15 +782,23 @@ export default {
         const durationSeconds = durationDays * 24 * 60 * 60;
         const paidAt = now;
         const expiresAt = now + durationSeconds;
+        // Claim the intent inside the same D1 batch as the ledger and membership writes.
+        // SQLite changes() gates each following statement on the immediately preceding write,
+        // so concurrent verification attempts cannot apply one intent more than once.
         const statements = [
+          env.DB.prepare(
+            "UPDATE payment_intents SET status = 'processing', tx_hash = ?, confirmed_at = ? WHERE payment_id = ? AND status = 'pending' AND expires_at >= ?"
+          ).bind(txHash, paidAt, paymentId, paidAt),
           env.DB.prepare(`
             INSERT INTO membership_payments
               (wallet, plan_id, tx_hash, amount_raw, status, created_at, confirmed_at, applied_at)
-            VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?)
+            SELECT ?, ?, ?, ?, 'confirmed', ?, ?, ?
+            WHERE changes() = 1
           `).bind(intent.wallet, intent.plan_id, txHash, intent.amount_raw, paidAt, paidAt, paidAt),
           env.DB.prepare(`
             INSERT INTO members (wallet, plan_id, status, expires_at, created_at)
-            VALUES (?, ?, 'active', ?, ?)
+            SELECT ?, ?, 'active', ?, ?
+            WHERE changes() = 1
             ON CONFLICT(wallet) DO UPDATE SET
               plan_id = excluded.plan_id,
               status = 'active',
@@ -791,10 +809,16 @@ export default {
               END
           `).bind(intent.wallet, intent.plan_id, expiresAt, paidAt, durationSeconds),
           env.DB.prepare(
-            "UPDATE payment_intents SET status = 'paid', tx_hash = ?, confirmed_at = ? WHERE payment_id = ? AND status = 'pending'"
-          ).bind(txHash, paidAt, paymentId)
+            "UPDATE payment_intents SET status = 'paid' WHERE payment_id = ? AND status = 'processing' AND tx_hash = ? AND changes() = 1"
+          ).bind(paymentId, txHash)
         ];
         await env.DB.batch(statements);
+        const settledIntent = await env.DB.prepare(
+          "SELECT status, tx_hash FROM payment_intents WHERE payment_id = ?"
+        ).bind(paymentId).first();
+        if (settledIntent?.status !== "paid" || settledIntent.tx_hash !== txHash) {
+          return json({ error: "Payment intent was already claimed or could not be applied" }, 409);
+        }
         const member = await env.DB.prepare(
           "SELECT wallet, plan_id, status, expires_at, created_at FROM members WHERE wallet = ?"
         ).bind(intent.wallet).first();
