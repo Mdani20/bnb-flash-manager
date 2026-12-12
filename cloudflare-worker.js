@@ -627,7 +627,7 @@ export default {
         const duration = Number(body?.duration_days);
         const active = body?.active;
         if (!/^[a-z0-9_-]{1,32}$/.test(planId)) return json({ error: "Invalid plan_id" }, 400);
-        if (!/^\\d+(?:\\.\\d{1,8})?$/.test(price)) return json({ error: "Invalid price_usdt" }, 400);
+        if (!/^\d+(?:\.\d{1,8})?$/.test(price)) return json({ error: "Invalid price_usdt" }, 400);
         const rawPrice = usdtToRaw(price);
         if (rawPrice <= 0n || rawPrice > 1000000000000000000000000000n) {
           return json({ error: "Price is outside the accepted range" }, 400);
