@@ -203,21 +203,21 @@ function rawToUsdt(raw) {
   return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
-function membershipPlans(env) {
-  const definitions = [
-    { id: "basic", name: "Basic", price: env.PLAN_BASIC_USDT, maxDevices: 1 },
-    { id: "contributor", name: "Contributor", price: env.PLAN_CONTRIBUTOR_USDT, maxDevices: 3 },
-    { id: "advanced", name: "Advanced", price: env.PLAN_ADVANCED_USDT, maxDevices: 5 }
-  ];
-  return definitions.map(plan => {
+async function membershipPlans(env) {
+  const result = await env.DB.prepare(
+    "SELECT id, name, price_usdt, duration_days, active FROM membership_plans ORDER BY CASE id WHEN 'basic' THEN 1 WHEN 'pro' THEN 2 WHEN 'contributor' THEN 3 ELSE 4 END, id"
+  ).all();
+  return (result.results || []).map(plan => {
     let raw = null;
-    try { if (plan.price !== undefined && plan.price !== null && String(plan.price).trim() !== "") raw = usdtToRaw(plan.price); } catch {}
+    try {
+      raw = usdtToRaw(plan.price_usdt);
+    } catch {}
     return {
-      id: plan.id,
-      name: plan.name,
-      billing_period_days: 30,
+      id: String(plan.id),
+      name: String(plan.name),
+      billing_period_days: Number(plan.duration_days),
       price_usdt: raw === null ? null : rawToUsdt(raw),
-      max_devices: plan.maxDevices,
+      active: Number(plan.active) === 1,
       configured: raw !== null && raw > 0n
     };
   });
@@ -593,20 +593,58 @@ export default {
       }
     }
 
-    // Public plan catalogue. Prices and the receiving wallet are configured as Worker variables.
+    // Public plan catalogue is read from D1; D1 is the single source of truth.
     if (url.pathname === "/membership/plans" && request.method === "GET") {
-      const plans = membershipPlans(env);
-      const configured = Boolean(validAddress(env.PAYMENT_WALLET)) && plans.every(plan => plan.configured);
-      return json({
-        status: configured ? "ok" : "configuration_required",
-        network: "BNB Smart Chain",
-        chain_id: 56,
-        token: "USDT",
-        token_contract: USDT_BSC,
-        token_decimals: 18,
-        receiving_wallet: validAddress(env.PAYMENT_WALLET) ? normalizeAddress(env.PAYMENT_WALLET) : null,
-        plans
-      });
+      try {
+        const plans = await membershipPlans(env);
+        const configured = Boolean(validAddress(env.PAYMENT_WALLET)) &&
+          plans.length > 0 && plans.every(plan => plan.configured);
+        return json({
+          status: configured ? "ok" : "configuration_required",
+          network: "BNB Smart Chain",
+          chain_id: 56,
+          token: "USDT",
+          token_contract: USDT_BSC,
+          token_decimals: 18,
+          receiving_wallet: validAddress(env.PAYMENT_WALLET) ? normalizeAddress(env.PAYMENT_WALLET) : null,
+          plans
+        }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        return json({ error: "Membership plans unavailable", details: String(error?.message || error) }, 500);
+      }
+    }
+
+    // Admin plan editor API. Configure a separate ADMIN_TOKEN Worker secret.
+    if (url.pathname === "/admin/membership/plans") {
+      if (request.method !== "POST") return json({ error: "POST required" }, 405);
+      if (!env.ADMIN_TOKEN) return json({ error: "ADMIN_TOKEN is not configured" }, 503);
+      const auth = request.headers.get("Authorization") || "";
+      if (auth !== `Bearer ${env.ADMIN_TOKEN}`) return json({ error: "Unauthorized" }, 401);
+      try {
+        const body = await request.json();
+        const planId = String(body?.plan_id || "").trim().toLowerCase();
+        const price = String(body?.price_usdt ?? "").trim();
+        const duration = Number(body?.duration_days);
+        const active = body?.active;
+        if (!/^[a-z0-9_-]{1,32}$/.test(planId)) return json({ error: "Invalid plan_id" }, 400);
+        if (!/^\\d+(?:\\.\\d{1,8})?$/.test(price)) return json({ error: "Invalid price_usdt" }, 400);
+        const rawPrice = usdtToRaw(price);
+        if (rawPrice <= 0n || rawPrice > 1000000000000000000000000000n) {
+          return json({ error: "Price is outside the accepted range" }, 400);
+        }
+        if (!Number.isInteger(duration) || duration < 1 || duration > 3650) {
+          return json({ error: "duration_days must be an integer from 1 to 3650" }, 400);
+        }
+        if (typeof active !== "boolean") return json({ error: "active must be boolean" }, 400);
+        const result = await env.DB.prepare(
+          "UPDATE membership_plans SET price_usdt = ?, duration_days = ?, active = ? WHERE id = ?"
+        ).bind(rawToUsdt(rawPrice), duration, active ? 1 : 0, planId).run();
+        if (Number(result.meta?.changes || 0) !== 1) return json({ error: "Plan not found" }, 404);
+        const plans = await membershipPlans(env);
+        return json({ status: "updated", plans }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        return json({ error: "Could not update membership plan", details: String(error?.message || error) }, 400);
+      }
     }
 
     // Create a short-lived payment intent. The payer must send from this wallet address.
@@ -620,23 +658,25 @@ export default {
         const wallet = normalizeAddress(body?.wallet);
         const planId = String(body?.plan_id || "").toLowerCase();
         if (!validAddress(wallet)) return json({ error: "Valid wallet address required" }, 400);
-        const plan = membershipPlans(env).find(item => item.id === planId);
+        const plans = await membershipPlans(env);
+        const plan = plans.find(item => item.id === planId);
         if (!plan) return json({ error: "Unknown membership plan" }, 400);
+        if (!plan.active) return json({ error: "This membership plan is currently inactive" }, 409);
         if (!plan.configured) return json({ error: `Price for ${planId} is not configured` }, 503);
         const amountRaw = usdtToRaw(plan.price_usdt);
+        const now = Math.floor(Date.now() / 1000);
         const pendingCount = await env.DB.prepare(
           "SELECT COUNT(*) AS count FROM payment_intents WHERE wallet = ? AND status = 'pending' AND expires_at > ?"
-        ).bind(wallet, Math.floor(Date.now() / 1000)).first();
+        ).bind(wallet, now).first();
         if (Number(pendingCount?.count || 0) >= 5) return json({ error: "Too many pending payment intents for this wallet" }, 429);
         const paymentId = crypto.randomUUID();
-        const now = Math.floor(Date.now() / 1000);
         const expiresAt = now + PAYMENT_TTL_SECONDS;
         const recipientWallet = normalizeAddress(env.PAYMENT_WALLET);
         await env.DB.prepare(`
           INSERT INTO payment_intents
-            (payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, status, created_at, expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-        `).bind(paymentId, wallet, recipientWallet, planId, amountRaw.toString(), plan.price_usdt, now, expiresAt).run();
+            (payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, created_at, expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        `).bind(paymentId, wallet, recipientWallet, planId, amountRaw.toString(), plan.price_usdt, plan.billing_period_days, now, expiresAt).run();
         return json({
           status: "pending",
           payment_id: paymentId,
@@ -647,7 +687,7 @@ export default {
           token_decimals: 18,
           network: "BNB Smart Chain (BEP-20)",
           chain_id: 56,
-          pay_to: normalizeAddress(env.PAYMENT_WALLET),
+          pay_to: recipientWallet,
           payer_wallet: wallet,
           expires_at: expiresAt,
           instructions: "Send the exact USDT amount on BNB Smart Chain from the payer_wallet, then submit the transaction hash for verification. BNB is required for network gas."
@@ -671,7 +711,7 @@ export default {
         if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return json({ error: "Invalid payment_id" }, 400);
 
         const intent = await env.DB.prepare(
-          "SELECT payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, status, expires_at FROM payment_intents WHERE payment_id = ?"
+          "SELECT payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, expires_at FROM payment_intents WHERE payment_id = ?"
         ).bind(paymentId).first();
         if (!intent) return json({ error: "Payment intent not found" }, 404);
         if (intent.status === "paid") return json({ status: "already_verified", payment_id: paymentId, wallet: intent.wallet });
@@ -679,7 +719,7 @@ export default {
         if (Number(intent.expires_at) < now) return json({ error: "Payment intent expired; create a new one" }, 410);
 
         const existing = await env.DB.prepare(
-          "SELECT payment_id FROM membership_payments WHERE tx_hash = ?"
+          "SELECT tx_hash FROM membership_payments WHERE tx_hash = ?"
         ).bind(txHash).first();
         if (existing) return json({ error: "Transaction hash has already been used" }, 409);
 
@@ -725,35 +765,40 @@ export default {
           return json({ status: "confirming", confirmations, required_confirmations: requiredConfirmations }, 202);
         }
 
+        const durationDays = Number(intent.duration_days);
+        if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+          return json({ error: "Payment intent has invalid membership duration" }, 500);
+        }
+        const durationSeconds = durationDays * 24 * 60 * 60;
         const paidAt = now;
-        const expiresAt = now + MEMBERSHIP_PERIOD_SECONDS;
+        const expiresAt = now + durationSeconds;
         const statements = [
           env.DB.prepare(`
             INSERT INTO membership_payments
-              (payment_id, wallet, plan_id, amount_raw, amount_usdt, tx_hash, block_number, paid_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).bind(paymentId, intent.wallet, intent.plan_id, intent.amount_raw, intent.amount_usdt, txHash, blockNumber.toString(), paidAt),
+              (wallet, plan_id, tx_hash, amount_raw, status, created_at, confirmed_at, applied_at)
+            VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?)
+          `).bind(intent.wallet, intent.plan_id, txHash, intent.amount_raw, paidAt, paidAt, paidAt),
           env.DB.prepare(`
-            INSERT INTO subscriptions (wallet, plan_id, status, starts_at, expires_at, last_payment_id)
-            VALUES (?, ?, 'active', ?, ?, ?)
+            INSERT INTO members (wallet, plan_id, status, expires_at, created_at)
+            VALUES (?, ?, 'active', ?, ?)
             ON CONFLICT(wallet) DO UPDATE SET
               plan_id = excluded.plan_id,
               status = 'active',
-              starts_at = CASE
-                WHEN subscriptions.status = 'active' AND subscriptions.expires_at > excluded.starts_at
-                THEN subscriptions.starts_at ELSE excluded.starts_at END,
               expires_at = CASE
-                WHEN subscriptions.status = 'active' AND subscriptions.expires_at > excluded.starts_at
-                THEN subscriptions.expires_at + 2592000 ELSE excluded.expires_at END,
-              last_payment_id = excluded.last_payment_id
-          `).bind(intent.wallet, intent.plan_id, paidAt, expiresAt, paymentId),
-          env.DB.prepare("UPDATE payment_intents SET status = 'paid', tx_hash = ? WHERE payment_id = ? AND status = 'pending'").bind(txHash, paymentId)
+                WHEN members.status = 'active' AND members.expires_at > excluded.created_at
+                THEN members.expires_at + ?
+                ELSE excluded.expires_at
+              END
+          `).bind(intent.wallet, intent.plan_id, expiresAt, paidAt, durationSeconds),
+          env.DB.prepare(
+            "UPDATE payment_intents SET status = 'paid', tx_hash = ?, confirmed_at = ? WHERE payment_id = ? AND status = 'pending'"
+          ).bind(txHash, paidAt, paymentId)
         ];
         await env.DB.batch(statements);
-        const subscription = await env.DB.prepare(
-          "SELECT wallet, plan_id, status, starts_at, expires_at FROM subscriptions WHERE wallet = ?"
+        const member = await env.DB.prepare(
+          "SELECT wallet, plan_id, status, expires_at, created_at FROM members WHERE wallet = ?"
         ).bind(intent.wallet).first();
-        return json({ status: "verified", payment_id: paymentId, tx_hash: txHash, confirmations, subscription });
+        return json({ status: "verified", payment_id: paymentId, tx_hash: txHash, confirmations, member });
       } catch (error) {
         return json({ error: "Payment verification failed", details: String(error?.message || error) }, 502);
       }
@@ -763,13 +808,13 @@ export default {
       const wallet = normalizeAddress(url.searchParams.get("wallet"));
       if (!validAddress(wallet)) return json({ error: "Valid wallet query parameter required" }, 400);
       try {
-        const subscription = await env.DB.prepare(
-          "SELECT wallet, plan_id, status, starts_at, expires_at, last_payment_id FROM subscriptions WHERE wallet = ?"
+        const member = await env.DB.prepare(
+          "SELECT wallet, plan_id, status, expires_at, created_at FROM members WHERE wallet = ?"
         ).bind(wallet).first();
-        if (!subscription) return json({ status: "not_found", wallet });
+        if (!member) return json({ status: "not_found", wallet });
         const now = Math.floor(Date.now() / 1000);
-        const active = subscription.status === "active" && Number(subscription.expires_at) > now;
-        return json({ ...subscription, status: active ? "active" : "expired", active });
+        const active = member.status === "active" && Number(member.expires_at) > now;
+        return json({ ...member, status: active ? "active" : "expired", active });
       } catch (error) {
         return json({ error: "Membership status lookup failed", details: String(error?.message || error) }, 500);
       }
@@ -820,7 +865,7 @@ export default {
         "/health", "/db-status", "/markets",
         "/refresh-markets", "/ingest", "/sync-markets",
         "/membership/plans", "/membership/create-payment",
-        "/membership/verify-payment", "/membership/status"
+        "/membership/verify-payment", "/membership/status", "/admin/membership/plans"
       ]
     }, 404);
   }
