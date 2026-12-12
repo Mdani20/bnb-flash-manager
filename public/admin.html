@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت پلن‌های عضویت | BNB Flash Manager</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:#0b1220;color:#e8eefc;font-family:Tahoma,Arial}.wrap{max-width:850px;margin:auto}h1{font-size:22px;color:#63e6be}.card{background:#151f32;border:1px solid #2a3952;border-radius:13px;padding:18px;margin:14px 0}.muted{color:#aab8d0;line-height:1.9;font-size:13px}label{display:block;margin:10px 0 5px;color:#b9c8df;font-size:13px}input{width:100%;max-width:360px;background:#0b1220;color:#fff;border:1px solid #35445f;border-radius:8px;padding:11px}button{background:#168b75;color:#fff;border:0;border-radius:8px;padding:11px 18px;margin:8px 5px 0 0;cursor:pointer;font-weight:bold}button.secondary{background:#344761}.row{display:flex;gap:15px;flex-wrap:wrap;align-items:center}.field{min-width:170px;flex:1}.status{white-space:pre-wrap;margin-top:12px;color:#63e6be}.pill{display:inline-block;padding:4px 9px;border-radius:20px;background:#263b56;color:#dce9ff;font-size:12px}.inactive{background:#4a3424;color:#ffd58b}.plan-title{display:flex;justify-content:space-between;align-items:center;gap:10px}input[type=checkbox]{width:auto;transform:scale(1.2)}.warning{border-right:3px solid #d7a84b;padding:10px;background:#201d18;color:#e7d6aa}
+</style>
+</head>
+<body><main class="wrap">
+<h1>مدیریت پلن‌های عضویت</h1>
+<p class="muted">این صفحه فقط تنظیمات پلن‌ها را تغییر می‌دهد. توکن مدیریت فقط در حافظه همین صفحه نگه داشته می‌شود و در مرورگر ذخیره نمی‌شود.</p>
+<section class="card">
+<label for="token">ADMIN_TOKEN</label>
+<input id="token" type="password" autocomplete="off" placeholder="توکن مدیریتی Worker">
+<div class="row"><button id="loadBtn">بارگذاری پلن‌ها</button><span id="globalStatus" class="status"></span></div>
+</section>
+<div class="warning muted">برای استفاده، ابتدا متغیر مخفی ADMIN_TOKEN را در Cloudflare Worker تنظیم کن و سپس این صفحه را باز کن. هرگز توکن را در کد یا GitHub قرار نده.</div>
+<section id="plans"></section>
+</main>
+<script>
+const API=location.origin;
+const tokenInput=document.getElementById("token");
+const plansBox=document.getElementById("plans");
+const statusBox=document.getElementById("globalStatus");
+function setStatus(message,error=false){statusBox.textContent=message;statusBox.style.color=error?"#ff8585":"#63e6be";}
+async function api(path,options={}){
+ const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});
+ const data=await response.json().catch(()=>({error:"پاسخ JSON معتبر نیست"}));
+ if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+ return data;
+}
+function field(labelText,value,type="text"){
+ const wrap=document.createElement("div");wrap.className="field";
+ const label=document.createElement("label");label.textContent=labelText;
+ const input=document.createElement("input");input.type=type;input.value=value;
+ if(type==="number"){input.min="1";input.max="3650";input.step="1";}
+ wrap.append(label,input);return {wrap,input};
+}
+function renderPlan(plan){
+ const card=document.createElement("section");card.className="card";
+ const heading=document.createElement("div");heading.className="plan-title";
+ const title=document.createElement("h3");title.textContent=plan.name+" ("+plan.id+")";
+ const state=document.createElement("span");state.className="pill "+(plan.active?"":"inactive");state.textContent=plan.active?"فعال":"غیرفعال";
+ heading.append(title,state);
+ const row=document.createElement("div");row.className="row";
+ const price=field("قیمت (USDT)",plan.price_usdt||"");
+ const duration=field("مدت (روز)",String(plan.billing_period_days),"number");
+ const activeWrap=document.createElement("div");activeWrap.className="field";
+ const activeLabel=document.createElement("label");activeLabel.textContent="وضعیت پلن";
+ const active=document.createElement("input");active.type="checkbox";active.checked=Boolean(plan.active);
+ activeWrap.append(activeLabel,active);
+ row.append(price.wrap,duration.wrap,activeWrap);
+ const save=document.createElement("button");save.textContent="ذخیره تغییرات";
+ const message=document.createElement("span");message.className="status";
+ save.addEventListener("click",async()=>{
+  save.disabled=true;message.textContent="در حال ذخیره…";
+  try{
+   const result=await api("/admin/membership/plans",{method:"POST",headers:{Authorization:"Bearer "+tokenInput.value.trim()},body:JSON.stringify({plan_id:plan.id,price_usdt:price.input.value.trim(),duration_days:Number(duration.input.value),active:active.checked})});
+   message.textContent="ذخیره شد.";
+   const fresh=(result.plans||[]).find(x=>x.id===plan.id);
+   if(fresh){state.textContent=fresh.active?"فعال":"غیرفعال";state.className="pill "+(fresh.active?"":"inactive");}
+  }catch(e){message.textContent="خطا: "+e.message;}
+  finally{save.disabled=false;}
+ });
+ card.append(heading,row,save,message);return card;
+}
+async function loadPlans(){
+ if(!tokenInput.value.trim()){setStatus("ابتدا ADMIN_TOKEN را وارد کن.",true);return;}
+ setStatus("در حال دریافت پلن‌ها…");plansBox.replaceChildren();
+ try{
+  const data=await api("/membership/plans");
+  for(const plan of data.plans||[])plansBox.appendChild(renderPlan(plan));
+  setStatus((data.plans||[]).length+" پلن دریافت شد.");
+ }catch(e){setStatus("خطا: "+e.message,true);}
+}
+document.getElementById("loadBtn").addEventListener("click",loadPlans);
+</script>
+</body></html>
