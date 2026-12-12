@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "cloudflare-worker.js"
+      - "indexer/worker.js"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
       - main
     paths:
       - "cloudflare-worker.js"
+      - "indexer/worker.js"
 
 jobs:
   syntax:
@@ -19,5 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check Cloudflare Worker module syntax
+      - name: Check main Cloudflare Worker module syntax
         run: node --input-type=module --check < cloudflare-worker.js
+      - name: Check Venus indexer Worker module syntax
+        run: node --input-type=module --check < indexer/worker.js
