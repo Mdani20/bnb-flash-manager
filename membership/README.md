@@ -37,7 +37,7 @@ Configure these Worker secrets/variables before enabling payments:
 - `PAYMENT_WALLET`: receiving wallet address on BNB Smart Chain.
 - `ADMIN_TOKEN`: a long, randomly generated secret used only by the administrator.
 - `PAYMENT_CONFIRMATIONS`: optional; defaults to 15.
-- `RPC_URL`: existing BNB RPC configuration used by the Worker.
+- BNB RPC: this Worker currently uses the public BNB Chain RPC URL hardcoded in source; consider moving it to a secret/variable with a dedicated provider before production payment volume increases.
 
 Do not put `ADMIN_TOKEN` in source code, HTML, GitHub, or a public environment variable. The admin page prompts for it at runtime and does not persist it in browser storage.
 
