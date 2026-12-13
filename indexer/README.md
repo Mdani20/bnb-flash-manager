@@ -70,3 +70,26 @@ Do not enable the Cron Trigger until all of the following are complete:
 6. Run one small manual chunk and verify the event/account records before enabling Cron.
 
 Start with `CHUNK_BLOCKS=10` and a verified start block. A full historical backfill may take many scheduled runs and depends on the RPC provider's log-query limits.
+
+
+## Position and liquidation analysis engine (read-only)
+
+The experimental `liquidation-engine.js` module adds:
+- `readAccountPositions`: reads `getAssetsIn` from the Core Unitroller, then each entered market's `getAccountSnapshot`, vToken decimals, underlying address, and underlying decimals at one pinned block.
+- `calculateLiquidationPair`: computes the close-factor ceiling using integer arithmetic and asks the deployed Comptroller for the seize-token result. The deployed selector must be independently verified and supplied by the caller; it is intentionally not guessed in this module.
+- `simulateNetProfit`: calculates net proceeds using integer base units, explicit gas limit/max fee, flash fee, swap fee, slippage, and a minimum-profit threshold.
+
+The authenticated `POST /scan-position?account=0x...` endpoint returns a read-only snapshot at a finalized/safe block. It does not write to D1. For a native-asset vToken (such as BNB), configure `NATIVE_MARKETS_JSON` as an address-to-decimals JSON object; native markets are not treated as ERC-20 underlyings.
+
+Important boundaries:
+1. `getAccountSnapshot` is a stored snapshot. It is suitable for pinned-block screening, but transaction simulation must account for interest accrual and the exact transaction's state changes.
+2. `getAssetsIn` only returns markets the account has entered. Historical event indexing is still required to find accounts; this does not enumerate all BNB Chain wallets.
+3. The seize-token amount is gross protocol output. The live liquidation path may deduct protocol seize share, accrue interest, enforce close factor, pause flags, market listing, repay caps, and other checks. Do not treat gross seize tokens as net liquidator proceeds.
+4. A collateral-limited pair is flagged and is not marked eligible. Do not simply cap seized tokens while retaining the larger repay amount.
+5. Profit simulation is a deterministic calculator, not an on-chain simulation. It requires externally verified, same-numeraire executable swap quotes, flash-loan fee, gas estimate and slippage assumptions. Missing inputs must make the opportunity non-actionable.
+6. The engine is not yet an execution system. It does not sign, approve, submit, or deploy transactions, and it does not claim that any candidate is currently liquidatable or profitable.
+
+The unit tests in `liquidation-engine.test.mjs` cover integer profit arithmetic, threshold rejection, close-factor calculation, and insufficient-collateral detection. Run with:
+```sh
+node --experimental-default-type=module --test indexer/liquidation-engine.test.mjs
+```
