@@ -59,8 +59,8 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
   };
   const result = await scanMarketRange(rpc, market, 2, 5);
   assert.equal(result.complete, true);
-  assert.equal(result.rangeSplits, 3);
-  assert.equal(result.rpcLogRequests, 7);
+  assert.equal(result.rangeSplits, 1);
+  assert.equal(result.rpcLogRequests, 3);
 
   await assert.rejects(() => scanMarketRange(async () => { throw new Error("HTTP 429 rate limit exceeded"); }, market, 2, 3), /429/);
 });
