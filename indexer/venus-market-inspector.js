@@ -1,7 +1,7 @@
 // Read-only BNB Core market configuration reader.
 // Every eth_call is pinned to the same explicit block. Market discovery is external;
 // this module independently verifies live Diamond routes and decodes on-chain state.
-import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+import { venusLiquidatorSelector as selector, venusKeccak256Hex } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -15,9 +15,6 @@ const SIG = Object.freeze({
   oracle: selector("oracle()"),
   getEffectiveLiquidationIncentive: selector("getEffectiveLiquidationIncentive(address,address)"),
   actionPaused: selector("actionPaused(address,uint8)"),
-  isForcedLiquidationEnabled: selector("isForcedLiquidationEnabled(address)"),
-  isForcedLiquidationEnabledForUser: selector("isForcedLiquidationEnabledForUser(address,address)"),
-  protocolPaused: selector("protocolPaused()"),
   getUnderlyingPrice: selector("getUnderlyingPrice(address)")
 });
 const encodeUint = value => BigInt(value).toString(16).padStart(64,"0");
@@ -101,9 +98,6 @@ export async function inspectVenusCoreMarkets({
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
     ["actionPaused",SIG.actionPaused,false],
-    ["isForcedLiquidationEnabled",SIG.isForcedLiquidationEnabled,false],
-    ["isForcedLiquidationEnabledForUser",SIG.isForcedLiquidationEnabledForUser,false],
-    ["protocolPaused",SIG.protocolPaused,false]
   ];
   for(const [name,sel,required] of routeSpecs) {
     const facet=await route(rpc,unitroller,sel,blockTag);
@@ -114,23 +108,27 @@ export async function inspectVenusCoreMarkets({
   // Venus source storage sequence: UnitrollerAdminStorage slots 0-3,
   // then ComptrollerV1Storage.oracle at slot 4 and closeFactorMantissa at slot 5.
   // Confirm the active implementation pointer and contract code before trusting these reads.
-  const storageWord=async slot=>{
-    const raw=await rpcCall(rpc,"eth_getStorageAt",[unitroller,slot,blockTag]);
+  const storageWord=async (address,slot)=>{
+    const raw=await rpcCall(rpc,"eth_getStorageAt",[address,slot,blockTag]);
     return decodeWords(raw)[0];
   };
-  const implementationWord=await storageWord("0x"+"0".repeat(63)+"2");
+  const mappingStorageSlot=(keyWord,slot)=>venusKeccak256Hex("0x"+keyWord+encodeUint(slot));
+  const implementationWord=await storageWord(unitroller,"0x"+"0".repeat(63)+"2");
   const comptrollerImplementation="0x"+implementationWord.toString(16).padStart(40,"0");
   if(comptrollerImplementation===ZERO) throw new Error("Unitroller comptrollerImplementation storage slot is zero");
   await codeAt(rpc,comptrollerImplementation,blockTag);
 
-  const oracleWord=await storageWord("0x"+"0".repeat(63)+"4");
+  const oracleWord=await storageWord(unitroller,"0x"+"0".repeat(63)+"4");
   const oracleAddress="0x"+oracleWord.toString(16).padStart(40,"0");
   if(oracleAddress===ZERO) throw new Error("Comptroller oracle storage slot is zero");
   await codeAt(rpc,oracleAddress,blockTag);
 
-  const closeFactorValue=await storageWord("0x"+"0".repeat(63)+"5");
+  const closeFactorValue=await storageWord(unitroller,"0x"+"0".repeat(63)+"5");
   if(closeFactorValue===0n || closeFactorValue>WAD) throw new Error("Stored closeFactorMantissa is outside (0,1e18]");
   const closeFactorMantissa=closeFactorValue.toString();
+
+  const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(63)+"19");
+  const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 25 offset 2");
 
   const oraclePrices={};
   for(const market of markets) {
@@ -149,15 +147,12 @@ export async function inspectVenusCoreMarkets({
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
-    if(routeStatus.isForcedLiquidationEnabled.available) {
-      try {
-        const forced=decodeWords(await call(rpc,unitroller,SIG.isForcedLiquidationEnabled+encodeAddress(market),blockTag))[0];
-        forcedLiquidation[market]={marketWide:decodeBool(forced,"isForcedLiquidationEnabled")};
-      } catch(error) {
-        forcedLiquidation[market]={status:"read_error",error:String(error).slice(0,240)};
-      }
-    } else {
-      forcedLiquidation[market]={status:"market_flag_selector_unavailable"};
+    try {
+      const marketFlagSlot=mappingStorageSlot(encodeAddress(market),46n);
+      const forced=await storageWord(unitroller,marketFlagSlot);
+      forcedLiquidation[market]={marketWide:decodeBool(forced,"isForcedLiquidationEnabled storage mapping")};
+    } catch(error) {
+      forcedLiquidation[market]={status:"market_flag_read_error",error:String(error).slice(0,240)};
     }
     if(routeStatus.actionPaused.available) {
       try {
@@ -175,10 +170,6 @@ export async function inspectVenusCoreMarkets({
   let accountLiquidity=null;
   let enteredMarkets=null;
   let effectiveIncentives=null;
-  let protocolPaused=null;
-  if(routeStatus.protocolPaused.available) {
-    protocolPaused=decodeBool(decodeWords(await call(rpc,unitroller,SIG.protocolPaused,blockTag))[0],"protocolPaused");
-  }
   if(borrower!==undefined) {
     if(routeStatus.getAccountLiquidity.available) {
       const w=decodeWords(await call(rpc,unitroller,SIG.getAccountLiquidity+encodeAddress(borrower),blockTag),3);
@@ -202,17 +193,16 @@ export async function inspectVenusCoreMarkets({
         return "0x"+n.toString(16).padStart(40,"0");
       });
     }
-    if(routeStatus.isForcedLiquidationEnabledForUser.available) {
-      for(const market of markets) {
-        try {
-          const forced=decodeWords(await call(rpc,unitroller,
-            SIG.isForcedLiquidationEnabledForUser+encodeAddress(borrower)+encodeAddress(market),blockTag))[0];
-          const current=forcedLiquidation[market];
-          forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUser:decodeBool(forced,"isForcedLiquidationEnabledForUser")};
-        } catch(error) {
-          const current=forcedLiquidation[market];
-          forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUserReadError:String(error).slice(0,240)};
-        }
+    for(const market of markets) {
+      try {
+        const userBase=mappingStorageSlot(encodeAddress(borrower),51n);
+        const userMarketSlot=venusKeccak256Hex("0x"+encodeAddress(market)+userBase.slice(2));
+        const forced=await storageWord(unitroller,userMarketSlot);
+        const current=forcedLiquidation[market];
+        forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUser:decodeBool(forced,"isForcedLiquidationEnabledForUser storage mapping")};
+      } catch(error) {
+        const current=forcedLiquidation[market];
+        forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUserReadError:String(error).slice(0,240)};
       }
     }
     if(routeStatus.getEffectiveLiquidationIncentive.available) {
@@ -231,7 +221,7 @@ export async function inspectVenusCoreMarkets({
     "Market listing and risk factors do not prove liquidation eligibility; market pause state, forced-liquidation flags, borrower-specific restrictions, VAI rules and transaction-time state still apply.",
     "getAccountLiquidity is a screening result. It is not a complete per-market debt/collateral valuation or a transaction simulation.",
     "Oracle raw prices are returned unchanged. Correct token-decimal normalization and price freshness/source validation remain required before USD valuation.",
-    "Close factor and oracle address are read from documented inherited Comptroller storage slots because their public getter selectors are not routed by the live Diamond at this block; the active implementation pointer and code are checked first.",
+    "Close factor, oracle address, protocol pause and forced-liquidation flags are read from documented inherited Comptroller storage slots because their public getter selectors are not routed by the live Diamond at this block; the active implementation pointer and code are checked first. Mapping keys use Ethereum Keccak-256 over ABI-encoded storage keys.",
     "Liquidation pause is read only if actionPaused(address,uint8) is routed; forced-liquidation flags and protocolPaused are read only when their exact selectors are routed. Missing values remain unknown and must block transaction authorization where relevant.",
     "A missing optional selector is reported as unavailable, never silently inferred from an older ABI.",
     "No transactions are signed or submitted."
@@ -243,7 +233,7 @@ export async function inspectVenusCoreMarkets({
     blockTag,
     routes:routeStatus,
     comptrollerImplementation,
-    storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",source:"UnitrollerAdminStorage + ComptrollerV1Storage in Venus ComptrollerStorage.sol"},
+    storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",protocolPausedSlot:"25 byte offset 2",isForcedLiquidationEnabledMappingSlot:"46",isForcedLiquidationEnabledForUserMappingSlot:"51",source:"UnitrollerAdminStorage + ComptrollerV1Storage through ComptrollerV19Storage in Venus ComptrollerStorage.sol"},
     closeFactorMantissa,
     oracleAddress,
     oraclePrices,
