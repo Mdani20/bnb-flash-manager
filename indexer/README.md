@@ -159,9 +159,9 @@ A passing preflight is not transaction authorization, profitability evidence, or
 
 `venus-market-inspector.js` adds a pinned-block reader for the upgraded BNB Core Diamond:
 - resolves live facets with `facetAddress(bytes4)` before relying on each application selector;
-- requires the live `markets(address)` route and decodes its seven documented return fields (listed, collateral factor, Venus flag, liquidation threshold, liquidation incentive, pool ID, borrow allowed);
+- requires the live `markets(address)`, borrower-aware `liquidateCalculateSeizeTokens(address,address,address,uint256)`, and `liquidateBorrowAllowed(address,address,address,address,uint256)` routes; it decodes the seven documented `markets(address)` return fields (listed, collateral factor, Venus flag, liquidation threshold, liquidation incentive, pool ID, borrow allowed);
 - checks optional live routes for `getAccountLiquidity(address)`, `getAssetsIn(address)`, `getEffectiveLiquidationIncentive(address,address)`, `actionPaused(address,uint8)`, `isForcedLiquidationEnabled(address)`, `isForcedLiquidationEnabledForUser(address,address)`, and `protocolPaused()`;
-- resolves the active Diamond implementation from Unitroller storage slot 2, then reads the inherited `oracle` and `closeFactorMantissa` values from Comptroller storage slots 4 and 5, respectively; verifies the oracle has code and reads `getUnderlyingPrice(vToken)` at the same block;
+- resolves the active Diamond implementation from Unitroller storage slot 2, verifies the configured `liquidatorContract` in slot 38 matches the documented Liquidator proxy, then reads inherited `oracle` and `closeFactorMantissa` from slots 4 and 5; verifies the oracle has code and reads `getUnderlyingPrice(vToken)` at the same block;
 - when a borrower is supplied, reads account liquidity, entered markets and the borrower/market-specific effective liquidation incentive and forced-liquidation flag if those selectors are routed;
 - reads market-wide forced-liquidation flags and protocol-wide pause state when their exact selectors are routed.
 
@@ -179,6 +179,6 @@ Important boundaries:
 2. `getAccountLiquidity` is a screening result; it does not by itself establish the precise repay amount, seize amount, accrued debt or available collateral.
 3. Raw oracle price units are returned without conversion. Correct token-decimal normalization, oracle source configuration, staleness/fallback behavior and price validation are still required before USD valuation. Oracle read failures and zero prices are explicit per-market statuses.
 4. Close factor is read from the documented inherited storage slot; borrower-specific effective liquidation incentive is reported only if its exact selector is routed. Liquidation pause, forced-liquidation flags and `protocolPaused` are read only if their exact selectors are routed; otherwise they are explicitly unavailable and the candidate must remain non-actionable.
-5. The borrower-aware seize calculator is still a pre-calculation only. It does not establish that `Liquidator.liquidateBorrow` will pass every live policy check, nor does it simulate the entire transaction.
+5. The live `liquidateBorrowAllowed` route is checked, but a passing route does not itself execute the policy call for a borrower/repay amount. The borrower-aware seize calculator is still a pre-calculation only. It does not establish that `Liquidator.liquidateBorrow` will pass every live policy check, nor does it simulate the entire transaction.
 6. This stage does not query or execute flash loans, perform swaps, estimate gas, fork-simulate the Liquidator call, or calculate a final net-profit number.
 7. No D1 schema, production Worker, user/payment table, or live transaction is changed by this inspector.
