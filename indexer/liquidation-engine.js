@@ -286,3 +286,39 @@ export async function calculateCoreLiquidationPair({
     eligibleForFurtherChecks: executableRepayRaw > 0n
   };
 }
+
+
+// Reads accrued borrow debt and exchange rate through eth_call. These vToken
+// methods are non-view on-chain because they accrue interest, but eth_call
+// executes them in an ephemeral state and does not persist any write.
+export async function readAccruedAccountPositions(args) {
+  const snapshot=await readAccountPositions(args);
+  const {rpc,account,blockTag}=args;
+  const borrowBalanceCurrentSelector=selector("borrowBalanceCurrent(address)");
+  const exchangeRateCurrentSelector=selector("exchangeRateCurrent()");
+  const accruedPositions=[];
+  for(const position of snapshot.positions) {
+    const [borrowHex,exchangeHex]=await Promise.all([
+      ethCall(rpc,position.market,borrowBalanceCurrentSelector+encodeAddress(account),blockTag),
+      ethCall(rpc,position.market,exchangeRateCurrentSelector,blockTag)
+    ]);
+    const accruedBorrowRaw=word(borrowHex,0);
+    const accruedExchangeRate=word(exchangeHex,0);
+    if(accruedExchangeRate===0n) throw new Error("Accrued exchange rate is zero for "+position.market);
+    const currentSupplyRaw=BigInt(position.vTokenBalanceRaw)*accruedExchangeRate/WAD;
+    accruedPositions.push({
+      ...position,
+      borrowBalanceRaw:accruedBorrowRaw.toString(),
+      exchangeRateMantissa:accruedExchangeRate.toString(),
+      underlyingBalanceRaw:currentSupplyRaw.toString(),
+      suppliedUnderlying:formatUnits(currentSupplyRaw,position.underlyingDecimals),
+      borrowedUnderlying:formatUnits(accruedBorrowRaw,position.underlyingDecimals),
+      accountingMode:"accrued via pinned-block eth_call"
+    });
+  }
+  return {
+    ...snapshot,
+    accountingMode:"accrued via pinned-block eth_call; no state changes persisted",
+    positions:accruedPositions
+  };
+}
