@@ -24,6 +24,7 @@ jobs:
       - name: Syntax check
         run: |
           node --experimental-default-type=module --check indexer/worker.js
+          node --experimental-default-type=module --check indexer/vtoken-events.js
           node --experimental-default-type=module --check indexer/liquidation-engine.js
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
           node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
