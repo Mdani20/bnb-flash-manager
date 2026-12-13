@@ -189,3 +189,20 @@ Important boundaries:
 6. Flash-loan configuration reads are not a complete executor authorization check. A custom executor must be separately allowlisted in `authorizedFlashLoan`, and `onBehalf` must be the caller or an approved delegate. The flash-loan receiver must implement the expected callback and approve exact repayment.
 7. This stage does not execute flash loans, perform swaps, estimate gas, fork-simulate the Liquidator call, or calculate a final net-profit number.
 8. No D1 schema, production Worker, user/payment table, or live transaction is changed by this inspector.
+
+
+### VToken transfer-based candidate discovery
+
+The event indexer also watches the standard ERC-20 `Transfer(address,address,uint256)`
+event emitted by VTokens. It validates both indexed address topics and the amount
+word, then records a non-zero recipient as an account candidate. This is important
+because vToken collateral can be transferred to an account that did not itself emit
+a Mint or Borrow event.
+
+A transfer to the zero address (burn) is validated but does not create a zero-address
+candidate. Transfer indexing improves discovery but does not prove complete borrower
+coverage: accounts that already held vTokens before the configured `START_BLOCK`,
+and transfer senders that have no other indexed activity, may still be absent from
+the candidate set. Full historical holder discovery requires a verified historical
+Transfer backfill or a separate on-chain holder source. The scanner must not describe
+the event-derived candidate set as all Venus borrowers.
