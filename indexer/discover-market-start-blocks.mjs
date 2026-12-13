@@ -20,7 +20,7 @@ let requestId = 0;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|pruned/i
+  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i
     .test(String(error));
 
 async function rpc(method, params) {
