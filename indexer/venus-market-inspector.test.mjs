@@ -20,6 +20,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
   [S.markets,marketRoute],
   [S.liquidateCalculateSeizeTokensBorrower,true],
   [S.liquidateBorrowAllowed,true],
+  [S.executeFlashLoan,true],
   [S.getAccountLiquidity,true],
   [S.getAssetsIn,true],
   [S.getEffectiveLiquidationIncentive,true],
@@ -36,6 +37,9 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    if(slot==="0x"+"0".repeat(62)+"25") return "0x"+addressWord(VENUS_LIQUIDATOR_ADDRESSES.liquidator);
    if(slot==="0x"+"0".repeat(63)+"5") return words(5n*10n**17n);
    if(slot==="0x"+"0".repeat(62)+"18") return words(protocolPaused?1n<<16n:0n);
+   if(slot==="0x"+"0".repeat(62)+"39") return words(0n);
+   const authorizedSlot=venusKeccak256Hex("0x"+addressWord(VENUS_LIQUIDATOR_ADDRESSES.liquidator)+word(56n));
+   if(slot===authorizedSlot) return words(1n);
    const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(45n));
    const userBase=venusKeccak256Hex("0x"+addressWord(BORROWER)+word(50n));
    const userMarketSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+userBase.slice(2));
@@ -51,6 +55,10 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
     return words(routeMap.get(target)?BigInt(FACET):0n);
    }
    if(to===UNITROLLER && sel===S.liquidateBorrowAllowed) return words(8n);
+   if(to===MARKET && sel===S.isFlashLoanEnabled) return words(1n);
+   if(to===MARKET && sel===S.flashLoanFeeMantissa) return words(9n*10n**14n);
+   if(to===MARKET && sel===S.flashLoanProtocolShareMantissa) return words(5n*10n**17n);
+   if(to===MARKET && sel===S.getCash) return words(1000n*10n**18n);
    if(to===UNITROLLER && sel===S.markets) {
     return words(bool(listed),8n*10n**17n,bool(true),85n*10n**16n,11n*10n**17n,0n,bool(true));
    }
@@ -76,6 +84,8 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.liquidatorContract,VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase());
  assert.equal(result.liquidationPolicyProbe.status,"callable");
  assert.equal(result.liquidationPolicyProbe.returnedErrorCode,"8");
+ assert.deepEqual(result.flashLoan,{paused:false,authorizedLiquidatorProxy:true,executeFlashLoanRouteAvailable:true});
+ assert.deepEqual(result.flashLoanMarkets[MARKET],{enabled:true,feeMantissa:(9n*10n**14n).toString(),protocolShareMantissa:(5n*10n**17n).toString(),cashRaw:(1000n*10n**18n).toString()});
  assert.equal(result.seizePause[MARKET],false);
  assert.equal(result.marketConfigs[MARKET].liquidationThresholdMantissa,(85n*10n**16n).toString());
  assert.equal(result.oraclePrices[MARKET].raw,"123456789");
