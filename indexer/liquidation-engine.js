@@ -54,7 +54,7 @@ function formatUnits(raw, decimals) {
 
 // marketAddresses are obtained from the account's getAssetsIn result.
 // A failed market read rejects the entire snapshot: missing data is never treated as zero.
-export async function readAccountPositions({ rpc, comptroller, account, blockTag }) {
+export async function readAccountPositions({ rpc, comptroller, account, blockTag, nativeMarkets = {} }) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(comptroller) || !/^0x[0-9a-fA-F]{40}$/.test(account)) {
     throw new Error("Invalid Comptroller/account address");
   }
@@ -62,10 +62,13 @@ export async function readAccountPositions({ rpc, comptroller, account, blockTag
   const markets = decodeAddressArray(assetsHex);
   const positions = [];
   for (const market of markets) {
-    const [snapshot, underlyingHex, vDecimalsHex] = await Promise.all([
+    const nativeDecimals = nativeMarkets[market.toLowerCase()];
+    const [snapshot, vDecimalsHex, underlyingHex] = await Promise.all([
       ethCall(rpc, market, SELECTORS.getAccountSnapshot + encodeAddress(account), blockTag),
-      ethCall(rpc, market, SELECTORS.underlying, blockTag),
-      ethCall(rpc, market, SELECTORS.decimals, blockTag)
+      ethCall(rpc, market, SELECTORS.decimals, blockTag),
+      nativeDecimals === undefined
+        ? ethCall(rpc, market, SELECTORS.underlying, blockTag)
+        : Promise.resolve(null)
     ]);
     if (snapshot.length < 2 + 64 * 4) throw new Error("Account snapshot response is incomplete for " + market);
     const errorCode = word(snapshot, 0);
@@ -73,12 +76,20 @@ export async function readAccountPositions({ rpc, comptroller, account, blockTag
     const vTokenBalanceRaw = word(snapshot, 1);
     const borrowBalanceRaw = word(snapshot, 2);
     const exchangeRateMantissa = word(snapshot, 3);
-    const underlying = addressWord(underlyingHex, 0);
-    if (underlying === "0x0000000000000000000000000000000000000000") {
-      throw new Error("Native-asset market requires explicit native underlying metadata: " + market);
+    const underlying = underlyingHex === null ? "native" : addressWord(underlyingHex, 0);
+    let underlyingDecimals;
+    if (nativeDecimals !== undefined) {
+      underlyingDecimals = Number(nativeDecimals);
+      if (!Number.isInteger(underlyingDecimals) || underlyingDecimals < 0 || underlyingDecimals > 36) {
+        throw new Error("Invalid configured native underlying decimals for " + market);
+      }
+    } else {
+      if (underlying === "0x0000000000000000000000000000000000000000") {
+        throw new Error("Zero underlying address requires explicit native market metadata: " + market);
+      }
+      const underlyingDecimalsHex = await ethCall(rpc, underlying, SELECTORS.decimals, blockTag);
+      underlyingDecimals = safeDecimals(underlyingDecimalsHex);
     }
-    const underlyingDecimalsHex = await ethCall(rpc, underlying, SELECTORS.decimals, blockTag);
-    const underlyingDecimals = safeDecimals(underlyingDecimalsHex);
     const vTokenDecimals = safeDecimals(vDecimalsHex);
     const underlyingBalanceRaw = vTokenBalanceRaw * exchangeRateMantissa / WAD;
     positions.push({
@@ -133,7 +144,8 @@ export async function calculateLiquidationPair({
     grossSeizeTokensRaw: grossSeizeTokensRaw.toString(),
     collateralAvailableRaw: collateralBalance.toString(),
     cappedSeizeTokensRaw: seizeTokensRaw.toString(),
-    collateralLimited: grossSeizeTokensRaw > collateralBalance
+    collateralLimited: grossSeizeTokensRaw > collateralBalance,
+    eligibleForFurtherChecks: grossSeizeTokensRaw <= collateralBalance
   };
 }
 
