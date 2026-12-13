@@ -2,6 +2,11 @@ import { discoverMarketDeploymentBlocks } from "./market-start-blocks.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const DEFAULT_RPC_URLS = [
+  // Archive-capable public gateways first; historical eth_getCode requires archive state.
+  "https://bnb.api.onfinality.io/public",
+  "https://rpc.solidrpc.io/public/evm/56",
+  "https://bsc-rpc.blockreq.com/v1/rpc/public",
+  // Standard public nodes remain useful for chain ID and recent-block reads.
   "https://bsc-dataseed.binance.org",
   "https://bsc-dataseed1.binance.org",
   "https://bsc-dataseed2.binance.org",
@@ -15,7 +20,7 @@ let requestId = 0;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i
+  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|archive.*required|pruned/i
     .test(String(error));
 
 async function rpc(method, params) {
