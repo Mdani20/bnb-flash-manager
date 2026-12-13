@@ -259,3 +259,30 @@ The runner verifies chain ID 56, prefers the RPC `finalized` block (otherwise us
 The JSON report states the exact start/end block and chunk status for every market, unique event-derived candidates, RPC attempts, and range splits. A report's `coverageComplete` means only that all configured market ranges were read through the reported safe block; it does not prove every historical account is a current borrower or collateral holder. Merge candidate sets across markets, then perform pinned-block on-chain health/position checks before classifying accounts as active debtors, collateral suppliers, or liquidation candidates.
 
 The deployment-block manifest must be independently reviewed and sourced from reliable chain history before a backfill is treated as complete. This runner verifies the code transition at the declared boundary; it does not discover deployment blocks automatically. Do not use a partial report as complete protocol-wide borrower coverage.
+
+
+## Fixed-block candidate health and position scan
+
+After the historical backfill report is complete, `scan-candidate-health.mjs` can deduplicate its event-derived candidate addresses and inspect each account at one explicit block. It reads aggregate Comptroller liquidity/shortfall and accrued positions from the account's entered markets using pinned-block `eth_call` only. Errors are retained as `scan_error`; they are never classified as healthy.
+
+Example:
+
+```sh
+BSC_RPC_URL="https://your-bnb-archive-rpc" node indexer/scan-candidate-health.mjs --candidates ./historical-backfill-report.json --block 12345678 --concurrency 2
+```
+
+For native-asset markets, provide a local JSON file mapping vToken addresses to underlying decimals and pass `--native-markets ./native-markets.json`. Select the block explicitly from the backfill report's `safeBlock` or another independently verified finalized block. All liquidity and position calls in this scan use that exact block tag.
+
+The report separates:
+- aggregate account health: `healthy`, `shortfall`, or `protocol_error`;
+- debt-bearing entered markets and collateral-bearing entered markets;
+- failed account scans, which remain `scan_error`;
+- input candidate count and deduplicated unique account count.
+
+The position details use `getAssetsIn(account)`; aggregate liquidity is read separately from the Comptroller and is the health signal. This scan does not establish transaction-level liquidation permission, close-factor sizing, executable DEX quotes, gas costs, flash-loan authorization, or net profit. It writes only JSON to stdout and makes no D1 writes or transactions.
+
+Run tests with:
+
+```sh
+node --experimental-default-type=module --test indexer/scan-candidate-health.test.mjs
+```
