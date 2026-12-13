@@ -17,6 +17,7 @@ const SIG = Object.freeze({
   actionPaused: selector("actionPaused(address,uint8)"),
   getUnderlyingPrice: selector("getUnderlyingPrice(address)")
 });
+const encodeUint = value => BigInt(value).toString(16).padStart(64,"0");
 const addr = value => {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error("Invalid address");
   return value.toLowerCase();
@@ -144,7 +145,7 @@ export async function inspectVenusCoreMarkets({
     if(routeStatus.actionPaused.available) {
       try {
         const paused=decodeWords(await call(rpc,unitroller,
-          SIG.actionPaused+encodeAddress(market)+word(5n),blockTag))[0];
+          SIG.actionPaused+encodeAddress(market)+encodeUint(5n),blockTag))[0];
         liquidationPause[market]=decodeBool(paused,"actionPaused(LIQUIDATE)");
       } catch(error) {
         liquidationPause[market]={status:"read_error",error:String(error).slice(0,240)};
