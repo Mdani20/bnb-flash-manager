@@ -4,14 +4,11 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-10",
   "workers_dev": true,
-  "triggers": {
-    "crons": ["*/5 * * * *"]
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "bnb-venus-index",
-      "database_id": "a6f475c8-e1c3-41db-883c-acfbb02fe4f3"
+      "database_id": "REPLACE_WITH_EXISTING_BNB_VENUS_INDEX_DATABASE_ID"
     }
   ],
   "vars": {
