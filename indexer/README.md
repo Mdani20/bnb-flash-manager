@@ -152,3 +152,30 @@ Critical boundaries:
 5. This verifier does not inspect borrower debt, account liquidity, close factor, market caps, oracle prices, effective liquidation incentive, flash-loan permissions/fees, DEX liquidity, gas, or net profit. It does not simulate or submit a transaction.
 
 A passing preflight is not transaction authorization, profitability evidence, or approval to deploy. No production Worker or D1 resources are changed by this module.
+
+
+## Live BNB Core market and oracle inspector (read-only)
+
+`venus-market-inspector.js` adds a pinned-block reader for the upgraded BNB Core Diamond:
+- resolves live facets with `facetAddress(bytes4)` before relying on each application selector;
+- requires the live `markets(address)` route and decodes its seven documented return fields (listed, collateral factor, Venus flag, liquidation threshold, liquidation incentive, pool ID, borrow allowed);
+- checks optional live routes for `getAccountLiquidity(address)`, `getAssetsIn(address)`, `closeFactorMantissa()`, `oracle()`, and `getEffectiveLiquidationIncentive(address,address)`;
+- reads `getUnderlyingPrice(vToken)` from the live oracle only when the Unitroller's `oracle()` route is available and returns nonzero raw prices;
+- when a borrower is supplied, reads account liquidity, entered markets and the borrower/market-specific effective liquidation incentive if those selectors are routed.
+
+The companion `live-verify-venus-markets.mjs` uses the Venus API only to discover candidate BNB Core market addresses. Every selected market is then checked against the Unitroller's on-chain `markets(address)` result at a block 15 confirmations behind the latest block. API symbols are labels only, not proof of listing, risk configuration, price or eligibility.
+
+Run:
+```sh
+node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
+```
+
+The current Venus documentation identifies the BNB Core Diamond and notes that VIP-672 replaced MarketFacet; the first stable release containing that MarketFacet is v10.4.0. Therefore, never assume that older v10.3.0 ABI pages or legacy selectors are installed. The inspector queries the live selector map and treats missing optional selectors as unavailable. See the official [Comptroller reference](https://docs-v4.venus.io/technical-reference/reference-core-pool/comptroller), [MarketFacet reference](https://docs-v4.venus.io/technical-reference/reference-core-pool/comptroller/diamond/facets/market-facet), and [Resilient Oracle reference](https://docs-v4.venus.io/technical-reference/reference-oracle/resilient-oracle).
+
+Important boundaries:
+1. A listed market with nonzero oracle price is not automatically liquidatable. The exact borrower must have shortfall at execution time, and both borrowed and collateral markets must pass live liquidation/pause/policy checks.
+2. `getAccountLiquidity` is a screening result; it does not by itself establish the precise repay amount, seize amount, accrued debt or available collateral.
+3. Raw oracle price units are returned without conversion. Correct token-decimal normalization, oracle source configuration, staleness/fallback behavior and price validation are still required before USD valuation.
+4. Close factor and borrower-specific effective liquidation incentive are reported only if their exact selectors are routed. No older ABI selector is assumed.
+5. This stage does not query or execute flash loans, perform swaps, estimate gas, fork-simulate the Liquidator call, or calculate a final net-profit number.
+6. No D1 schema, production Worker, user/payment table, or live transaction is changed by this inspector.
