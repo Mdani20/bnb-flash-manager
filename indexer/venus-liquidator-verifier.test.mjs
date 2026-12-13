@@ -4,7 +4,8 @@ import {
   verifyVenusLiquidator,
   VENUS_LIQUIDATOR_ADDRESSES as A,
   VENUS_LIQUIDATOR_EIP1967_IMPLEMENTATION_SLOT as IMPLEMENTATION_SLOT,
-  venusLiquidatorSelector as selector
+  venusLiquidatorSelector as selector,
+  venusKeccak256Hex
 } from "./venus-liquidator-verifier.js";
 
 const PROXY = A.liquidator.toLowerCase();
@@ -56,6 +57,7 @@ function mockRpc({ chainId = "0x38", badImplementation = false, wrongComptroller
 
 test("uses Ethereum Keccak-256 selectors, not standardized SHA3-256", () => {
   assert.equal(selector("transfer(address,uint256)"), "0xa9059cbb");
+  assert.equal(venusKeccak256Hex("0x"), "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470");
   assert.equal(selector("liquidateBorrow(address,address,uint256,address)").length, 10);
 });
 
