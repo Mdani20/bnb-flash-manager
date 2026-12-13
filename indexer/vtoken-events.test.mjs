@@ -50,3 +50,33 @@ test("rejects invalid transaction metadata and malformed addresses", () => {
   assert.equal(validateVTokenEventLog({ ...item, transactionHash: "0x12" }, "Mint"), false);
   assert.equal(validateVTokenEventLog({ ...item, address: "0x1234" }, "Mint"), false);
 });
+
+
+test("Transfer discovers the recipient from indexed topics", () => {
+  const from = "5555555555555555555555555555555555555555";
+  const to = "6666666666666666666666666666666666666666";
+  const item = {
+    address: market,
+    topics: [EVENT_TOPICS.Transfer, "0x" + word(from), "0x" + word(to)],
+    data: "0x" + word("7"),
+    transactionHash: tx,
+    blockNumber: "0x10",
+    logIndex: "0x3"
+  };
+  assert.equal(decodeVTokenEventAccount(item, "Transfer"), "0x" + to);
+  assert.equal(validateVTokenEventLog(item, "Transfer"), true);
+});
+
+test("Transfer burn to zero address is valid but does not create a zero-address candidate", () => {
+  const from = "5555555555555555555555555555555555555555";
+  const item = {
+    address: market,
+    topics: [EVENT_TOPICS.Transfer, "0x" + word(from), "0x" + word("0x" + "0".repeat(40))],
+    data: "0x" + word("7"),
+    transactionHash: tx,
+    blockNumber: "0x10",
+    logIndex: "0x4"
+  };
+  assert.equal(validateVTokenEventLog(item, "Transfer"), true);
+  assert.equal(decodeVTokenEventAccount(item, "Transfer"), null);
+});
