@@ -32,7 +32,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    if(slot==="0x"+"0".repeat(63)+"2") return "0x"+addressWord(FACET);
    if(slot==="0x"+"0".repeat(63)+"4") return "0x"+addressWord(ORACLE);
    if(slot==="0x"+"0".repeat(63)+"5") return words(5n*10n**17n);
-   if(slot==="0x"+"0".repeat(63)+"19") return words(protocolPaused?1n<<16n:0n);
+   if(slot==="0x"+"0".repeat(62)+"19") return words(protocolPaused?1n<<16n:0n);
    const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(46n));
    const userBase=venusKeccak256Hex("0x"+addressWord(BORROWER)+word(51n));
    const userMarketSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+userBase.slice(2));
