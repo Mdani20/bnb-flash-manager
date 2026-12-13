@@ -1,6 +1,7 @@
 name: Venus indexer tests
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "indexer/**"
