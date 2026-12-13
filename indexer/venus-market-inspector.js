@@ -97,7 +97,7 @@ export async function inspectVenusCoreMarkets({
   const routeSpecs=[
     ["markets",SIG.markets,true],
     ["liquidateCalculateSeizeTokensBorrower",SIG.liquidateCalculateSeizeTokensBorrower,true],
-    ["liquidateBorrowAllowed",SIG.liquidateBorrowAllowed,true],
+    ["liquidateBorrowAllowed",SIG.liquidateBorrowAllowed,false],
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
@@ -150,6 +150,34 @@ export async function inspectVenusCoreMarkets({
     } catch(error) {
       oraclePrices[market]={status:"read_error",error:String(error).slice(0,240)};
     }
+  }
+
+  // The PolicyFacet hook is also probed directly. Some deployments may expose a
+  // compatibility path without a Diamond loupe route; a successful zero-repay
+  // read should return a protocol error code, not execute a state change.
+  let liquidationPolicyProbe={status:"not_checked"};
+  try {
+    const probeBorrower="0x0000000000000000000000000000000000000001";
+    const probeMarket=markets[0];
+    const probeData=SIG.liquidateBorrowAllowed+
+      encodeAddress(probeMarket)+encodeAddress(probeMarket)+
+      encodeAddress(liquidatorContract)+encodeAddress(probeBorrower)+encodeUint(0n);
+    const probeResult=decodeWords(await call(rpc,unitroller,probeData,blockTag))[0];
+    liquidationPolicyProbe={
+      status:"callable",
+      selector:SIG.liquidateBorrowAllowed,
+      selectorRouted:routeStatus.liquidateBorrowAllowed.available,
+      returnedErrorCode:probeResult.toString(),
+      probeRepayRaw:"0",
+      note:"Zero-repay eth_call probe only; not a borrower eligibility result."
+    };
+  } catch(error) {
+    liquidationPolicyProbe={
+      status:"call_failed",
+      selector:SIG.liquidateBorrowAllowed,
+      selectorRouted:routeStatus.liquidateBorrowAllowed.available,
+      error:String(error).slice(0,300)
+    };
   }
 
   const marketConfigs={};
@@ -250,6 +278,7 @@ export async function inspectVenusCoreMarkets({
     routes:routeStatus,
     comptrollerImplementation,
     liquidatorContract,
+    liquidationPolicyProbe,
     storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",protocolPausedSlot:"25 byte offset 2",isForcedLiquidationEnabledMappingSlot:"46",isForcedLiquidationEnabledForUserMappingSlot:"51",source:"UnitrollerAdminStorage + ComptrollerV1Storage through ComptrollerV19Storage in Venus ComptrollerStorage.sol"},
     closeFactorMantissa,
     oracleAddress,
