@@ -122,7 +122,11 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0) throw new Error("A verified safeBlock is required");
-  let checkpoint = { chainId: 56, markets: {} };
+  const manifestFingerprint = markets
+    .map(market => market.address + ":" + market.deploymentBlock)
+    .sort()
+    .join("|");
+  let checkpoint = { chainId: 56, manifestFingerprint, markets: {} };
   if (checkpointPath) {
     try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
     catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -130,23 +134,55 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
   if (checkpoint.chainId !== 56 || typeof checkpoint.markets !== "object" || !checkpoint.markets) {
     throw new Error("Invalid checkpoint file; refusing to resume");
   }
+  const checkpointHasProgress = Object.keys(checkpoint.markets).length > 0;
+  if (checkpointHasProgress && checkpoint.manifestFingerprint !== manifestFingerprint) {
+    throw new Error("Checkpoint manifest fingerprint does not match; refusing to mix market coverage");
+  }
+  checkpoint.manifestFingerprint = manifestFingerprint;
   const reports = [];
   for (const market of markets) {
     await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
-    let cursor = saved === undefined ? market.deploymentBlock - 1 : Number(saved);
+    let cursor = market.deploymentBlock - 1;
+    let savedChunks = [];
+    if (typeof saved === "number") {
+      if (saved > cursor) {
+        throw new Error("Legacy checkpoint has no candidate history; restart this market from its deployment block");
+      }
+    } else if (saved !== undefined) {
+      if (!saved || !Number.isSafeInteger(saved.cursor) || !Array.isArray(saved.chunks)) {
+        throw new Error("Invalid checkpoint state for " + market.address);
+      }
+      cursor = saved.cursor;
+      savedChunks = saved.chunks;
+      let expectedFrom = market.deploymentBlock;
+      for (const chunk of savedChunks) {
+        if (!chunk || chunk.complete !== true || chunk.fromBlock !== expectedFrom ||
+            !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
+            !Array.isArray(chunk.candidates)) {
+          throw new Error("Checkpoint chunk history is incomplete or inconsistent for " + market.address);
+        }
+        expectedFrom = chunk.toBlock + 1;
+      }
+      if (cursor !== expectedFrom - 1) {
+        throw new Error("Checkpoint cursor does not match completed chunk history for " + market.address);
+      }
+    }
     if (!Number.isSafeInteger(cursor) || cursor < market.deploymentBlock - 1 || cursor > safeBlock) {
       throw new Error("Invalid checkpoint cursor for " + market.address);
     }
-    const start = cursor + 1;
-    const marketReport = { address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock, startBlock: market.deploymentBlock, indexedFrom: start, indexedThrough: cursor, safeBlock, chunks: [], complete: false };
+    const marketReport = {
+      address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
+      startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
+      indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: false
+    };
     while (cursor < safeBlock) {
       const from = cursor + 1;
       const to = Math.min(safeBlock, from + chunkBlocks - 1);
       const chunk = await scanMarketRange(rpc, market, from, to);
       marketReport.chunks.push(chunk);
       cursor = to;
-      checkpoint.markets[market.address] = cursor;
+      checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
       marketReport.indexedThrough = cursor;
       if (checkpointPath) {
         const target = resolve(checkpointPath);
