@@ -8,7 +8,7 @@ This folder is the backend indexing milestone for BNB Flash Manager. It is delib
 - Cloudflare D1: persistent cursor, market registry, unique candidate accounts, and event history.
 - Venus API: discovers BNB Core Pool markets. The worker filters by the exact Core Pool Comptroller.
 - BNB Chain RPC: fetches logs and block height. Use a reliable RPC URL as a Cloudflare Worker secret.
-- Frontend: requests candidate addresses from `/candidates`, then checks each address against the live Comptroller. A historical event only identifies a candidate; it is not a liquidation signal.
+- Health scanner: checks each indexed candidate against the live Core Comptroller at one pinned finalized/safe block. A historical event only identifies a candidate; it is not a liquidation signal.
 
 ## Indexed events
 
@@ -53,8 +53,8 @@ After a successful manual test and review of RPC quota usage, a Cron Trigger may
 1. The event topic hashes must be copied from the canonical deployed BNB Core vToken ABI and independently verified.
 2. Confirm the correct market deployment start block for every market. A single global start block earlier than all deployments is safe for coverage but may be expensive; per-market start blocks are a later optimization.
 3. Backfill is incremental. It does not instantly discover every historical account.
-4. The API's `borrowerCount` is an aggregate count, not a list of wallet addresses.
-5. Before acting on any candidate, query the current Comptroller state and verify market pause status, prices, repay amount, collateral, and transaction simulation. This project does not execute liquidations.
+4. The API's `borrowerCount` is an aggregate count, not a list of wallet addresses. The event indexer builds candidate addresses from historical `Mint`, `Redeem`, `Borrow`, and `RepayBorrow` logs; completeness is bounded by the configured historical start block.
+5. `getAccountLiquidity` shortfall is only a screening signal. Before acting on any candidate, enumerate its entered markets, read current debt/collateral balances and oracle prices at a pinned block, verify market pause status and liquidation rules, calculate repay/seize amounts, and simulate the exact transaction. This project does not execute liquidations.
 6. Public RPC rate limits must stop the current run; do not recursively split a quota error into more requests.
 
 ## Current milestone
