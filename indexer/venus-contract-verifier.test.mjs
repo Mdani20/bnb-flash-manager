@@ -15,9 +15,8 @@ function mockRpc({ chainId = "0x38", missingSelector = null } = {}) {
     if (method === "eth_call") {
       const data = params[0].data;
       if (data.slice(0, 10) === VENUS_CORE_SELECTORS.facetAddress) {
-        const encodedSelector = "0x" + data.slice(10, 18);
-        const selector = encodedSelector.toLowerCase();
-        if (selector === missingSelector) return "0x" + "0".repeat(64);
+        const selector = ("0x" + data.slice(10, 18)).toLowerCase();
+        if (selector === missingSelector?.toLowerCase()) return "0x" + "0".repeat(64);
         return ADDRESS_WORD;
       }
     }
@@ -48,11 +47,17 @@ test("fails closed on a wrong chain", async () => {
   );
 });
 
-test("fails closed when a required selector is not routed", async () => {
-  const { rpc } = mockRpc({ missingSelector: VENUS_CORE_SELECTORS.closeFactorMantissa });
+test("fails closed when an explicitly required selector is not routed", async () => {
+  const missing = VENUS_CORE_SELECTORS.closeFactorMantissa;
+  const { rpc } = mockRpc({ missingSelector: missing });
   await assert.rejects(
-    verifyVenusCoreDeployment({ rpc, unitroller: UNITROLLER, blockTag: "0x123" }),
-    /not routed/
+    verifyVenusCoreDeployment({
+      rpc,
+      unitroller: UNITROLLER,
+      blockTag: "0x123",
+      requiredSelectors: [missing]
+    }),
+    /Selector is not routed/
   );
 });
 
