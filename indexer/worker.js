@@ -226,6 +226,7 @@ async function runOneChunk(env) {
     if (!Number.isSafeInteger(initial) || initial < 0) {
       throw new Error("START_BLOCK must be a non-negative safe integer");
     }
+    await setState(db, "start_block", initial);
     await setState(db, "cursor_block", initial - 1);
     cursorText = String(initial - 1);
   }
@@ -311,11 +312,11 @@ export default {
       }
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
-        const start = env.START_BLOCK !== undefined && /^\d+$/.test(String(env.START_BLOCK)) ? Number(env.START_BLOCK) : null;
+        const start = await getState(env.DB, "start_block");
         return json({
           ok: true,
           chainId: 56,
-          configuredStartBlock: start,
+          configuredStartBlock: start === null ? null : Number(start),
           indexedThroughBlock: cursor === null ? null : Number(cursor),
           coverageComplete: false,
           warning: "Historical coverage is complete only from the configured START_BLOCK through indexedThroughBlock. This endpoint does not claim coverage before START_BLOCK or for any unindexed range."
