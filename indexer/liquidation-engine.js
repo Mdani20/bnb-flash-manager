@@ -128,12 +128,38 @@ export async function calculateLiquidationPair({
     throw new Error("Debt or close factor is invalid");
   }
   const maxRepayRaw = debt * closeFactor / WAD;
-  const args = encodeAddress(borrowedMarket) + encodeAddress(collateralMarket) + maxRepayRaw.toString(16).padStart(64, "0");
-  const result = await ethCall(rpc, comptroller, seizeTokensSelector + args, blockTag);
-  const errorCode = word(result, 0);
-  const grossSeizeTokensRaw = word(result, 1);
-  if (errorCode !== 0n) throw new Error("Comptroller rejected seize calculation: " + errorCode);
-  const seizeTokensRaw = grossSeizeTokensRaw < collateralBalance ? grossSeizeTokensRaw : collateralBalance;
+  if (maxRepayRaw === 0n) throw new Error("Close-factor repay amount rounds to zero");
+  const encodeSeizeCall = repayRaw =>
+    seizeTokensSelector + encodeAddress(borrowedMarket) +
+    encodeAddress(collateralMarket) + repayRaw.toString(16).padStart(64, "0");
+  const readSeize = async repayRaw => {
+    const result = await ethCall(rpc, comptroller, encodeSeizeCall(repayRaw), blockTag);
+    const errorCode = word(result, 0);
+    if (errorCode !== 0n) throw new Error("Comptroller rejected seize calculation: " + errorCode);
+    return word(result, 1);
+  };
+
+  // Seize output is monotonic in repay amount for a fixed block/market pair.
+  // Find the largest repay whose gross seizure fits the account's collateral.
+  let low = 1n;
+  let high = maxRepayRaw;
+  let executableRepayRaw = 0n;
+  let grossSeizeTokensRaw = 0n;
+  let iterations = 0;
+  while (low <= high && iterations < 256) {
+    iterations++;
+    const mid = (low + high) / 2n;
+    const seize = await readSeize(mid);
+    if (seize <= collateralBalance) {
+      executableRepayRaw = mid;
+      grossSeizeTokensRaw = seize;
+      low = mid + 1n;
+    } else {
+      high = mid - 1n;
+    }
+  }
+  if (low <= high) throw new Error("Collateral repay search exceeded its iteration bound");
+  const collateralLimited = executableRepayRaw < maxRepayRaw;
   return {
     blockTag,
     borrowedMarket: borrowedMarket.toLowerCase(),
@@ -141,11 +167,11 @@ export async function calculateLiquidationPair({
     debtRaw: debt.toString(),
     closeFactorMantissa: closeFactor.toString(),
     maxRepayRaw: maxRepayRaw.toString(),
+    executableRepayRaw: executableRepayRaw.toString(),
     grossSeizeTokensRaw: grossSeizeTokensRaw.toString(),
     collateralAvailableRaw: collateralBalance.toString(),
-    cappedSeizeTokensRaw: seizeTokensRaw.toString(),
-    collateralLimited: grossSeizeTokensRaw > collateralBalance,
-    eligibleForFurtherChecks: grossSeizeTokensRaw <= collateralBalance
+    collateralLimited,
+    eligibleForFurtherChecks: executableRepayRaw > 0n
   };
 }
 
