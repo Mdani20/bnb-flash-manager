@@ -311,7 +311,7 @@ export default {
       }
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
-        const start = env.START_BLOCK !== undefined && /^\\d+$/.test(String(env.START_BLOCK)) ? Number(env.START_BLOCK) : null;
+        const start = env.START_BLOCK !== undefined && /^\d+$/.test(String(env.START_BLOCK)) ? Number(env.START_BLOCK) : null;
         return json({
           ok: true,
           chainId: 56,
