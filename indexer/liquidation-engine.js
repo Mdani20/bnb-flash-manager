@@ -1,0 +1,166 @@
+// Read-only Venus Core position and liquidation math helpers.
+// All RPC reads must use the same pinned blockTag supplied by the caller.
+// No signing, approvals, database writes, or transaction submission occur here.
+
+const WAD = 10n ** 18n;
+const SELECTORS = {
+  getAssetsIn: "0xabfceffc",
+  getAccountSnapshot: "0xc37f68e2",
+  underlying: "0x6f307dc3",
+  decimals: "0x313ce567",
+  getAccountLiquidity: "0x5ec88c79"
+};
+
+function word(hex, index) {
+  if (typeof hex !== "string" || !/^0x[0-9a-fA-F]*$/.test(hex)) throw new Error("Invalid ABI hex");
+  const body = hex.slice(2);
+  const start = index * 64;
+  const value = body.slice(start, start + 64);
+  if (value.length !== 64) throw new Error("ABI response is truncated");
+  return BigInt("0x" + value);
+}
+function addressWord(hex, index) {
+  return "0x" + word(hex, index).toString(16).padStart(40, "0").slice(-40);
+}
+function encodeAddress(address) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("Invalid address");
+  return address.slice(2).toLowerCase().padStart(64, "0");
+}
+function decodeAddressArray(hex) {
+  const offset = Number(word(hex, 0) / 32n);
+  const length = Number(word(hex, offset));
+  if (!Number.isSafeInteger(length) || length > 256) throw new Error("Assets array length is invalid");
+  const values = [];
+  for (let i = 0; i < length; i++) values.push(addressWord(hex, offset + 1 + i).toLowerCase());
+  return values;
+}
+async function ethCall(rpc, to, data, blockTag) {
+  const result = await rpc("eth_call", [{ to, data }, blockTag]);
+  if (typeof result !== "string" || !/^0x[0-9a-fA-F]+$/.test(result)) throw new Error("Malformed eth_call result");
+  return result;
+}
+function safeDecimals(raw) {
+  const n = Number(word(raw, 0));
+  if (!Number.isInteger(n) || n < 0 || n > 36) throw new Error("Token decimals out of supported range");
+  return n;
+}
+function formatUnits(raw, decimals) {
+  const n = BigInt(raw);
+  const base = 10n ** BigInt(decimals);
+  const whole = n / base;
+  const fraction = (n % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? whole.toString() + "." + fraction : whole.toString();
+}
+
+// marketAddresses are obtained from the account's getAssetsIn result.
+// A failed market read rejects the entire snapshot: missing data is never treated as zero.
+export async function readAccountPositions({ rpc, comptroller, account, blockTag }) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(comptroller) || !/^0x[0-9a-fA-F]{40}$/.test(account)) {
+    throw new Error("Invalid Comptroller/account address");
+  }
+  const assetsHex = await ethCall(rpc, comptroller, SELECTORS.getAssetsIn + encodeAddress(account), blockTag);
+  const markets = decodeAddressArray(assetsHex);
+  const positions = [];
+  for (const market of markets) {
+    const [snapshot, underlyingHex, vDecimalsHex] = await Promise.all([
+      ethCall(rpc, market, SELECTORS.getAccountSnapshot + encodeAddress(account), blockTag),
+      ethCall(rpc, market, SELECTORS.underlying, blockTag),
+      ethCall(rpc, market, SELECTORS.decimals, blockTag)
+    ]);
+    if (snapshot.length < 2 + 64 * 4) throw new Error("Account snapshot response is incomplete for " + market);
+    const errorCode = word(snapshot, 0);
+    if (errorCode !== 0n) throw new Error("getAccountSnapshot returned error for " + market);
+    const vTokenBalanceRaw = word(snapshot, 1);
+    const borrowBalanceRaw = word(snapshot, 2);
+    const exchangeRateMantissa = word(snapshot, 3);
+    const underlying = addressWord(underlyingHex, 0);
+    if (underlying === "0x0000000000000000000000000000000000000000") {
+      throw new Error("Native-asset market requires explicit native underlying metadata: " + market);
+    }
+    const underlyingDecimalsHex = await ethCall(rpc, underlying, SELECTORS.decimals, blockTag);
+    const underlyingDecimals = safeDecimals(underlyingDecimalsHex);
+    const vTokenDecimals = safeDecimals(vDecimalsHex);
+    const underlyingBalanceRaw = vTokenBalanceRaw * exchangeRateMantissa / WAD;
+    positions.push({
+      market,
+      underlying,
+      underlyingDecimals,
+      vTokenDecimals,
+      vTokenBalanceRaw: vTokenBalanceRaw.toString(),
+      borrowBalanceRaw: borrowBalanceRaw.toString(),
+      exchangeRateMantissa: exchangeRateMantissa.toString(),
+      underlyingBalanceRaw: underlyingBalanceRaw.toString(),
+      suppliedUnderlying: formatUnits(underlyingBalanceRaw, underlyingDecimals),
+      borrowedUnderlying: formatUnits(borrowBalanceRaw, underlyingDecimals)
+    });
+  }
+  return { account: account.toLowerCase(), comptroller: comptroller.toLowerCase(), blockTag, marketCount: positions.length, positions };
+}
+
+// Uses on-chain protocol math for seized vTokens. The caller must supply values
+// read from the same block and the verified deployed ABI selector.
+export async function calculateLiquidationPair({
+  rpc, comptroller, borrowedMarket, collateralMarket, debtRaw,
+  closeFactorMantissa, collateralVTokenBalanceRaw,
+  seizeTokensSelector, blockTag
+}) {
+  for (const a of [comptroller, borrowedMarket, collateralMarket]) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error("Invalid market/comptroller address");
+  }
+  if (!/^0x[0-9a-fA-F]{8}$/.test(seizeTokensSelector || "")) {
+    throw new Error("A verified liquidateCalculateSeizeTokens selector is required");
+  }
+  const debt = BigInt(debtRaw);
+  const closeFactor = BigInt(closeFactorMantissa);
+  const collateralBalance = BigInt(collateralVTokenBalanceRaw);
+  if (debt <= 0n || closeFactor <= 0n || closeFactor > WAD) {
+    throw new Error("Debt or close factor is invalid");
+  }
+  const maxRepayRaw = debt * closeFactor / WAD;
+  const args = encodeAddress(borrowedMarket) + encodeAddress(collateralMarket) + maxRepayRaw.toString(16).padStart(64, "0");
+  const result = await ethCall(rpc, comptroller, seizeTokensSelector + args, blockTag);
+  const errorCode = word(result, 0);
+  const grossSeizeTokensRaw = word(result, 1);
+  if (errorCode !== 0n) throw new Error("Comptroller rejected seize calculation: " + errorCode);
+  const seizeTokensRaw = grossSeizeTokensRaw < collateralBalance ? grossSeizeTokensRaw : collateralBalance;
+  return {
+    blockTag,
+    borrowedMarket: borrowedMarket.toLowerCase(),
+    collateralMarket: collateralMarket.toLowerCase(),
+    debtRaw: debt.toString(),
+    closeFactorMantissa: closeFactor.toString(),
+    maxRepayRaw: maxRepayRaw.toString(),
+    grossSeizeTokensRaw: grossSeizeTokensRaw.toString(),
+    collateralAvailableRaw: collateralBalance.toString(),
+    cappedSeizeTokensRaw: seizeTokensRaw.toString(),
+    collateralLimited: grossSeizeTokensRaw > collateralBalance
+  };
+}
+
+// All monetary inputs are integer base units. Gas is gasLimit * maxFeePerGas.
+// Output remains integer base units of the chosen numeraire; no float arithmetic.
+export function simulateNetProfit({
+  grossRevenueRaw, repayValueRaw, flashFeeRaw, gasLimit,
+  maxFeePerGasRaw, swapFeeRaw = "0", slippageRaw = "0",
+  minimumProfitRaw = "0"
+}) {
+  const values = [grossRevenueRaw, repayValueRaw, flashFeeRaw, gasLimit,
+    maxFeePerGasRaw, swapFeeRaw, slippageRaw, minimumProfitRaw].map(BigInt);
+  if (values.some(v => v < 0n)) throw new Error("Simulation inputs cannot be negative");
+  const [revenue, repay, flashFee, gas, maxFee, swapFee, slippage, minimum] = values;
+  const gasCost = gas * maxFee;
+  const net = revenue - repay - flashFee - gasCost - swapFee - slippage;
+  return {
+    grossRevenueRaw: revenue.toString(),
+    repayValueRaw: repay.toString(),
+    flashFeeRaw: flashFee.toString(),
+    gasCostRaw: gasCost.toString(),
+    swapFeeRaw: swapFee.toString(),
+    slippageRaw: slippage.toString(),
+    netProfitRaw: net.toString(),
+    minimumProfitRaw: minimum.toString(),
+    eligible: net > 0n && net >= minimum
+  };
+}
+
+export const ABI_SELECTORS = Object.freeze({ ...SELECTORS });
