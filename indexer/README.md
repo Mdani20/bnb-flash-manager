@@ -101,7 +101,7 @@ node --experimental-default-type=module --test indexer/liquidation-engine.test.m
 - verifies `eth_chainId == 56`;
 - verifies non-empty runtime bytecode at the Unitroller;
 - resolves `facetAddress(bytes4)` through the Unitroller's Diamond loupe and verifies non-empty code at the returned facet;
-- checks the live routes for `getAssetsIn` (`0xabfceffc`), `liquidateCalculateSeizeTokens` (`0xc488847b`), and `closeFactorMantissa` (`0xe8755446`).
+- checks the live route for `getAssetsIn` (`0xabfceffc`). Additional selectors can be supplied only after their exact BNB Core ABI signatures are confirmed for the deployed version.
 
 The loupe selector is `facetAddress(bytes4)` (`0xcdffacc6`). The fixed-bytes argument is ABI-encoded left-aligned. The verifier deliberately does not hardcode any facet address: governance can replace selector assignments. It returns the facet addresses observed at the requested block.
 
@@ -115,9 +115,12 @@ const report = await verifyVenusCoreDeployment({
 });
 ```
 
-This is not yet a live-chain result. It only provides the verifier and mocked-RPC tests. It does not read the close-factor value, market flags, oracle state, flash-loan whitelist, market flash-loan fees, liquidity, or swap quotes. A route existing is not proof of execution eligibility or profitability. Do not deploy or execute based on this report alone.
+The `live-verify-venus.mjs` runner queries a public BNB RPC, selects a block 15 confirmations behind the latest observed block, and executes the verifier read-only. The GitHub Actions workflow now runs this preflight after the unit tests. A successful run verifies only the Unitroller code and live `getAssetsIn` route. It does not read the close-factor value, market flags, oracle state, flash-loan whitelist, market flash-loan fees, liquidity, or swap quotes. A route existing is not proof of execution eligibility or profitability. Do not deploy or execute based on this report alone.
 
 Run all indexer tests with:
 ```sh
 node --experimental-default-type=module --test indexer/*.test.mjs
 ```
+
+
+Do not assume legacy Comptroller selectors from Ethereum deployments are present on BNB Core. The current Venus Core documentation describes overloads for `liquidateCalculateSeizeTokens`; derive the exact selector from the deployed BNB Core ABI/version and confirm its route before passing it as an additional required selector. The close-factor getter must likewise be verified against the deployed ABI rather than inferred from a legacy interface.
