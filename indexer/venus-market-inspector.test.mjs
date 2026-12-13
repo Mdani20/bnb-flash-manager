@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectVenusCoreMarkets, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
-import { venusKeccak256Hex } from "./venus-liquidator-verifier.js";
+import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
 const FACET="0x1111111111111111111111111111111111111111";
@@ -19,6 +19,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
  const routeMap=new Map([
   [S.markets,marketRoute],
   [S.liquidateCalculateSeizeTokensBorrower,true],
+  [S.liquidateBorrowAllowed,true],
   [S.getAccountLiquidity,true],
   [S.getAssetsIn,true],
   [S.getEffectiveLiquidationIncentive,true],
@@ -32,6 +33,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    const slot=params[1];
    if(slot==="0x"+"0".repeat(63)+"2") return "0x"+addressWord(FACET);
    if(slot==="0x"+"0".repeat(63)+"4") return "0x"+addressWord(ORACLE);
+   if(slot==="0x"+"0".repeat(62)+"26") return "0x"+addressWord(VENUS_LIQUIDATOR_ADDRESSES.liquidator);
    if(slot==="0x"+"0".repeat(63)+"5") return words(5n*10n**17n);
    if(slot==="0x"+"0".repeat(62)+"19") return words(protocolPaused?1n<<16n:0n);
    const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(46n));
@@ -69,6 +71,9 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.closeFactorMantissa,(5n*10n**17n).toString());
  assert.equal(result.marketConfigs[MARKET].isListed,true);
  assert.equal(result.routes.liquidateCalculateSeizeTokensBorrower.available,true);
+ assert.equal(result.routes.liquidateBorrowAllowed.available,true);
+ assert.equal(result.liquidatorContract,VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase());
+ assert.equal(result.seizePause[MARKET],false);
  assert.equal(result.marketConfigs[MARKET].liquidationThresholdMantissa,(85n*10n**16n).toString());
  assert.equal(result.oraclePrices[MARKET].raw,"123456789");
  assert.equal(result.oraclePrices[MARKET].status,"ok");
