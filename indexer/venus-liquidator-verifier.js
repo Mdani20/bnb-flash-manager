@@ -62,8 +62,8 @@ function keccakPermutation(state) {
     state[0] ^= rc;
   }
 }
-function keccak256(input) {
-  const bytes = Array.from(new TextEncoder().encode(input));
+function keccak256Bytes(inputBytes) {
+  const bytes = [...inputBytes];
   const rate = 136;
   bytes.push(0x01);
   while (bytes.length % rate !== rate - 1) bytes.push(0);
@@ -81,6 +81,18 @@ function keccak256(input) {
     output += byte.toString(16).padStart(2, "0");
   }
   return "0x" + output;
+}
+function keccak256(input) {
+  return keccak256Bytes(Array.from(new TextEncoder().encode(input)));
+}
+export function venusKeccak256Hex(hex) {
+  if (typeof hex !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(hex)) {
+    throw new Error("Expected even-length 0x-prefixed hex bytes");
+  }
+  const body=hex.slice(2);
+  const bytes=[];
+  for(let i=0;i<body.length;i+=2) bytes.push(Number.parseInt(body.slice(i,i+2),16));
+  return keccak256Bytes(bytes);
 }
 function selector(signature) { return keccak256(signature).slice(0, 10); }
 function addressWord(value) {
