@@ -9,6 +9,7 @@ const WAD = 10n ** 18n;
 const SIG = Object.freeze({
   facetAddress: "0xcdffacc6",
   markets: selector("markets(address)"),
+  liquidateCalculateSeizeTokensBorrower: selector("liquidateCalculateSeizeTokens(address,address,address,uint256)"),
   getAccountLiquidity: selector("getAccountLiquidity(address)"),
   getAssetsIn: selector("getAssetsIn(address)"),
   closeFactorMantissa: selector("closeFactorMantissa()"),
@@ -94,6 +95,7 @@ export async function inspectVenusCoreMarkets({
   const routeStatus={};
   const routeSpecs=[
     ["markets",SIG.markets,true],
+    ["liquidateCalculateSeizeTokensBorrower",SIG.liquidateCalculateSeizeTokensBorrower,true],
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
