@@ -18,6 +18,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
  const calls=[];
  const routeMap=new Map([
   [S.markets,marketRoute],
+  [S.liquidateCalculateSeizeTokensBorrower,true],
   [S.getAccountLiquidity,true],
   [S.getAssetsIn,true],
   [S.getEffectiveLiquidationIncentive,true],
@@ -67,6 +68,7 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.status,"verified_market_reads");
  assert.equal(result.closeFactorMantissa,(5n*10n**17n).toString());
  assert.equal(result.marketConfigs[MARKET].isListed,true);
+ assert.equal(result.routes.liquidateCalculateSeizeTokensBorrower.available,true);
  assert.equal(result.marketConfigs[MARKET].liquidationThresholdMantissa,(85n*10n**16n).toString());
  assert.equal(result.oraclePrices[MARKET].raw,"123456789");
  assert.equal(result.oraclePrices[MARKET].status,"ok");
