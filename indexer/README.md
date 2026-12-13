@@ -124,3 +124,31 @@ node --experimental-default-type=module --test indexer/*.test.mjs
 
 
 Do not assume legacy Comptroller selectors from Ethereum deployments are present on BNB Core. The current Venus Core documentation describes overloads for `liquidateCalculateSeizeTokens`; derive the exact selector from the deployed BNB Core ABI/version and confirm its route before passing it as an additional required selector. The close-factor getter must likewise be verified against the deployed ABI rather than inferred from a legacy interface.
+
+
+## BNB Core Liquidator verifier (read-only)
+
+`venus-liquidator-verifier.js` inspects the documented BNB Core Liquidator proxy at one fixed block. It:
+- verifies chain ID 56 and bytecode at the documented proxy;
+- reads the EIP-1967 implementation slot and verifies implementation bytecode;
+- reads the live `comptroller()`, `vBnb()`, `vaiController()`, and `wBNB()` immutable getters and fails closed if they do not match the BNB Core deployment;
+- reads `protocolShareReserve()`, `accessControlManager()`, `owner()`, `treasuryPercentMantissa()`, `minLiquidatableVAI()`, and `forceVAILiquidate()`;
+- optionally reads `liquidationRestricted(borrower)` and `allowedLiquidatorsByAccount(borrower,liquidator)` when both addresses are provided.
+
+The module computes Ethereum Keccak-256 selectors locally and has a unit test against the canonical ERC-20 `transfer(address,uint256)` selector. It does not use SHA3-256, which is not interchangeable with Ethereum Keccak-256.
+
+Run the live, read-only preflight with:
+```sh
+node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
+```
+
+The live runner selects a block 15 confirmations behind the latest block and reads only. The CI workflow now runs it after unit tests and the existing Unitroller route verifier.
+
+Critical boundaries:
+1. EIP-1967 implementation-slot resolution plus non-empty bytecode does not prove the implementation matches a particular verified source commit/compiler artifact. The report states this explicitly; source equivalence still needs bytecode verification.
+2. The protocol share reserve address is compared with the official registry as an observation, not forced to match: governance may legitimately update the configured destination. The on-chain getter is authoritative for the inspected block.
+3. Venus splits treasury share from the liquidation bonus portion, not from all seized collateral. The source calculation is `bonusAmount = seizedAmount * (effectiveIncentive - 1e18) / effectiveIncentive`, then `treasuryAmount = bonusAmount * treasuryPercentMantissa / 1e18`. The remainder is the liquidator's gross vToken share before any redemption/swap costs.
+4. `forceVAILiquidate` and `minLiquidatableVAI` are configuration only. Eligibility also depends on live VAI debt, forced-liquidation flags, market listing/pause state, restrictions, and the exact implementation behavior.
+5. This verifier does not inspect borrower debt, account liquidity, close factor, market caps, oracle prices, effective liquidation incentive, flash-loan permissions/fees, DEX liquidity, gas, or net profit. It does not simulate or submit a transaction.
+
+A passing preflight is not transaction authorization, profitability evidence, or approval to deploy. No production Worker or D1 resources are changed by this module.
