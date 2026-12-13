@@ -15,6 +15,9 @@ const SIG = Object.freeze({
   oracle: selector("oracle()"),
   getEffectiveLiquidationIncentive: selector("getEffectiveLiquidationIncentive(address,address)"),
   actionPaused: selector("actionPaused(address,uint8)"),
+  isForcedLiquidationEnabled: selector("isForcedLiquidationEnabled(address)"),
+  isForcedLiquidationEnabledForUser: selector("isForcedLiquidationEnabledForUser(address,address)"),
+  protocolPaused: selector("protocolPaused()"),
   getUnderlyingPrice: selector("getUnderlyingPrice(address)")
 });
 const encodeUint = value => BigInt(value).toString(16).padStart(64,"0");
@@ -97,7 +100,10 @@ export async function inspectVenusCoreMarkets({
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
-    ["actionPaused",SIG.actionPaused,false]
+    ["actionPaused",SIG.actionPaused,false],
+    ["isForcedLiquidationEnabled",SIG.isForcedLiquidationEnabled,false],
+    ["isForcedLiquidationEnabledForUser",SIG.isForcedLiquidationEnabledForUser,false],
+    ["protocolPaused",SIG.protocolPaused,false]
   ];
   for(const [name,sel,required] of routeSpecs) {
     const facet=await route(rpc,unitroller,sel,blockTag);
@@ -140,8 +146,19 @@ export async function inspectVenusCoreMarkets({
 
   const marketConfigs={};
   const liquidationPause={};
+  const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
+    if(routeStatus.isForcedLiquidationEnabled.available) {
+      try {
+        const forced=decodeWords(await call(rpc,unitroller,SIG.isForcedLiquidationEnabled+encodeAddress(market),blockTag))[0];
+        forcedLiquidation[market]={marketWide:decodeBool(forced,"isForcedLiquidationEnabled")};
+      } catch(error) {
+        forcedLiquidation[market]={status:"read_error",error:String(error).slice(0,240)};
+      }
+    } else {
+      forcedLiquidation[market]={status:"market_flag_selector_unavailable"};
+    }
     if(routeStatus.actionPaused.available) {
       try {
         const paused=decodeWords(await call(rpc,unitroller,
@@ -158,6 +175,10 @@ export async function inspectVenusCoreMarkets({
   let accountLiquidity=null;
   let enteredMarkets=null;
   let effectiveIncentives=null;
+  let protocolPaused=null;
+  if(routeStatus.protocolPaused.available) {
+    protocolPaused=decodeBool(decodeWords(await call(rpc,unitroller,SIG.protocolPaused,blockTag))[0],"protocolPaused");
+  }
   if(borrower!==undefined) {
     if(routeStatus.getAccountLiquidity.available) {
       const w=decodeWords(await call(rpc,unitroller,SIG.getAccountLiquidity+encodeAddress(borrower),blockTag),3);
@@ -181,6 +202,19 @@ export async function inspectVenusCoreMarkets({
         return "0x"+n.toString(16).padStart(40,"0");
       });
     }
+    if(routeStatus.isForcedLiquidationEnabledForUser.available) {
+      for(const market of markets) {
+        try {
+          const forced=decodeWords(await call(rpc,unitroller,
+            SIG.isForcedLiquidationEnabledForUser+encodeAddress(borrower)+encodeAddress(market),blockTag))[0];
+          const current=forcedLiquidation[market];
+          forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUser:decodeBool(forced,"isForcedLiquidationEnabledForUser")};
+        } catch(error) {
+          const current=forcedLiquidation[market];
+          forcedLiquidation[market]={...(current&&typeof current==="object"?current:{}),forUserReadError:String(error).slice(0,240)};
+        }
+      }
+    }
     if(routeStatus.getEffectiveLiquidationIncentive.available) {
       effectiveIncentives={};
       for(const market of markets) {
@@ -194,11 +228,11 @@ export async function inspectVenusCoreMarkets({
 
   const limitations=[
     "Venus API or any supplied market list is discovery metadata only; each address is checked against live on-chain markets(address).",
-    "Market listing and risk factors do not prove liquidation eligibility; market pause state, borrower-specific restrictions, VAI rules and transaction-time state still apply.",
+    "Market listing and risk factors do not prove liquidation eligibility; market pause state, forced-liquidation flags, borrower-specific restrictions, VAI rules and transaction-time state still apply.",
     "getAccountLiquidity is a screening result. It is not a complete per-market debt/collateral valuation or a transaction simulation.",
     "Oracle raw prices are returned unchanged. Correct token-decimal normalization and price freshness/source validation remain required before USD valuation.",
     "Close factor and oracle address are read from documented inherited Comptroller storage slots because their public getter selectors are not routed by the live Diamond at this block; the active implementation pointer and code are checked first.",
-    "Liquidation pause is read only if actionPaused(address,uint8) is routed; otherwise it is explicitly unavailable and the opportunity must remain non-actionable.",
+    "Liquidation pause is read only if actionPaused(address,uint8) is routed; forced-liquidation flags and protocolPaused are read only when their exact selectors are routed. Missing values remain unknown and must block transaction authorization where relevant.",
     "A missing optional selector is reported as unavailable, never silently inferred from an older ABI.",
     "No transactions are signed or submitted."
   ];
@@ -216,6 +250,8 @@ export async function inspectVenusCoreMarkets({
     liquidationPause,
     marketConfigs,
     accountLiquidity,
+    protocolPaused,
+    forcedLiquidation,
     enteredMarkets,
     effectiveLiquidationIncentives:effectiveIncentives,
     limitations
