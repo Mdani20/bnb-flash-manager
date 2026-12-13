@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, simulateNetProfit } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, simulateNetProfit } from "./liquidation-engine.js";
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
   const result = simulateNetProfit({
@@ -55,4 +56,79 @@ test("liquidation calculation uses close factor and flags insufficient collatera
   assert.equal(result.grossSeizeTokensRaw, "50");
   assert.equal(result.collateralLimited, true);
   assert.equal(result.eligibleForFurtherChecks, true);
+});
+
+
+test("BNB Core v10.4 borrower-aware seize calculation applies close factor and treasury share only to bonus",async()=>{
+ const borrower="0x1111111111111111111111111111111111111111";
+ const borrowed="0x2222222222222222222222222222222222222222";
+ const collateral="0x3333333333333333333333333333333333333333";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const blockTag="0x123";
+ const rpc=async(method,params)=>{
+  assert.equal(method,"eth_call");
+  assert.equal(params[1],blockTag);
+  const data=params[0].data;
+  assert.equal(data.slice(0,10),selector("liquidateCalculateSeizeTokens(address,address,address,uint256)"));
+  assert.equal(data.slice(10,74),"1".padStart(64,"0"));
+  assert.equal(data.slice(74,138),"2".padStart(64,"0"));
+  assert.equal(data.slice(138,202),"3".padStart(64,"0"));
+  const repay=BigInt("0x"+data.slice(-64));
+  const seized=repay*75n/500n;
+  return "0x"+ "0".repeat(64)+seized.toString(16).padStart(64,"0");
+ };
+ const result=await calculateCoreLiquidationPair({
+  rpc,comptroller,borrower,borrowedMarket:borrowed,collateralMarket:collateral,
+  debtRaw:"1000",closeFactorMantissa:"500000000000000000",
+  collateralVTokenBalanceRaw:"50",
+  effectiveLiquidationIncentiveMantissa:"1100000000000000000",
+  treasuryPercentMantissa:"500000000000000000",
+  blockTag
+ });
+ assert.equal(result.maxRepayRaw,"500");
+ assert.equal(result.executableRepayRaw,"339");
+ assert.equal(result.grossSeizeTokensRaw,"50");
+ assert.equal(result.protocolSeizeTokensRaw,"2");
+ assert.equal(result.liquidatorSeizeTokensRaw,"48");
+ assert.equal(result.collateralLimited,true);
+ assert.equal(result.eligibleForFurtherChecks,true);
+});
+
+test("BNB Core forced liquidation bypasses close factor but remains collateral bounded",async()=>{
+ const borrower="0x1111111111111111111111111111111111111111";
+ const borrowed="0x2222222222222222222222222222222222222222";
+ const collateral="0x3333333333333333333333333333333333333333";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const rpc=async(_method,params)=>{
+  const repay=BigInt("0x"+params[0].data.slice(-64));
+  const seized=repay*75n/500n;
+  return "0x"+"0".repeat(64)+seized.toString(16).padStart(64,"0");
+ };
+ const result=await calculateCoreLiquidationPair({
+  rpc,comptroller,borrower,borrowedMarket:borrowed,collateralMarket:collateral,
+  debtRaw:"1000",closeFactorMantissa:"500000000000000000",
+  collateralVTokenBalanceRaw:"150",
+  effectiveLiquidationIncentiveMantissa:"1100000000000000000",
+  treasuryPercentMantissa:"500000000000000000",
+  forcedLiquidationEnabled:true,blockTag:"0x123"
+ });
+ assert.equal(result.maxRepayRaw,"1000");
+ assert.equal(result.executableRepayRaw,"1000");
+ assert.equal(result.forcedLiquidationEnabled,true);
+ assert.equal(result.collateralLimited,false);
+});
+
+test("BNB Core seize calculator rejects invalid incentive and missing block pin",async()=>{
+ const base={
+  rpc:async()=> "0x"+"0".repeat(128),
+  comptroller:"0x4444444444444444444444444444444444444444",
+  borrower:"0x1111111111111111111111111111111111111111",
+  borrowedMarket:"0x2222222222222222222222222222222222222222",
+  collateralMarket:"0x3333333333333333333333333333333333333333",
+  debtRaw:"1000",closeFactorMantissa:"500000000000000000",
+  collateralVTokenBalanceRaw:"1000",effectiveLiquidationIncentiveMantissa:"1",
+  treasuryPercentMantissa:"500000000000000000",blockTag:"0x123"
+ };
+ await assert.rejects(calculateCoreLiquidationPair(base),/incentive or treasury/);
+ await assert.rejects(calculateCoreLiquidationPair({...base,effectiveLiquidationIncentiveMantissa:"1100000000000000000",blockTag:undefined}),/fixed blockTag/);
 });
