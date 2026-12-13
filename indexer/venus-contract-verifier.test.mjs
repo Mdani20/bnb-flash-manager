@@ -67,5 +67,5 @@ test("ABI-encodes the bytes4 selector left-aligned", async () => {
   const loupeCall = calls.find(call =>
     call.method === "eth_call" && call.params[0].data.startsWith(VENUS_CORE_SELECTORS.facetAddress)
   );
-  assert.equal(loupeCall.params[0].data, VENUS_CORE_SELECTORS.facetAddress + "cdffacc6" + "0".repeat(56));
+  assert.equal(loupeCall.params[0].data, VENUS_CORE_SELECTORS.facetAddress + VENUS_CORE_SELECTORS.getAssetsIn.slice(2) + "0".repeat(56));
 });
