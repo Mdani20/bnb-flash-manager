@@ -144,7 +144,11 @@ export async function inspectVenusCoreMarkets({
   const closeFactorMantissa=closeFactorValue.toString();
 
   const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"18");
-  const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 25 offset 2");
+  const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 24 offset 2");
+  const flashLoanPauseWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"39");
+  const flashLoanPaused=decodeBool(flashLoanPauseWord&0xffn,"flashLoanPaused storage slot 57 offset 0");
+  const authorizedFlashLoanSlot=mappingStorageSlot(encodeAddress(liquidatorContract),56n);
+  const authorizedFlashLoan=decodeBool(await storageWord(unitroller,authorizedFlashLoanSlot),"authorizedFlashLoan mapping");
 
   const oraclePrices={};
   const flashLoanMarkets={};
