@@ -83,7 +83,64 @@ test("backfill checkpoints only completed chunks and reports exact per-market co
     assert.equal(report.markets[0].indexedThrough, 5);
     assert.equal(report.markets[0].chunks.length, 2);
     const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
-    assert.equal(checkpoint.markets[address], 5);
+    assert.equal(checkpoint.markets[address].cursor, 5);
+    assert.equal(checkpoint.markets[address].chunks.length, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("resumed backfill preserves candidates from already-checkpointed chunks", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-resume-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  let failSecondChunk = true;
+  try {
+    const firstRpc = async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") {
+        const start = Number(BigInt(params[0].fromBlock));
+        if (start === 4 && failSecondChunk) throw new Error("temporary RPC failure");
+        return start === 2 ? [transferLog("0x2")] : [];
+      }
+      throw new Error("unexpected method " + method);
+    };
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc: firstRpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    }), /temporary RPC failure/);
+
+    failSecondChunk = false;
+    const resumed = await runHistoricalBackfill({
+      rpc: firstRpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    });
+    assert.equal(resumed.coverageComplete, true);
+    assert.equal(resumed.markets[0].chunks.length, 2);
+    assert.equal(resumed.markets[0].candidateCountInScannedChunks, 2);
+    assert.deepEqual(resumed.markets[0].chunks[0].candidates, [from, to]);
+    assert.equal(resumed.markets[0].indexedThrough, 5);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("checkpoint refuses a changed deployment manifest", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-manifest-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  try {
+    const rpc = async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") return [];
+      throw new Error("unexpected method " + method);
+    };
+    await runHistoricalBackfill({
+      rpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 3
+    });
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc, manifest: { chainId: 56, markets: [{ ...market, deploymentBlock: 3 }] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    }), /manifest fingerprint does not match/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
