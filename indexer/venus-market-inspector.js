@@ -122,7 +122,7 @@ export async function inspectVenusCoreMarkets({
   if(comptrollerImplementation===ZERO) throw new Error("Unitroller comptrollerImplementation storage slot is zero");
   await codeAt(rpc,comptrollerImplementation,blockTag);
 
-  const liquidatorContractWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"26");
+  const liquidatorContractWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"25");
   const liquidatorContract="0x"+liquidatorContractWord.toString(16).padStart(40,"0");
   if(liquidatorContract!==VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase()) {
     throw new Error("Comptroller liquidatorContract does not match the verified BNB Core Liquidator proxy: "+liquidatorContract);
@@ -137,7 +137,7 @@ export async function inspectVenusCoreMarkets({
   if(closeFactorValue===0n || closeFactorValue>WAD) throw new Error("Stored closeFactorMantissa is outside (0,1e18]");
   const closeFactorMantissa=closeFactorValue.toString();
 
-  const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"19");
+  const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"18");
   const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 25 offset 2");
 
   const oraclePrices={};
@@ -187,7 +187,7 @@ export async function inspectVenusCoreMarkets({
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
     try {
-      const marketFlagSlot=mappingStorageSlot(encodeAddress(market),46n);
+      const marketFlagSlot=mappingStorageSlot(encodeAddress(market),45n);
       const forced=await storageWord(unitroller,marketFlagSlot);
       forcedLiquidation[market]={marketWide:decodeBool(forced,"isForcedLiquidationEnabled storage mapping")};
     } catch(error) {
@@ -239,7 +239,7 @@ export async function inspectVenusCoreMarkets({
     }
     for(const market of markets) {
       try {
-        const userBase=mappingStorageSlot(encodeAddress(borrower),51n);
+        const userBase=mappingStorageSlot(encodeAddress(borrower),50n);
         const userMarketSlot=venusKeccak256Hex("0x"+encodeAddress(market)+userBase.slice(2));
         const forced=await storageWord(unitroller,userMarketSlot);
         const current=forcedLiquidation[market];
@@ -279,7 +279,7 @@ export async function inspectVenusCoreMarkets({
     comptrollerImplementation,
     liquidatorContract,
     liquidationPolicyProbe,
-    storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",protocolPausedSlot:"25 byte offset 2",isForcedLiquidationEnabledMappingSlot:"46",isForcedLiquidationEnabledForUserMappingSlot:"51",source:"UnitrollerAdminStorage + ComptrollerV1Storage through ComptrollerV19Storage in Venus ComptrollerStorage.sol"},
+    storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",liquidatorContractSlot:"37",comptrollerLensSlot:"38",protocolPausedSlot:"24 byte offset 2",isForcedLiquidationEnabledMappingSlot:"45",isForcedLiquidationEnabledForUserMappingSlot:"50",source:"UnitrollerAdminStorage + ComptrollerV1Storage through ComptrollerV19Storage in Venus ComptrollerStorage.sol; address+bool packing accounted for"},
     closeFactorMantissa,
     oracleAddress,
     oraclePrices,
