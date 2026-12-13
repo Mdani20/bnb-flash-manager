@@ -24,5 +24,6 @@ jobs:
         run: |
           node --experimental-default-type=module --check indexer/worker.js
           node --experimental-default-type=module --check indexer/liquidation-engine.js
+          node --experimental-default-type=module --check indexer/venus-contract-verifier.js
       - name: Unit tests
-        run: node --experimental-default-type=module --test indexer/liquidation-engine.test.mjs
+        run: node --experimental-default-type=module --test indexer/*.test.mjs
