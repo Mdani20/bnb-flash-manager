@@ -203,3 +203,31 @@ and transfer senders that have no other indexed activity, may still be absent fr
 the candidate set. Full historical holder discovery requires a verified historical
 Transfer backfill or a separate on-chain holder source. The scanner must not describe
 the event-derived candidate set as all Venus borrowers.
+
+## Verified per-market historical start-block discovery
+
+Do not guess a global `START_BLOCK` from a symbol, API response, deployment date, or an unrelated market. The read-only helper `discover-market-start-blocks.mjs` derives the first code-bearing block for each currently discovered BNB Core market:
+
+```sh
+node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > market-start-blocks.json
+```
+
+The script:
+- verifies `eth_chainId == 56`;
+- discovers BNB Core market addresses from the Venus API (metadata only);
+- pins the scan to the RPC `finalized` block when supported, otherwise latest minus a bounded confirmation depth;
+- binary-searches `eth_getCode(address, blockTag)` for each market with concurrency limited to two;
+- verifies runtime code exists at the reported deployment block and is absent at the preceding block;
+- emits a JSON manifest to stdout and performs no D1 writes, transactions, deployments, or contract calls that mutate state.
+
+Set `BSC_RPC_URLS` to a comma-separated list of archive-capable BNB RPC endpoints if the public defaults do not retain historical state. `BSC_RPC_URL` is also accepted. The script stops on unresolved/non-transient RPC failures; it does not invent a boundary. Transient provider failures are retried across endpoints with bounded backoff.
+
+The manifest is a candidate coverage boundary, not proof that historical event logs can be fetched successfully. Before using any boundary for indexing, review the complete output, verify every market address against the on-chain Core Comptroller at the same pinned block, and perform a small `eth_getLogs` range test for each market/provider. A provider may support historical `eth_getCode` but impose a different `eth_getLogs` retention or range limit.
+
+The existing Worker currently has one global cursor and one configured `START_BLOCK`. This discovery script intentionally does not alter that behavior. Per-market cursors and per-market atomic coverage accounting must be implemented and tested before combining markets with different deployment blocks. Until then, do not set production `START_BLOCK` from a partial or unreviewed manifest.
+
+Run its deterministic tests with the normal indexer test command:
+```sh
+node --experimental-default-type=module --test indexer/market-start-blocks.test.mjs
+```
+
