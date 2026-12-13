@@ -27,3 +27,5 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
+      - name: Read-only BNB Core live verification
+        run: node --experimental-default-type=module indexer/live-verify-venus.mjs
