@@ -11,11 +11,12 @@
     {
       "binding": "DB",
       "database_name": "bnb-venus-index",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "a6f475c8-e1c3-41db-883c-acfbb02fe4f3"
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "100",
+    "CHUNK_BLOCKS": "10",
+    "FINALITY_BLOCKS": "15",
     "START_BLOCK": "REPLACE_WITH_VERIFIED_START_BLOCK"
   },
   "observability": {
