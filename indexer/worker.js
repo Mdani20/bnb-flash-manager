@@ -81,8 +81,7 @@ function accountFromLog(log, eventName) {
 }
 
 async function persistLogs(db, logs, marketMap) {
-  let saved = 0;
-  const statements = [];
+  const operations = [];
   for (const log of logs) {
     const market = String(log.address || "").toLowerCase();
     const symbol = marketMap.get(market);
@@ -98,29 +97,39 @@ async function persistLogs(db, logs, marketMap) {
     const txHash = String(log.transactionHash).toLowerCase();
     const logIndex = Number(BigInt(log.logIndex));
     if (eventAccount) {
-      statements.push(db.prepare(
-        "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
-      ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, eventAccount));
+      operations.push({
+        kind: "event",
+        statement: db.prepare(
+          "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
+        ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, eventAccount)
+      });
     }
     for (const account of participants) {
-      statements.push(db.prepare(
-        "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
-        "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
-        "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
-        "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
-        "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
-      ).bind(account, blockNumber, blockNumber, account, account));
+      operations.push({
+        kind: "account",
+        statement: db.prepare(
+          "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
+          "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
+          "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
+          "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
+          "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
+        ).bind(account, blockNumber, blockNumber, account, account)
+      });
     }
   }
+  let eventsSaved = 0;
+  let accountsTouched = 0;
   // Keep D1 batches bounded; event and participant writes are idempotent.
-  for (let i = 0; i < statements.length; i += 80) {
-    const batch = statements.slice(i, i + 80);
-    const results = await db.batch(batch);
-    for (const result of results) {
-      if (Number(result?.meta?.changes || 0) > 0) saved += 1;
+  for (let i = 0; i < operations.length; i += 80) {
+    const batch = operations.slice(i, i + 80);
+    const results = await db.batch(batch.map(item => item.statement));
+    for (let j = 0; j < results.length; j++) {
+      if (Number(results[j]?.meta?.changes || 0) <= 0) continue;
+      if (batch[j].kind === "event") eventsSaved++;
+      else accountsTouched++;
     }
   }
-  return saved;
+  return { eventsSaved, accountsTouched };
 }
 
 async function getSafeBlock(env) {
@@ -284,7 +293,7 @@ async function runOneChunk(env) {
     }
   }
 
-  const saved = await persistLogs(db, canonicalLogs, marketMap);
+  const persisted = await persistLogs(db, canonicalLogs, marketMap);
   await setState(db, "cursor_block", toBlock);
   await setState(db, "last_run_at", new Date().toISOString());
   return {
@@ -295,7 +304,8 @@ async function runOneChunk(env) {
     safeLatest,
     markets: markets.length,
     logsReturned: canonicalLogs.length,
-    eventsSaved: saved
+    eventsSaved: persisted.eventsSaved,
+    accountRowsTouched: persisted.accountsTouched
   };
 }
 
