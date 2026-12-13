@@ -1,21 +1,47 @@
 import { inspectVenusCoreMarkets } from "./venus-market-inspector.js";
 
-const RPC_URL=process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org";
+const DEFAULT_RPC_URLS=[
+ "https://bsc-dataseed.binance.org",
+ "https://bsc-dataseed1.binance.org",
+ "https://bsc-dataseed2.binance.org",
+ "https://bsc-dataseed3.binance.org"
+];
+const configuredRpcUrls=(process.env.BSC_RPC_URLS||process.env.BSC_RPC_URL||"")
+ .split(",").map(value=>value.trim()).filter(Boolean);
+const RPC_URLS=[...new Set([...configuredRpcUrls,...DEFAULT_RPC_URLS])];
+let rpcEndpointIndex=0;
 const API_URL="https://api.venus.io";
 const UNITROLLER="0xfD36E2c2a6789Db23113685031d7F16329158384";
 let requestId=0;
 
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const isTransientRpcFailure=error=>
+ /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
+
 async function rpc(method,params) {
- const response=await fetch(RPC_URL,{
-  method:"POST",
-  headers:{"content-type":"application/json"},
-  body:JSON.stringify({jsonrpc:"2.0",id:++requestId,method,params})
- });
- if(!response.ok) throw new Error("RPC HTTP "+response.status);
- const payload=await response.json();
- if(payload.error) throw new Error(method+" RPC error: "+JSON.stringify(payload.error));
- if(!("result" in payload)) throw new Error(method+" returned no result");
- return payload.result;
+ let lastError;
+ for(let attempt=0;attempt<Math.max(4,RPC_URLS.length*2);attempt++) {
+  const endpoint=RPC_URLS[rpcEndpointIndex%RPC_URLS.length];
+  rpcEndpointIndex=(rpcEndpointIndex+1)%RPC_URLS.length;
+  try {
+   const response=await fetch(endpoint,{
+    method:"POST",
+    headers:{"content-type":"application/json"},
+    body:JSON.stringify({jsonrpc:"2.0",id:++requestId,method,params}),
+    signal:AbortSignal.timeout(15000)
+   });
+   if(!response.ok) throw new Error("RPC HTTP "+response.status+" from "+new URL(endpoint).host);
+   const payload=await response.json();
+   if(payload.error) throw new Error(method+" RPC error: "+JSON.stringify(payload.error));
+   if(!("result" in payload)) throw new Error(method+" returned no result");
+   return payload.result;
+  } catch(error) {
+   lastError=error;
+   if(!isTransientRpcFailure(error) || attempt===Math.max(4,RPC_URLS.length*2)-1) break;
+   await sleep(Math.min(1000*2**Math.floor(attempt/2),8000));
+  }
+ }
+ throw new Error(method+" failed across configured BNB RPC endpoints: "+String(lastError));
 }
 
 async function discoverCoreMarkets() {
@@ -68,7 +94,7 @@ console.log(JSON.stringify({
  ...report,
  latestBlock:latest.toString(),
  confirmationOffset:offset.toString(),
- rpcEndpoint:new URL(RPC_URL).host,
+ rpcEndpointsTried:[...new Set(RPC_URLS.map(url=>new URL(url).host))],
  marketDiscovery:{
   source:"Venus API stable markets endpoint (discovery only)",
   discoveredCount:discovered.length,
