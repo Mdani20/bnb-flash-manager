@@ -30,7 +30,7 @@ the script is safe to repeat because it uses `IF NOT EXISTS`.
 
 ## Worker bindings and variables
 
-A sample Wrangler configuration is provided in `wrangler.example.jsonc`. It deliberately contains a placeholder D1 database ID; replace it with the ID of the D1 database you create.
+A sample Wrangler configuration is provided in `wrangler.example.jsonc`. Replace its D1 ID placeholder with the ID of the existing `bnb-venus-index` database. Do not create a new database. The sample intentionally has no Cron Trigger; keep indexing manual until the first chunk is verified.
 
 Required:
 - `DB`: D1 database binding.
@@ -39,7 +39,7 @@ Required:
 - `ADMIN_TOKEN`: secret for the manual `POST /run-once` endpoint.
 - Optional `CHUNK_BLOCKS`: default 100, clamped to 10–500.
 
-Suggested Cron Trigger: every 5 minutes (`*/5 * * * *`). Each run indexes one bounded chunk and stores its cursor, so it can continue incrementally without rescanning previous blocks.
+After a successful manual test and review of RPC quota usage, a Cron Trigger may be enabled at an appropriate interval (initially every 5 minutes). Each run indexes one bounded chunk and stores its cursor, so it can continue incrementally without rescanning previous blocks.
 
 ## Endpoints
 
@@ -59,11 +59,11 @@ Suggested Cron Trigger: every 5 minutes (`*/5 * * * *`). Each run indexes one bo
 
 ## Current milestone
 
-The code and D1 schema are committed, but the indexer is not yet live. It is a separate read-only Worker that can share the existing `bnb-venus-index` D1 database; it does not replace the current public Worker. The indexer has been hardened to verify chain ID 56, prefer the RPC finalized block (or use a configurable finality depth), validate the returned log range, and avoid advancing the cursor after an RPC/log error.
+The code and D1 schema are committed, but the indexer is not yet deployed or connected to production D1. It is a separate read-only Worker that can share the existing `bnb-venus-index` D1 database; it does not replace the current public Worker. The indexer has been hardened to verify chain ID 56, prefer the RPC finalized block (or use a configurable finality depth), validate the returned log range, and avoid advancing the cursor after an RPC/log error.
 
 Do not enable the Cron Trigger until all of the following are complete:
 1. Apply the additive `indexer/schema.sql` migration to the existing D1 database.
-2. Bind the same existing D1 database to the indexer Worker.
+2. Replace the D1 ID placeholder with the existing database ID and bind that same existing D1 database to the indexer Worker.
 3. Configure `BSC_RPC_URL` and `ADMIN_TOKEN` as Worker secrets.
 4. Verify every event topic against the deployed BNB Core vToken ABI.
 5. Determine and document a historical `START_BLOCK` coverage boundary.
