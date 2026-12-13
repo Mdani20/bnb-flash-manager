@@ -197,22 +197,16 @@ export async function inspectVenusCoreMarkets({
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
-    try {
-      const [enabledRaw,feeRaw,protocolShareRaw,cashRaw]=await Promise.all([
-        call(rpc,market,SIG.isFlashLoanEnabled,blockTag),
-        call(rpc,market,SIG.flashLoanFeeMantissa,blockTag),
-        call(rpc,market,SIG.flashLoanProtocolShareMantissa,blockTag),
-        call(rpc,market,SIG.getCash,blockTag)
-      ]);
-      flashLoanMarkets[market]={
-        enabled:decodeBool(decodeWords(enabledRaw)[0],"isFlashLoanEnabled"),
-        feeMantissa:decodeWords(feeRaw)[0].toString(),
-        protocolShareMantissa:decodeWords(protocolShareRaw)[0].toString(),
-        cashRaw:decodeWords(cashRaw)[0].toString()
-      };
-    } catch(error) {
-      flashLoanMarkets[market]={status:"read_error",error:String(error).slice(0,240)};
-    }
+    const readFlashField=async (signature,decode,label)=>{
+      try { return decode(await call(rpc,market,signature,blockTag)); }
+      catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
+    };
+    flashLoanMarkets[market]={
+      enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
+      feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
+      protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
+      cashRaw:await readFlashField(SIG.getCash,data=>decodeWords(data)[0].toString(),"getCash")
+    };
     try {
       const marketFlagSlot=mappingStorageSlot(encodeAddress(market),45n);
       const forced=await storageWord(unitroller,marketFlagSlot);
@@ -317,7 +311,13 @@ export async function inspectVenusCoreMarkets({
     marketConfigs,
     accountLiquidity,
     protocolPaused,
-    flashLoan:{paused:flashLoanPaused,authorizedLiquidatorProxy:authorizedFlashLoan,executeFlashLoanRouteAvailable:routeStatus.executeFlashLoan.available},
+    flashLoan:{
+      paused:flashLoanPaused,
+      authorizedLiquidatorProxy:authorizedFlashLoan,
+      executeFlashLoanRouteAvailable:routeStatus.executeFlashLoan.available,
+      status:flashLoanPaused?"paused":authorizedFlashLoan?"liquidator_proxy_authorized":"liquidator_proxy_not_authorized",
+      note:"The executeFlashLoan caller must be authorizedFlashLoan; a custom executor needs its own live authorization. The Liquidator proxy authorization check is not a substitute."
+    },
     flashLoanMarkets,
     forcedLiquidation,
     enteredMarkets,
