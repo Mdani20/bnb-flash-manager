@@ -475,32 +475,38 @@ export default {
 
       const contentLength = Number(request.headers.get("Content-Length") || 0);
       if (contentLength > 1000000) return json({ error: "Payload too large" }, 413);
+
       try {
         const payload = await request.json();
         const markets = Array.isArray(payload) ? payload : payload?.result;
         if (!Array.isArray(markets) || markets.length === 0) {
           return json({ error: "No markets supplied" }, 400);
         }
-        if (markets.length > 100) return json({ error: "Maximum 100 markets per request" }, 400);
+        if (markets.length > 100) {
+          return json({ error: "Maximum 100 markets per request" }, 400);
+        }
 
-        // 9 quadrillion cents = 90 trillion display units. Reject decimals and exponent notation.
         const centsToAmount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\d+$/.test(text)) return null;
+          if (!/^\\d+$/.test(text)) return null;
           try {
             const cents = BigInt(text);
             if (cents > 9000000000000000n) return null;
             return Number(cents) / 100;
-          } catch { return null; }
+          } catch {
+            return null;
+          }
         };
+
         const validBorrowerCount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\d+$/.test(text)) return null;
+          if (!/^\\d+$/.test(text)) return null;
           const count = Number(text);
           return Number.isSafeInteger(count) && count <= 1000000000 ? count : null;
         };
+
         const validSymbol = value => {
           if (typeof value !== "string") return null;
           const symbol = value.trim();
@@ -511,7 +517,7 @@ export default {
         const now = Math.floor(Date.now() / 1000);
         const statements = [];
         let invalidAddresses = 0;
-        let rowsWithoutValidFields = 0;
+        let incompleteRows = 0;
         let rejectedFields = 0;
 
         for (const market of markets) {
@@ -521,56 +527,42 @@ export default {
             continue;
           }
 
-          const assignments = [];
           const symbol = validSymbol(market.symbol) ?? validSymbol(market.underlyingSymbol);
           const borrowerCount = validBorrowerCount(market.borrowerCount);
           const totalBorrows = centsToAmount(market.totalBorrowCents);
           const totalSupply = centsToAmount(market.totalSupplyUnderlyingCents);
           const liquidity = centsToAmount(market.liquidityCents);
 
-          if (symbol !== null) assignments.push("symbol = excluded.symbol");
-          else if (market.symbol !== undefined || market.underlyingSymbol !== undefined) rejectedFields++;
-
-          if (borrowerCount !== null) assignments.push("borrower_count = excluded.borrower_count");
-          else if (market.borrowerCount !== undefined && market.borrowerCount !== null) rejectedFields++;
-
-          if (totalBorrows !== null) assignments.push("total_borrows = excluded.total_borrows");
-          else if (market.totalBorrowCents !== undefined && market.totalBorrowCents !== null) rejectedFields++;
-
-          if (totalSupply !== null) assignments.push("total_supply = excluded.total_supply");
-          else if (market.totalSupplyUnderlyingCents !== undefined && market.totalSupplyUnderlyingCents !== null) rejectedFields++;
-
-          if (liquidity !== null) assignments.push("liquidity = excluded.liquidity");
-          else if (market.liquidityCents !== undefined && market.liquidityCents !== null) rejectedFields++;
-
-          if (assignments.length === 0) {
-            rowsWithoutValidFields++;
+          if (symbol === null || borrowerCount === null ||
+              totalBorrows === null || totalSupply === null || liquidity === null) {
+            incompleteRows++;
+            rejectedFields++;
             continue;
           }
 
-          // Omitted fields use placeholders only for new rows. On conflict, only validated
-          // fields are updated, so missing/invalid data cannot zero out existing metrics.
-          const sql = "INSERT INTO markets (" +
-            "market_address, symbol, borrower_count, total_borrows, total_supply, liquidity, updated_at" +
-            ") VALUES (?, ?, ?, ?, ?, ?, ?) " +
+          statements.push(env.DB.prepare(
+            "INSERT INTO markets (market_address, symbol, borrower_count, total_borrows, total_supply, liquidity, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?) " +
             "ON CONFLICT(market_address) DO UPDATE SET " +
-            assignments.join(", ") + ", updated_at = excluded.updated_at";
-          statements.push(env.DB.prepare(sql).bind(
+            "symbol = excluded.symbol, borrower_count = excluded.borrower_count, " +
+            "total_borrows = excluded.total_borrows, total_supply = excluded.total_supply, " +
+            "liquidity = excluded.liquidity, updated_at = excluded.updated_at"
+          ).bind(
             market.address.toLowerCase(),
-            symbol ?? "UNKNOWN",
-            borrowerCount ?? 0,
-            totalBorrows ?? 0,
-            totalSupply ?? 0,
-            liquidity ?? 0,
+            symbol,
+            borrowerCount,
+            totalBorrows,
+            totalSupply,
+            liquidity,
             now
           ));
         }
 
-        if (!statements.length) {
+        if (statements.length === 0) {
           return json({
-            error: "No market rows contained valid addresses and update fields",
+            error: "No complete, valid market rows supplied",
             invalid_addresses: invalidAddresses,
-            rows_without_valid_fields: rowsWithoutValidFields,
+            incomplete_rows: incompleteRows,
             rejected_fields: rejectedFields
           }, 400);
         }
@@ -578,15 +570,17 @@ export default {
         for (let i = 0; i < statements.length; i += 50) {
           await env.DB.batch(statements.slice(i, i + 50));
         }
+
         return json({
           status: "success",
           received: markets.length,
           saved: statements.length,
           invalid_addresses: invalidAddresses,
-          rows_without_valid_fields: rowsWithoutValidFields,
+          incomplete_rows: incompleteRows,
           rejected_fields: rejectedFields,
           amount_unit: "integer cents converted to display units",
-          updated_at: now
+          updated_at: now,
+          safety: "Incomplete rows were rejected; no default zero/UNKNOWN values were written."
         });
       } catch (error) {
         return json({ error: "Ingestion failed", details: String(error?.message || error) }, 500);
