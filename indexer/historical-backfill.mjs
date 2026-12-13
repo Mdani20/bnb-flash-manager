@@ -57,6 +57,7 @@ function isTransientError(error) {
 }
 
 async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0) {
+  stats.rpcLogRequests++;
   try {
     const logs = await rpc("eth_getLogs", [{
       address: market.address,
@@ -65,7 +66,6 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
       topics: [Object.values(EVENT_TOPICS)]
     }]);
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
-    stats.rpcLogRequests++;
     return logs;
   } catch (error) {
     if (isRangeLimitError(error) && fromBlock < toBlock && depth < 24) {
