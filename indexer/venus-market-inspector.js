@@ -127,7 +127,7 @@ export async function inspectVenusCoreMarkets({
   if(closeFactorValue===0n || closeFactorValue>WAD) throw new Error("Stored closeFactorMantissa is outside (0,1e18]");
   const closeFactorMantissa=closeFactorValue.toString();
 
-  const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(63)+"19");
+  const protocolPauseWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"19");
   const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 25 offset 2");
 
   const oraclePrices={};
