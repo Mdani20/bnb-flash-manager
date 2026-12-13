@@ -1,6 +1,7 @@
 // Read-only Venus Core position and liquidation math helpers.
 // All RPC reads must use the same pinned blockTag supplied by the caller.
 // No signing, approvals, database writes, or transaction submission occur here.
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 const WAD = 10n ** 18n;
 const SELECTORS = {
@@ -202,3 +203,86 @@ export function simulateNetProfit({
 }
 
 export const ABI_SELECTORS = Object.freeze({ ...SELECTORS });
+
+
+// BNB Core v10.4+ borrower-aware seize calculation.
+// This matches MarketFacet.liquidateCalculateSeizeTokens(address borrower,address vTokenBorrowed,
+// address vTokenCollateral,uint256 actualRepayAmount), not the older 3-argument overload.
+export async function calculateCoreLiquidationPair({
+  rpc, comptroller, borrower, borrowedMarket, collateralMarket, debtRaw,
+  closeFactorMantissa, collateralVTokenBalanceRaw,
+  effectiveLiquidationIncentiveMantissa, treasuryPercentMantissa,
+  forcedLiquidationEnabled = false, blockTag
+}) {
+  for (const a of [comptroller, borrower, borrowedMarket, collateralMarket]) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a || "")) throw new Error("Invalid BNB Core liquidation address");
+  }
+  if (typeof rpc !== "function") throw new Error("RPC function is required");
+  if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed blockTag is required");
+  const debt = BigInt(debtRaw);
+  const closeFactor = BigInt(closeFactorMantissa);
+  const collateralBalance = BigInt(collateralVTokenBalanceRaw);
+  const incentive = BigInt(effectiveLiquidationIncentiveMantissa);
+  const treasuryPercent = BigInt(treasuryPercentMantissa);
+  if (debt <= 0n || collateralBalance < 0n) throw new Error("Debt or collateral balance is invalid");
+  if (!forcedLiquidationEnabled && (closeFactor <= 0n || closeFactor > WAD)) {
+    throw new Error("Close factor must be in (0,1e18] when forced liquidation is disabled");
+  }
+  if (incentive < WAD || treasuryPercent < 0n || treasuryPercent > WAD) {
+    throw new Error("Effective liquidation incentive or treasury percentage is invalid");
+  }
+  const maxRepayRaw = forcedLiquidationEnabled ? debt : debt * closeFactor / WAD;
+  if (maxRepayRaw === 0n) throw new Error("Maximum repay amount rounds to zero");
+
+  const seizeSelector = selector("liquidateCalculateSeizeTokens(address,address,address,uint256)");
+  const encodeSeizeCall = repayRaw =>
+    seizeSelector + encodeAddress(borrower) + encodeAddress(borrowedMarket) +
+    encodeAddress(collateralMarket) + repayRaw.toString(16).padStart(64,"0");
+  const readGrossSeize = async repayRaw => {
+    const result = await ethCall(rpc,comptroller,encodeSeizeCall(repayRaw),blockTag);
+    const errorCode = word(result,0);
+    if (errorCode !== 0n) throw new Error("BNB Core borrower-aware seize calculation failed with error "+errorCode);
+    return word(result,1);
+  };
+
+  let low=1n, high=maxRepayRaw, executableRepayRaw=0n, grossSeizeTokensRaw=0n, iterations=0;
+  while(low<=high && iterations<256) {
+    iterations++;
+    const mid=(low+high)/2n;
+    const seized=await readGrossSeize(mid);
+    if(seized<=collateralBalance) {
+      executableRepayRaw=mid;
+      grossSeizeTokensRaw=seized;
+      low=mid+1n;
+    } else {
+      high=mid-1n;
+    }
+  }
+  if(low<=high) throw new Error("BNB Core collateral sizing exceeded its iteration bound");
+
+  // Venus Liquidator v10.3+ sends treasury share from the bonus portion only.
+  // bonus = seized * (effective incentive - 1e18) / effective incentive.
+  const bonusAmountRaw = grossSeizeTokensRaw * (incentive-WAD) / incentive;
+  const protocolSeizeTokensRaw = bonusAmountRaw * treasuryPercent / WAD;
+  const liquidatorSeizeTokensRaw = grossSeizeTokensRaw - protocolSeizeTokensRaw;
+  const collateralLimited = executableRepayRaw < maxRepayRaw;
+  return {
+    blockTag,
+    borrower: borrower.toLowerCase(),
+    borrowedMarket: borrowedMarket.toLowerCase(),
+    collateralMarket: collateralMarket.toLowerCase(),
+    debtRaw: debt.toString(),
+    forcedLiquidationEnabled: Boolean(forcedLiquidationEnabled),
+    closeFactorMantissa: closeFactor.toString(),
+    maxRepayRaw: maxRepayRaw.toString(),
+    executableRepayRaw: executableRepayRaw.toString(),
+    grossSeizeTokensRaw: grossSeizeTokensRaw.toString(),
+    protocolSeizeTokensRaw: protocolSeizeTokensRaw.toString(),
+    liquidatorSeizeTokensRaw: liquidatorSeizeTokensRaw.toString(),
+    collateralAvailableRaw: collateralBalance.toString(),
+    effectiveLiquidationIncentiveMantissa: incentive.toString(),
+    treasuryPercentMantissa: treasuryPercent.toString(),
+    collateralLimited,
+    eligibleForFurtherChecks: executableRepayRaw > 0n
+  };
+}
