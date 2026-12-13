@@ -93,3 +93,31 @@ The unit tests in `liquidation-engine.test.mjs` cover integer profit arithmetic,
 ```sh
 node --experimental-default-type=module --test indexer/liquidation-engine.test.mjs
 ```
+
+
+## Live Venus Core deployment verifier (read-only)
+
+`venus-contract-verifier.js` adds a fail-closed, pinned-block preflight for the BNB Core Unitroller:
+- verifies `eth_chainId == 56`;
+- verifies non-empty runtime bytecode at the Unitroller;
+- resolves `facetAddress(bytes4)` through the Unitroller's Diamond loupe and verifies non-empty code at the returned facet;
+- checks the live routes for `getAssetsIn` (`0xabfceffc`), `liquidateCalculateSeizeTokens` (`0xc488847b`), and `closeFactorMantissa` (`0xe8755446`).
+
+The loupe selector is `facetAddress(bytes4)` (`0xcdffacc6`). The fixed-bytes argument is ABI-encoded left-aligned. The verifier deliberately does not hardcode any facet address: governance can replace selector assignments. It returns the facet addresses observed at the requested block.
+
+Example integration (supply an RPC adapter that implements JSON-RPC and pin the block explicitly):
+
+```js
+const report = await verifyVenusCoreDeployment({
+  rpc: jsonRpc,
+  unitroller: "0xfD36E2c2a6789Db23113685031d7F16329158384",
+  blockTag: "0x..."
+});
+```
+
+This is not yet a live-chain result. It only provides the verifier and mocked-RPC tests. It does not read the close-factor value, market flags, oracle state, flash-loan whitelist, market flash-loan fees, liquidity, or swap quotes. A route existing is not proof of execution eligibility or profitability. Do not deploy or execute based on this report alone.
+
+Run all indexer tests with:
+```sh
+node --experimental-default-type=module --test indexer/*.test.mjs
+```
