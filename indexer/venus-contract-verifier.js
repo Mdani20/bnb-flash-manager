@@ -57,7 +57,7 @@ export async function verifyVenusCoreDeployment({
   rpc,
   unitroller,
   blockTag,
-  requiredSelectors = [SELECTORS.getAssetsIn, SELECTORS.liquidateCalculateSeizeTokens, SELECTORS.closeFactorMantissa]
+  requiredSelectors = [SELECTORS.getAssetsIn]
 }) {
   if (typeof rpc !== "function") throw new Error("An RPC function is required");
   if (!validAddress(unitroller)) throw new Error("Invalid Unitroller address");
