@@ -10,7 +10,7 @@ const EVENT_TOPICS = {
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "content-type"
+  "access-control-allow-headers": "content-type,authorization"
 };
 
 function json(data, status = 200) {
@@ -52,7 +52,10 @@ async function getCoreMarkets() {
     if (rows.length < pageSize) break;
     page++;
   }
-  return all.filter(m =>
+  if (!Number.isFinite(total) || total < 0 || all.length < total) {
+    throw new Error("Venus API market pagination was incomplete");
+  }
+  const filtered = all.filter(m =>
     /^0x[a-fA-F0-9]{40}$/.test(m.address || "") &&
     String(m.chainId ?? "56") === "56" &&
     String(m.poolComptrollerAddress || "").toLowerCase() === CORE_COMPTROLLER &&
@@ -61,6 +64,8 @@ async function getCoreMarkets() {
     address: m.address.toLowerCase(),
     symbol: m.symbol || m.underlyingSymbol || m.name || "unknown"
   }));
+  const unique = new Map(filtered.map(m => [m.address, m]));
+  return [...unique.values()];
 }
 
 async function getState(db, key) {
@@ -132,25 +137,57 @@ async function runOneChunk(env) {
   const markets = await getCoreMarkets();
   if (!markets.length) throw new Error("No BNB Core Pool markets returned by Venus API");
 
+  const chainIdHex = await rpc(env, "eth_chainId", []);
+  if (BigInt(chainIdHex) !== 56n) {
+    throw new Error("Configured RPC is not BNB Smart Chain (chainId 56)");
+  }
   const latestHex = await rpc(env, "eth_blockNumber", []);
   const latest = Number(BigInt(latestHex));
+  if (!Number.isSafeInteger(latest) || latest < 0) {
+    throw new Error("RPC returned an invalid latest block number");
+  }
+  let safeLatest = latest;
+  try {
+    const finalizedBlock = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
+    if (finalizedBlock?.number) {
+      safeLatest = Number(BigInt(finalizedBlock.number));
+    } else {
+      throw new Error("Finalized block unavailable");
+    }
+  } catch {
+    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
+    const finalityDepth = Number.isInteger(configuredDepth)
+      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
+    safeLatest = Math.max(0, latest - finalityDepth);
+  }
+  if (!Number.isSafeInteger(safeLatest) || safeLatest < 0 || safeLatest > latest) {
+    throw new Error("RPC returned an invalid finalized/safe block");
+  }
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
       throw new Error("Set START_BLOCK to a verified historical starting block before enabling indexing");
     }
     const initial = Number(env.START_BLOCK);
+    if (!Number.isSafeInteger(initial) || initial < 0) {
+      throw new Error("START_BLOCK must be a non-negative safe integer");
+    }
     await setState(db, "cursor_block", initial - 1);
     cursorText = String(initial - 1);
   }
 
   const cursor = Number(cursorText);
-  const chunk = Math.max(10, Math.min(500, Number(env.CHUNK_BLOCKS || 100)));
-  const fromBlock = cursor + 1;
-  if (fromBlock > latest) {
-    return { status: "caught_up", latest, cursor, markets: markets.length, events: 0, accounts: 0 };
+  if (!Number.isSafeInteger(cursor) || cursor < -1) {
+    throw new Error("Stored cursor_block is invalid; refusing to advance the index");
   }
-  const toBlock = Math.min(latest, fromBlock + chunk - 1);
+  const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
+  const chunk = Number.isInteger(configuredChunk)
+    ? Math.max(10, Math.min(500, configuredChunk)) : 100;
+  const fromBlock = cursor + 1;
+  if (fromBlock > safeLatest) {
+    return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+  }
+  const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
   await db.batch(markets.map(m => db.prepare(
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
@@ -166,8 +203,18 @@ async function runOneChunk(env) {
     toBlock: "0x" + toBlock.toString(16),
     topics: [topics]
   }]);
+  if (!Array.isArray(logs)) {
+    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+  }
+  const canonicalLogs = logs.filter(log => log?.removed !== true);
+  for (const log of canonicalLogs) {
+    const blockNumber = Number(BigInt(log.blockNumber));
+    if (!Number.isSafeInteger(blockNumber) || blockNumber < fromBlock || blockNumber > toBlock) {
+      throw new Error("RPC returned a log outside the requested block range; cursor was not advanced");
+    }
+  }
 
-  const saved = await persistLogs(db, logs, marketMap);
+  const saved = await persistLogs(db, canonicalLogs, marketMap);
   await setState(db, "cursor_block", toBlock);
   await setState(db, "last_run_at", new Date().toISOString());
   return {
@@ -175,8 +222,9 @@ async function runOneChunk(env) {
     fromBlock,
     toBlock,
     latest,
+    safeLatest,
     markets: markets.length,
-    logsReturned: logs.length,
+    logsReturned: canonicalLogs.length,
     eventsSaved: saved
   };
 }
