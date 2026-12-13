@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
+
+const market = "0x1111111111111111111111111111111111111111";
+const tx = "0x" + "a".repeat(64);
+const borrower = "2222222222222222222222222222222222222222";
+const payer = "3333333333333333333333333333333333333333";
+const word = value => value.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+const log = (name, data) => ({
+  address: market,
+  topics: [EVENT_TOPICS[name]],
+  data: "0x" + data.map(word).join(""),
+  transactionHash: tx,
+  blockNumber: "0x10",
+  logIndex: "0x2"
+});
+
+test("Mint, Redeem and Borrow decode account from first non-indexed ABI word", () => {
+  for (const name of ["Mint", "Redeem", "Borrow"]) {
+    const item = log(name, [borrower, "1", "2", "3"]);
+    assert.equal(decodeVTokenEventAccount(item, name), "0x" + borrower);
+    assert.equal(validateVTokenEventLog(item, name), true);
+  }
+});
+
+test("RepayBorrow decodes borrower, not payer", () => {
+  const item = log("RepayBorrow", [payer, borrower, "1", "2", "3"]);
+  assert.equal(decodeVTokenEventAccount(item, "RepayBorrow"), "0x" + borrower);
+  assert.equal(validateVTokenEventLog(item, "RepayBorrow"), true);
+});
+
+test("rejects malformed ABI lengths, non-zero address padding and topic mismatch", () => {
+  const short = log("Borrow", [borrower, "1", "2"]);
+  assert.equal(validateVTokenEventLog(short, "Borrow"), false);
+  const badAddressWord = log("Borrow", ["0x" + "f".repeat(24) + borrower, "1", "2", "3"]);
+  assert.equal(decodeVTokenEventAccount(badAddressWord, "Borrow"), null);
+  const wrongTopic = { ...log("Borrow", [borrower, "1", "2", "3"]), topics: [EVENT_TOPICS.Mint] };
+  assert.equal(validateVTokenEventLog(wrongTopic, "Borrow"), false);
+});
+
+test("rejects invalid transaction metadata and malformed addresses", () => {
+  const item = log("Mint", [borrower, "1", "2", "3"]);
+  assert.equal(validateVTokenEventLog({ ...item, transactionHash: "0x12" }, "Mint"), false);
+  assert.equal(validateVTokenEventLog({ ...item, address: "0x1234" }, "Mint"), false);
+});
