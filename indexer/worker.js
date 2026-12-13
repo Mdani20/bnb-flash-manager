@@ -131,6 +131,95 @@ async function persistLogs(db, logs, marketMap) {
   return saved;
 }
 
+async function getSafeBlock(env) {
+  const chainIdHex = await rpc(env, "eth_chainId", []);
+  if (BigInt(chainIdHex) !== 56n) {
+    throw new Error("Configured RPC is not BNB Smart Chain (chainId 56)");
+  }
+  const latestHex = await rpc(env, "eth_blockNumber", []);
+  const latest = Number(BigInt(latestHex));
+  if (!Number.isSafeInteger(latest) || latest < 0) {
+    throw new Error("RPC returned an invalid latest block number");
+  }
+  let safeBlock = latest;
+  try {
+    const finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
+    if (finalized?.number) safeBlock = Number(BigInt(finalized.number));
+    else throw new Error("Finalized block unavailable");
+  } catch {
+    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
+    const depth = Number.isInteger(configuredDepth)
+      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
+    safeBlock = Math.max(0, latest - depth);
+  }
+  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > latest) {
+    throw new Error("RPC returned an invalid finalized/safe block");
+  }
+  return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
+}
+
+async function scanCandidateHealth(env, limit, offset) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const { latest, safeBlock, blockTag } = await getSafeBlock(env);
+  const rows = await env.DB.prepare(
+    "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
+  ).bind(limit, offset).all();
+  const candidates = rows.results || [];
+  let scanned = 0;
+  let errors = 0;
+  let shortfall = 0;
+  const now = new Date().toISOString();
+  for (const row of candidates) {
+    const address = String(row.address || "").toLowerCase();
+    if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
+    const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
+    let result;
+    try {
+      result = await rpc(env, "eth_call", [
+        { to: CORE_COMPTROLLER, data: callData },
+        blockTag
+      ]);
+    } catch {
+      errors++;
+      continue;
+    }
+    if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
+      errors++;
+      continue;
+    }
+    const words = result.slice(2).match(/.{64}/g);
+    const errorCode = BigInt("0x" + words[0]);
+    const liquidity = BigInt("0x" + words[1]);
+    const accountShortfall = BigInt("0x" + words[2]);
+    const status = errorCode !== 0n ? "protocol_error" :
+      accountShortfall > 0n ? "shortfall" : "healthy";
+    await env.DB.prepare(
+      "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
+      "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
+      "block_number=excluded.block_number,error_code=excluded.error_code,liquidity_raw=excluded.liquidity_raw," +
+      "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status,scanned_at=excluded.scanned_at"
+    ).bind(
+      address, safeBlock, errorCode.toString(), liquidity.toString(),
+      accountShortfall.toString(), status, now
+    ).run();
+    scanned++;
+    if (status === "shortfall") shortfall++;
+  }
+  return {
+    status: "scanned",
+    chainId: 56,
+    latestBlock: latest,
+    evaluatedAtBlock: safeBlock,
+    offset,
+    requested: limit,
+    candidates: candidates.length,
+    scanned,
+    rpcErrors: errors,
+    shortfallAccounts: shortfall,
+    note: "Shortfall is a liquidation candidate signal, not confirmation that a liquidation transaction is currently permitted or profitable."
+  };
+}
+
 async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
@@ -248,6 +337,25 @@ export default {
           "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, candidates: rows.results || [] });
+      }
+      if (url.pathname === "/health-candidates") {
+        const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
+        const rows = await env.DB.prepare(
+          "SELECT address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at " +
+          "FROM indexed_account_health WHERE health_status='shortfall' ORDER BY block_number DESC LIMIT ?"
+        ).bind(limit).all();
+        return json({ ok: true, candidates: rows.results || [], note: "Shortfall is not a final liquidation or profitability check." });
+      }
+      if (url.pathname === "/scan-health") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const rawLimit = Number(url.searchParams.get("limit") || 25);
+        const rawOffset = Number(url.searchParams.get("offset") || 0);
+        if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+            !Number.isSafeInteger(rawOffset) || rawOffset < 0) {
+          return json({ error: "limit must be 1..100 and offset must be a non-negative integer" }, 400);
+        }
+        return json(await scanCandidateHealth(env, rawLimit, rawOffset));
       }
       if (url.pathname === "/run-once") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
