@@ -231,3 +231,31 @@ Run its deterministic tests with the normal indexer test command:
 node --experimental-default-type=module --test indexer/market-start-blocks.test.mjs
 ```
 
+
+
+## Verified per-market historical event backfill
+
+`historical-backfill.mjs` is an offline, read-only backfill runner. It does not write to D1, call the Worker ingest endpoint, sign transactions, or submit transactions. It requires a reviewed JSON manifest with one deployment block per BNB Core market:
+
+```json
+{
+  "chainId": 56,
+  "markets": [
+    { "address": "0x...", "symbol": "vTOKEN", "deploymentBlock": 12345678 }
+  ]
+}
+```
+
+For each market, the runner verifies the declared deployment boundary by requiring no runtime code at `deploymentBlock - 1` and non-empty runtime code at `deploymentBlock`. This requires an RPC provider with historical `eth_getCode` support. A failure to prove this boundary aborts that market; the runner does not guess a block.
+
+Run from the repository root:
+
+```sh
+BSC_RPC_URL="https://your-bnb-rpc" node indexer/historical-backfill.mjs --manifest ./venus-markets.json --checkpoint ./venus-backfill-checkpoint.json --chunk-blocks 2000
+```
+
+The runner verifies chain ID 56, prefers the RPC `finalized` block (otherwise uses `FINALITY_BLOCKS`, default 30), scans each market separately from its declared deployment block, and validates every returned log against the event decoder. It adaptively splits only explicit log-range/response-size errors. Rate limits and transient RPC failures stop the current run; a checkpoint is advanced only after a complete chunk. Resume by re-running with the same manifest and checkpoint. The checkpoint is a local JSON file, not a D1 or production resource.
+
+The JSON report states the exact start/end block and chunk status for every market, unique event-derived candidates, RPC attempts, and range splits. A report's `coverageComplete` means only that all configured market ranges were read through the reported safe block; it does not prove every historical account is a current borrower or collateral holder. Merge candidate sets across markets, then perform pinned-block on-chain health/position checks before classifying accounts as active debtors, collateral suppliers, or liquidation candidates.
+
+The deployment-block manifest must be independently reviewed and sourced from reliable chain history before a backfill is treated as complete. This runner verifies the code transition at the declared boundary; it does not discover deployment blocks automatically. Do not use a partial report as complete protocol-wide borrower coverage.
