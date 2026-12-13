@@ -84,7 +84,7 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.liquidatorContract,VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase());
  assert.equal(result.liquidationPolicyProbe.status,"callable");
  assert.equal(result.liquidationPolicyProbe.returnedErrorCode,"8");
- assert.deepEqual(result.flashLoan,{paused:false,authorizedLiquidatorProxy:true,executeFlashLoanRouteAvailable:true});
+ assert.deepEqual(result.flashLoan,{paused:false,authorizedLiquidatorProxy:true,executeFlashLoanRouteAvailable:true,status:"liquidator_proxy_authorized",note:"The executeFlashLoan caller must be authorizedFlashLoan; a custom executor needs its own live authorization. The Liquidator proxy authorization check is not a substitute."});
  assert.deepEqual(result.flashLoanMarkets[MARKET],{enabled:true,feeMantissa:(9n*10n**14n).toString(),protocolShareMantissa:(5n*10n**17n).toString(),cashRaw:(1000n*10n**18n).toString()});
  assert.equal(result.seizePause[MARKET],false);
  assert.equal(result.marketConfigs[MARKET].liquidationThresholdMantissa,(85n*10n**16n).toString());
