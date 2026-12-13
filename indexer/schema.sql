@@ -31,3 +31,16 @@ CREATE TABLE IF NOT EXISTS indexed_events (
 CREATE INDEX IF NOT EXISTS idx_events_account ON indexed_events(account_address);
 CREATE INDEX IF NOT EXISTS idx_events_block ON indexed_events(block_number);
 CREATE INDEX IF NOT EXISTS idx_accounts_last_seen ON indexed_accounts(last_seen_block);
+
+CREATE TABLE IF NOT EXISTS indexed_account_health (
+  address TEXT PRIMARY KEY,
+  block_number INTEGER NOT NULL,
+  error_code TEXT NOT NULL,
+  liquidity_raw TEXT NOT NULL,
+  shortfall_raw TEXT NOT NULL,
+  health_status TEXT NOT NULL,
+  scanned_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_account_health_status
+  ON indexed_account_health(health_status, block_number);
