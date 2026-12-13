@@ -80,3 +80,35 @@ test("Transfer burn to zero address is valid but does not create a zero-address 
   assert.equal(validateVTokenEventLog(item, "Transfer"), true);
   assert.equal(decodeVTokenEventAccount(item, "Transfer"), null);
 });
+
+
+test("Transfer discovers both non-zero sender and recipient", async () => {
+  const { decodeVTokenEventAccounts } = await import("./vtoken-events.js");
+  const from = "5555555555555555555555555555555555555555";
+  const to = "6666666666666666666666666666666666666666";
+  const item = {
+    address: market,
+    topics: [EVENT_TOPICS.Transfer, "0x" + word(from), "0x" + word(to)],
+    data: "0x" + word("7"),
+    transactionHash: tx,
+    blockNumber: "0x10",
+    logIndex: "0x3"
+  };
+  assert.deepEqual(decodeVTokenEventAccounts(item, "Transfer"), ["0x" + from, "0x" + to]);
+});
+
+test("Transfer mint and burn discover only the non-zero participant", async () => {
+  const { decodeVTokenEventAccounts } = await import("./vtoken-events.js");
+  const zero = "0x" + "0".repeat(40);
+  const account = "7777777777777777777777777777777777777777";
+  const mint = {
+    topics: [EVENT_TOPICS.Transfer, "0x" + word(zero), "0x" + word(account)],
+    data: "0x" + word("1")
+  };
+  const burn = {
+    topics: [EVENT_TOPICS.Transfer, "0x" + word(account), "0x" + word(zero)],
+    data: "0x" + word("1")
+  };
+  assert.deepEqual(decodeVTokenEventAccounts(mint, "Transfer"), ["0x" + account]);
+  assert.deepEqual(decodeVTokenEventAccounts(burn, "Transfer"), ["0x" + account]);
+});
