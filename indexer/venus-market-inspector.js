@@ -14,6 +14,7 @@ const SIG = Object.freeze({
   closeFactorMantissa: selector("closeFactorMantissa()"),
   oracle: selector("oracle()"),
   getEffectiveLiquidationIncentive: selector("getEffectiveLiquidationIncentive(address,address)"),
+  actionPaused: selector("actionPaused(address,uint8)"),
   getUnderlyingPrice: selector("getUnderlyingPrice(address)")
 });
 const addr = value => {
@@ -94,9 +95,8 @@ export async function inspectVenusCoreMarkets({
     ["markets",SIG.markets,true],
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
-    ["closeFactorMantissa",SIG.closeFactorMantissa,false],
-    ["oracle",SIG.oracle,false],
-    ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false]
+    ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
+    ["actionPaused",SIG.actionPaused,false]
   ];
   for(const [name,sel,required] of routeSpecs) {
     const facet=await route(rpc,unitroller,sel,blockTag);
@@ -104,29 +104,55 @@ export async function inspectVenusCoreMarkets({
     if(required && !facet) throw new Error("Required live selector is not routed: "+name+" "+sel);
   }
 
-  let closeFactorMantissa=null;
-  if(routeStatus.closeFactorMantissa.available) {
-    const n=decodeWords(await call(rpc,unitroller,SIG.closeFactorMantissa,blockTag))[0];
-    if(n===0n || n>WAD) throw new Error("Live closeFactorMantissa is outside (0,1e18]");
-    closeFactorMantissa=n.toString();
-  }
+  // Venus source storage sequence: UnitrollerAdminStorage slots 0-3,
+  // then ComptrollerV1Storage.oracle at slot 4 and closeFactorMantissa at slot 5.
+  // Confirm the active implementation pointer and contract code before trusting these reads.
+  const storageWord=async slot=>{
+    const raw=await rpcCall(rpc,"eth_getStorageAt",[unitroller,slot,blockTag]);
+    return decodeWords(raw)[0];
+  };
+  const implementationWord=await storageWord("0x"+"0".repeat(63)+"2");
+  const comptrollerImplementation="0x"+implementationWord.toString(16).padStart(40,"0");
+  if(comptrollerImplementation===ZERO) throw new Error("Unitroller comptrollerImplementation storage slot is zero");
+  await codeAt(rpc,comptrollerImplementation,blockTag);
 
-  let oracleAddress=null;
+  const oracleWord=await storageWord("0x"+"0".repeat(63)+"4");
+  const oracleAddress="0x"+oracleWord.toString(16).padStart(40,"0");
+  if(oracleAddress===ZERO) throw new Error("Comptroller oracle storage slot is zero");
+  await codeAt(rpc,oracleAddress,blockTag);
+
+  const closeFactorValue=await storageWord("0x"+"0".repeat(63)+"5");
+  if(closeFactorValue===0n || closeFactorValue>WAD) throw new Error("Stored closeFactorMantissa is outside (0,1e18]");
+  const closeFactorMantissa=closeFactorValue.toString();
+
   const oraclePrices={};
-  if(routeStatus.oracle.available) {
-    oracleAddress=decodeAddress(await call(rpc,unitroller,SIG.oracle,blockTag));
-    if(oracleAddress===ZERO) throw new Error("Unitroller oracle address is zero");
-    await codeAt(rpc,oracleAddress,blockTag);
-    const oraclePriceSelector=SIG.getUnderlyingPrice;
-    for(const market of markets) {
-      const price=decodeWords(await call(rpc,oracleAddress,oraclePriceSelector+encodeAddress(market),blockTag))[0];
-      if(price===0n) throw new Error("Oracle returned zero price for "+market);
-      oraclePrices[market]=price.toString();
+  for(const market of markets) {
+    try {
+      const price=decodeWords(await call(rpc,oracleAddress,SIG.getUnderlyingPrice+encodeAddress(market),blockTag))[0];
+      oraclePrices[market]=price===0n
+        ? {status:"zero_price",raw:"0"}
+        : {status:"ok",raw:price.toString()};
+    } catch(error) {
+      oraclePrices[market]={status:"read_error",error:String(error).slice(0,240)};
     }
   }
 
   const marketConfigs={};
-  for(const market of markets) marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
+  const liquidationPause={};
+  for(const market of markets) {
+    marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
+    if(routeStatus.actionPaused.available) {
+      try {
+        const paused=decodeWords(await call(rpc,unitroller,
+          SIG.actionPaused+encodeAddress(market)+word(5n),blockTag))[0];
+        liquidationPause[market]=decodeBool(paused,"actionPaused(LIQUIDATE)");
+      } catch(error) {
+        liquidationPause[market]={status:"read_error",error:String(error).slice(0,240)};
+      }
+    } else {
+      liquidationPause[market]={status:"selector_unavailable"};
+    }
+  }
 
   let accountLiquidity=null;
   let enteredMarkets=null;
@@ -170,6 +196,8 @@ export async function inspectVenusCoreMarkets({
     "Market listing and risk factors do not prove liquidation eligibility; market pause state, borrower-specific restrictions, VAI rules and transaction-time state still apply.",
     "getAccountLiquidity is a screening result. It is not a complete per-market debt/collateral valuation or a transaction simulation.",
     "Oracle raw prices are returned unchanged. Correct token-decimal normalization and price freshness/source validation remain required before USD valuation.",
+    "Close factor and oracle address are read from documented inherited Comptroller storage slots because their public getter selectors are not routed by the live Diamond at this block; the active implementation pointer and code are checked first.",
+    "Liquidation pause is read only if actionPaused(address,uint8) is routed; otherwise it is explicitly unavailable and the opportunity must remain non-actionable.",
     "A missing optional selector is reported as unavailable, never silently inferred from an older ABI.",
     "No transactions are signed or submitted."
   ];
@@ -179,9 +207,12 @@ export async function inspectVenusCoreMarkets({
     unitroller:addr(unitroller),
     blockTag,
     routes:routeStatus,
+    comptrollerImplementation,
+    storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",source:"UnitrollerAdminStorage + ComptrollerV1Storage in Venus ComptrollerStorage.sol"},
     closeFactorMantissa,
     oracleAddress,
     oraclePrices,
+    liquidationPause,
     marketConfigs,
     accountLiquidity,
     enteredMarkets,
