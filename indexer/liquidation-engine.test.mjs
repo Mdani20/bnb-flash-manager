@@ -70,9 +70,9 @@ test("BNB Core v10.4 borrower-aware seize calculation applies close factor and t
   assert.equal(params[1],blockTag);
   const data=params[0].data;
   assert.equal(data.slice(0,10),selector("liquidateCalculateSeizeTokens(address,address,address,uint256)"));
-  assert.equal(data.slice(10,74),"1".padStart(64,"0"));
-  assert.equal(data.slice(74,138),"2".padStart(64,"0"));
-  assert.equal(data.slice(138,202),"3".padStart(64,"0"));
+  assert.equal(data.slice(10,74),borrower.slice(2).toLowerCase().padStart(64,"0"));
+  assert.equal(data.slice(74,138),borrowed.slice(2).toLowerCase().padStart(64,"0"));
+  assert.equal(data.slice(138,202),collateral.slice(2).toLowerCase().padStart(64,"0"));
   const repay=BigInt("0x"+data.slice(-64));
   const seized=repay*75n/500n;
   return "0x"+ "0".repeat(64)+seized.toString(16).padStart(64,"0");
