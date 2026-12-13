@@ -34,8 +34,10 @@ test("simulation rejects a negative or below-threshold result", () => {
 test("liquidation calculation uses close factor and flags insufficient collateral", async () => {
   const rpc = async (_method, params) => {
     assert.equal(params[1], "0x123");
-    // ABI: error=0, seized vTokens=75
-    return "0x" + "0".repeat(64) + "0".repeat(62) + "4b";
+    const repayRaw = BigInt("0x" + params[0].data.slice(-64));
+    const seized = repayRaw * 75n / 500n;
+    // ABI: error=0, gross seized vTokens proportional to repay.
+    return "0x" + "0".repeat(64) + seized.toString(16).padStart(64, "0");
   };
   const result = await calculateLiquidationPair({
     rpc,
@@ -49,7 +51,8 @@ test("liquidation calculation uses close factor and flags insufficient collatera
     blockTag: "0x123"
   });
   assert.equal(result.maxRepayRaw, "500");
-  assert.equal(result.grossSeizeTokensRaw, "75");
+  assert.equal(result.executableRepayRaw, "339");
+  assert.equal(result.grossSeizeTokensRaw, "50");
   assert.equal(result.collateralLimited, true);
-  assert.equal(result.eligibleForFurtherChecks, false);
+  assert.equal(result.eligibleForFurtherChecks, true);
 });
