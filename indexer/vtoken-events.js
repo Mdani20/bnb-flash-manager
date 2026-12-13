@@ -37,6 +37,24 @@ export function decodeVTokenEventAccount(log, eventName) {
   return account;
 }
 
+export function decodeVTokenEventAccounts(log, eventName) {
+  if (eventName !== "Transfer") {
+    const account = decodeVTokenEventAccount(log, eventName);
+    return account ? [account] : [];
+  }
+  if (!Array.isArray(log?.topics) || log.topics.length !== 3) return [];
+  const decodeTopicAddress = topic => {
+    const value = String(topic || "").slice(2);
+    if (!/^0{24}[0-9a-fA-F]{40}$/.test(value)) return null;
+    const address = "0x" + value.slice(-40).toLowerCase();
+    return address === "0x0000000000000000000000000000000000000000" ? null : address;
+  };
+  return [...new Set([
+    decodeTopicAddress(log.topics[1]),
+    decodeTopicAddress(log.topics[2])
+  ].filter(Boolean))];
+}
+
 export function validateVTokenEventLog(log, eventName) {
   if (!EVENT_WORDS[eventName]) return false;
   if (!ADDRESS.test(String(log?.address || ""))) return false;
