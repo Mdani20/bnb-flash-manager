@@ -33,11 +33,11 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    const slot=params[1];
    if(slot==="0x"+"0".repeat(63)+"2") return "0x"+addressWord(FACET);
    if(slot==="0x"+"0".repeat(63)+"4") return "0x"+addressWord(ORACLE);
-   if(slot==="0x"+"0".repeat(62)+"26") return "0x"+addressWord(VENUS_LIQUIDATOR_ADDRESSES.liquidator);
+   if(slot==="0x"+"0".repeat(62)+"25") return "0x"+addressWord(VENUS_LIQUIDATOR_ADDRESSES.liquidator);
    if(slot==="0x"+"0".repeat(63)+"5") return words(5n*10n**17n);
-   if(slot==="0x"+"0".repeat(62)+"19") return words(protocolPaused?1n<<16n:0n);
-   const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(46n));
-   const userBase=venusKeccak256Hex("0x"+addressWord(BORROWER)+word(51n));
+   if(slot==="0x"+"0".repeat(62)+"18") return words(protocolPaused?1n<<16n:0n);
+   const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(45n));
+   const userBase=venusKeccak256Hex("0x"+addressWord(BORROWER)+word(50n));
    const userMarketSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+userBase.slice(2));
    if(slot===marketFlagSlot) return words(bool(forcedMarket));
    if(slot===userMarketSlot) return words(bool(forcedUser));
