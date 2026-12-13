@@ -1,0 +1,193 @@
+// Read-only BNB Core market configuration reader.
+// Every eth_call is pinned to the same explicit block. Market discovery is external;
+// this module independently verifies live Diamond routes and decodes on-chain state.
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+
+const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const ZERO = "0x0000000000000000000000000000000000000000";
+const WAD = 10n ** 18n;
+const SIG = Object.freeze({
+  facetAddress: "0xcdffacc6",
+  markets: selector("markets(address)"),
+  getAccountLiquidity: selector("getAccountLiquidity(address)"),
+  getAssetsIn: selector("getAssetsIn(address)"),
+  closeFactorMantissa: selector("closeFactorMantissa()"),
+  oracle: selector("oracle()"),
+  getEffectiveLiquidationIncentive: selector("getEffectiveLiquidationIncentive(address,address)"),
+  getUnderlyingPrice: selector("getUnderlyingPrice(address)")
+});
+const addr = value => {
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error("Invalid address");
+  return value.toLowerCase();
+};
+const encodeAddress = value => addr(value).slice(2).padStart(64,"0");
+function decodeWords(data, minWords=1) {
+  if (typeof data !== "string" || !/^0x[0-9a-fA-F]+$/.test(data)) throw new Error("Malformed ABI data");
+  const body=data.slice(2);
+  if (body.length%64!==0 || body.length/64<minWords) throw new Error("Truncated ABI data");
+  const words=body.match(/.{64}/g);
+  return words.map(x=>BigInt("0x"+x));
+}
+function decodeAddress(data) {
+  const n=decodeWords(data)[0];
+  if (n >= 1n<<160n) throw new Error("Malformed address return word");
+  return "0x"+n.toString(16).padStart(40,"0");
+}
+function decodeBool(word,label) {
+  if(word!==0n && word!==1n) throw new Error("Malformed boolean: "+label);
+  return word===1n;
+}
+async function rpcCall(rpc,method,params) {
+  const result=await rpc(method,params);
+  if(result===null || result===undefined) throw new Error(method+" returned null");
+  return result;
+}
+async function codeAt(rpc,address,blockTag) {
+  const code=await rpcCall(rpc,"eth_getCode",[address,blockTag]);
+  if(typeof code!=="string" || !/^0x[0-9a-fA-F]*$/.test(code) || code==="0x") throw new Error("No contract code at "+address);
+}
+async function call(rpc,to,data,blockTag) {
+  return rpcCall(rpc,"eth_call",[{to,data},blockTag]);
+}
+async function route(rpc,unitroller,appSelector,blockTag) {
+  const result=await call(rpc,unitroller,SIG.facetAddress+appSelector.slice(2).padEnd(64,"0"),blockTag);
+  const facet=decodeAddress(result);
+  if(facet===ZERO) return null;
+  await codeAt(rpc,facet,blockTag);
+  return facet;
+}
+async function readMarket(rpc,unitroller,market,blockTag) {
+  const words=decodeWords(await call(rpc,unitroller,SIG.markets+encodeAddress(market),blockTag),7);
+  return {
+    isListed:decodeBool(words[0],"markets.isListed"),
+    collateralFactorMantissa:words[1].toString(),
+    isVenus:decodeBool(words[2],"markets.isVenus"),
+    liquidationThresholdMantissa:words[3].toString(),
+    liquidationIncentiveMantissa:words[4].toString(),
+    poolId:words[5].toString(),
+    isBorrowAllowed:decodeBool(words[6],"markets.isBorrowAllowed")
+  };
+}
+
+/**
+ * Checks live selector routes, market configs and (when available) borrower liquidity,
+ * close factor, effective incentive and oracle price. API metadata is not accepted here.
+ */
+export async function inspectVenusCoreMarkets({
+  rpc, marketAddresses, blockTag, borrower, unitroller=UNITROLLER
+}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed hexadecimal blockTag is required");
+  addr(unitroller);
+  if(!Array.isArray(marketAddresses) || marketAddresses.length===0 || marketAddresses.length>200) {
+    throw new Error("Provide 1-200 market addresses for on-chain verification");
+  }
+  const markets=[...new Set(marketAddresses.map(addr))];
+  if(borrower!==undefined) addr(borrower);
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  await codeAt(rpc,unitroller,blockTag);
+  const routeStatus={};
+  const routeSpecs=[
+    ["markets",SIG.markets,true],
+    ["getAccountLiquidity",SIG.getAccountLiquidity,false],
+    ["getAssetsIn",SIG.getAssetsIn,false],
+    ["closeFactorMantissa",SIG.closeFactorMantissa,false],
+    ["oracle",SIG.oracle,false],
+    ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false]
+  ];
+  for(const [name,sel,required] of routeSpecs) {
+    const facet=await route(rpc,unitroller,sel,blockTag);
+    routeStatus[name]={selector:sel,facet,available:facet!==null,required};
+    if(required && !facet) throw new Error("Required live selector is not routed: "+name+" "+sel);
+  }
+
+  let closeFactorMantissa=null;
+  if(routeStatus.closeFactorMantissa.available) {
+    const n=decodeWords(await call(rpc,unitroller,SIG.closeFactorMantissa,blockTag))[0];
+    if(n===0n || n>WAD) throw new Error("Live closeFactorMantissa is outside (0,1e18]");
+    closeFactorMantissa=n.toString();
+  }
+
+  let oracleAddress=null;
+  const oraclePrices={};
+  if(routeStatus.oracle.available) {
+    oracleAddress=decodeAddress(await call(rpc,unitroller,SIG.oracle,blockTag));
+    if(oracleAddress===ZERO) throw new Error("Unitroller oracle address is zero");
+    await codeAt(rpc,oracleAddress,blockTag);
+    const oraclePriceSelector=SIG.getUnderlyingPrice;
+    for(const market of markets) {
+      const price=decodeWords(await call(rpc,oracleAddress,oraclePriceSelector+encodeAddress(market),blockTag))[0];
+      if(price===0n) throw new Error("Oracle returned zero price for "+market);
+      oraclePrices[market]=price.toString();
+    }
+  }
+
+  const marketConfigs={};
+  for(const market of markets) marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
+
+  let accountLiquidity=null;
+  let enteredMarkets=null;
+  let effectiveIncentives=null;
+  if(borrower!==undefined) {
+    if(routeStatus.getAccountLiquidity.available) {
+      const w=decodeWords(await call(rpc,unitroller,SIG.getAccountLiquidity+encodeAddress(borrower),blockTag),3);
+      accountLiquidity={
+        errorCode:w[0].toString(),
+        liquidityRaw:w[1].toString(),
+        shortfallRaw:w[2].toString(),
+        shortfallDetected:w[0]===0n && w[2]>0n
+      };
+      if(w[0]!==0n) throw new Error("getAccountLiquidity returned error "+w[0]);
+    }
+    if(routeStatus.getAssetsIn.available) {
+      const data=await call(rpc,unitroller,SIG.getAssetsIn+encodeAddress(borrower),blockTag);
+      const w=decodeWords(data);
+      const offset=Number(w[0]/32n);
+      const length=Number(w[offset]);
+      if(!Number.isSafeInteger(length)||length>256) throw new Error("Invalid getAssetsIn array length");
+      const body=decodeWords(data,offset+1+length);
+      enteredMarkets=body.slice(offset+1,offset+1+length).map(n=>{
+        if(n>=1n<<160n) throw new Error("Invalid entered-market address");
+        return "0x"+n.toString(16).padStart(40,"0");
+      });
+    }
+    if(routeStatus.getEffectiveLiquidationIncentive.available) {
+      effectiveIncentives={};
+      for(const market of markets) {
+        const n=decodeWords(await call(rpc,unitroller,
+          SIG.getEffectiveLiquidationIncentive+encodeAddress(borrower)+encodeAddress(market),blockTag))[0];
+        if(n<WAD) throw new Error("Effective liquidation incentive below 1e18 for "+market);
+        effectiveIncentives[market]=n.toString();
+      }
+    }
+  }
+
+  const limitations=[
+    "Venus API or any supplied market list is discovery metadata only; each address is checked against live on-chain markets(address).",
+    "Market listing and risk factors do not prove liquidation eligibility; market pause state, borrower-specific restrictions, VAI rules and transaction-time state still apply.",
+    "getAccountLiquidity is a screening result. It is not a complete per-market debt/collateral valuation or a transaction simulation.",
+    "Oracle raw prices are returned unchanged. Correct token-decimal normalization and price freshness/source validation remain required before USD valuation.",
+    "A missing optional selector is reported as unavailable, never silently inferred from an older ABI.",
+    "No transactions are signed or submitted."
+  ];
+  return {
+    status:"verified_market_reads",
+    chainId:"56",
+    unitroller:addr(unitroller),
+    blockTag,
+    routes:routeStatus,
+    closeFactorMantissa,
+    oracleAddress,
+    oraclePrices,
+    marketConfigs,
+    accountLiquidity,
+    enteredMarkets,
+    effectiveLiquidationIncentives:effectiveIncentives,
+    limitations
+  };
+}
+
+export const VENUS_CORE_MARKET_SELECTORS=SIG;
