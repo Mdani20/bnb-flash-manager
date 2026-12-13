@@ -76,7 +76,7 @@ Start with `CHUNK_BLOCKS=10` and a verified start block. A full historical backf
 
 The experimental `liquidation-engine.js` module adds:
 - `readAccountPositions`: reads `getAssetsIn` from the Core Unitroller, then each entered market's `getAccountSnapshot`, vToken decimals, underlying address, and underlying decimals at one pinned block.
-- `calculateLiquidationPair`: computes the close-factor ceiling using integer arithmetic and asks the deployed Comptroller for seize-token results. If the full close-factor repay exceeds available collateral, it performs a bounded integer binary search to find the largest repay whose gross seizure fits. The deployed selector must be independently verified and supplied by the caller; it is intentionally not guessed in this module.
+- `calculateLiquidationPair`: computes the close-factor cap using integer floor division and asks the deployed Comptroller for seize-token results. If the full close-factor repay exceeds available collateral, it performs a bounded integer binary search to find the largest repay whose gross seizure fits. The deployed selector must be independently verified and supplied by the caller; it is intentionally not guessed in this module.
 - `simulateNetProfit`: calculates net proceeds using integer base units, explicit gas limit/max fee, flash fee, swap fee, slippage, and a minimum-profit threshold.
 
 The authenticated `POST /scan-position?account=0x...` endpoint returns a read-only snapshot at a finalized/safe block. It does not write to D1. For a native-asset vToken (such as BNB), configure `NATIVE_MARKETS_JSON` as an address-to-decimals JSON object; native markets are not treated as ERC-20 underlyings.
