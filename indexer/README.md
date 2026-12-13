@@ -14,7 +14,7 @@ This folder is the backend indexing milestone for BNB Flash Manager. It is delib
 
 The event decoder is isolated in `vtoken-events.js` and covered by unit tests. The four events use non-indexed address arguments in the event data: `Mint`, `Redeem`, and `Borrow` identify the account in ABI data word 0; `RepayBorrow` identifies the borrower in word 1 (word 0 is the payer). The indexer rejects malformed matching logs before cursor advancement, including unexpected topic layouts, wrong data lengths, invalid address padding, and malformed transaction metadata.
 
-Use `GET /coverage` to inspect the configured `START_BLOCK` and indexed cursor. This is deliberately not a claim of complete chain history: coverage is bounded by the chosen start block and the current cursor. A recent-window scan or a partial backfill must never be described as discovering every borrower.
+Use `GET /coverage` to inspect the immutable historical start block captured when indexing was initialized and the indexed cursor. Changing the environment variable later does not rewrite the original coverage boundary. This is deliberately not a claim of complete chain history: coverage is bounded by the chosen start block and the current cursor. A recent-window scan or a partial backfill must never be described as discovering every borrower.
 
 
 The intended event set is `Mint`, `Redeem`, `Borrow`, and `RepayBorrow`. These capture accounts interacting with the vToken markets more comprehensively than Borrow-only scanning.
