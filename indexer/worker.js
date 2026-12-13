@@ -249,7 +249,7 @@ async function runOneChunk(env) {
   ).bind(m.address, m.symbol, new Date().toISOString())));
 
   const topics = Object.values(EVENT_TOPICS).filter(t => t !== "0");
-  if (topics.length !== 4) {
+  if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
   const logs = await rpc(env, "eth_getLogs", [{
