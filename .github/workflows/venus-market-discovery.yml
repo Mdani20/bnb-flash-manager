@@ -1,0 +1,58 @@
+name: Venus market deployment discovery
+
+on:
+  push:
+    branches:
+      - "engineering/indexer-hardening"
+    paths:
+      - "indexer/market-start-blocks.js"
+      - "indexer/discover-market-start-blocks.mjs"
+      - ".github/workflows/venus-market-discovery.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Discover and verify BNB Core market deployment boundaries
+        env:
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          FINALITY_BLOCKS: "30"
+        run: |
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+            if (report.status !== "verified" || report.chainId !== 56 || !Array.isArray(report.markets) || report.markets.length === 0) {
+              throw new Error("Discovery did not produce a verified BNB Core manifest");
+            }
+            const lines = [
+              "## Venus market deployment discovery",
+              "",
+              "- Chain ID: " + report.chainId,
+              "- Pinned block: " + report.pinnedBlock + " (" + report.pinMethod + ")",
+              "- Verified market boundaries: " + report.markets.length,
+              "- Source: " + report.marketDiscoverySource,
+              "- Method: " + report.deploymentBoundaryMethod,
+              "",
+              "The manifest is a read-only discovery artifact. It is not a historical log-backfill report and does not prove borrower coverage."
+            ];
+            process.stdout.write(lines.join("\\n") + "\\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified deployment manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          path: artifacts/venus-market-deployment-manifest.json
+          if-no-files-found: error
+          retention-days: 14
