@@ -1,3 +1,4 @@
+import { readAccountPositions } from "./liquidation-engine.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const EVENT_TOPICS = {
@@ -320,6 +321,35 @@ export default {
           "FROM indexed_account_health WHERE health_status='shortfall' ORDER BY block_number DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, candidates: rows.results || [], note: "Shortfall is not a final liquidation or profitability check." });
+      }
+      if (url.pathname === "/scan-position") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const account = String(url.searchParams.get("account") || "").toLowerCase();
+        if (!/^0x[0-9a-f]{40}$/.test(account)) return json({ error: "A valid account address is required" }, 400);
+        const { latest, safeBlock, blockTag } = await getSafeBlock(env);
+        let nativeMarkets = {};
+        if (env.NATIVE_MARKETS_JSON) {
+          nativeMarkets = JSON.parse(env.NATIVE_MARKETS_JSON);
+          if (!nativeMarkets || typeof nativeMarkets !== "object" || Array.isArray(nativeMarkets)) {
+            return json({ error: "NATIVE_MARKETS_JSON must be an address-to-decimals object" }, 500);
+          }
+        }
+        const snapshot = await readAccountPositions({
+          rpc: (method, params) => rpc(env, method, params),
+          comptroller: CORE_COMPTROLLER,
+          account,
+          blockTag,
+          nativeMarkets
+        });
+        return json({
+          status: "position_snapshot",
+          chainId: 56,
+          latestBlock: latest,
+          evaluatedAtBlock: safeBlock,
+          snapshot,
+          note: "Read-only account positions. Borrow/supply balances are raw protocol snapshots; this endpoint does not prove liquidation eligibility or profitability."
+        });
       }
       if (url.pathname === "/scan-health") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
