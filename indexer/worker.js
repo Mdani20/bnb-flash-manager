@@ -226,32 +226,7 @@ async function runOneChunk(env) {
   const markets = await getCoreMarkets();
   if (!markets.length) throw new Error("No BNB Core Pool markets returned by Venus API");
 
-  const chainIdHex = await rpc(env, "eth_chainId", []);
-  if (BigInt(chainIdHex) !== 56n) {
-    throw new Error("Configured RPC is not BNB Smart Chain (chainId 56)");
-  }
-  const latestHex = await rpc(env, "eth_blockNumber", []);
-  const latest = Number(BigInt(latestHex));
-  if (!Number.isSafeInteger(latest) || latest < 0) {
-    throw new Error("RPC returned an invalid latest block number");
-  }
-  let safeLatest = latest;
-  try {
-    const finalizedBlock = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
-    if (finalizedBlock?.number) {
-      safeLatest = Number(BigInt(finalizedBlock.number));
-    } else {
-      throw new Error("Finalized block unavailable");
-    }
-  } catch {
-    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
-    const finalityDepth = Number.isInteger(configuredDepth)
-      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
-    safeLatest = Math.max(0, latest - finalityDepth);
-  }
-  if (!Number.isSafeInteger(safeLatest) || safeLatest < 0 || safeLatest > latest) {
-    throw new Error("RPC returned an invalid finalized/safe block");
-  }
+  const { latest, safeBlock: safeLatest } = await getSafeBlock(env);
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
