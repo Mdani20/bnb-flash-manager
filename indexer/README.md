@@ -195,12 +195,9 @@ Important boundaries:
 
 The event indexer also watches the standard ERC-20 `Transfer(address,address,uint256)`
 event emitted by VTokens. It validates both indexed address topics and the amount
-word, then records a non-zero recipient as an account candidate. This is important
-because vToken collateral can be transferred to an account that did not itself emit
-a Mint or Borrow event.
-
-A transfer to the zero address (burn) is validated but does not create a zero-address
-candidate. Transfer indexing improves discovery but does not prove complete borrower
+word, then records both non-zero sender and recipient as account candidates. Mint and
+burn transfers record only the non-zero participant. This captures accounts that
+receive or transfer vToken collateral without emitting their own Mint or Borrow event. Transfer indexing improves discovery but does not prove complete borrower
 coverage: accounts that already held vTokens before the configured `START_BLOCK`,
 and transfer senders that have no other indexed activity, may still be absent from
 the candidate set. Full historical holder discovery requires a verified historical
