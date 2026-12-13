@@ -16,9 +16,17 @@ The intended event set is `Mint`, `Redeem`, `Borrow`, and `RepayBorrow`. These c
 
 The four event topics in `worker.js` are set for the canonical vToken event signatures: `Mint(address,uint256,uint256,uint256)`, `Redeem(address,uint256,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, and `RepayBorrow(address,address,uint256,uint256,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
 
-## D1 setup
+## D1 setup (use the existing project database)
 
-Run `schema.sql` against a new D1 database.
+Use the existing Cloudflare D1 database `bnb-venus-index` and bind it as `DB`.
+Do **not** create a replacement database for this indexer. Apply `indexer/schema.sql`
+to the existing database as an additive migration. It creates only the
+`indexer_*` tables and indexes; it does not alter or delete `markets`,
+`borrowers`, membership tables, plans, payments, or existing records.
+
+Before applying the SQL, inspect the current D1 schema and confirm that none of
+the `indexer_*` table names already exist with a different schema. Applying
+the script is safe to repeat because it uses `IF NOT EXISTS`.
 
 ## Worker bindings and variables
 
@@ -51,4 +59,14 @@ Suggested Cron Trigger: every 5 minutes (`*/5 * * * *`). Each run indexes one bo
 
 ## Current milestone
 
-The code and D1 schema are committed, but the service is not yet live or connected to the existing Cloudflare Worker. Do not enable the Cron Trigger until the D1 binding, RPC secret, admin secret, and historical start block are configured. Start with a conservative chunk size and confirm RPC quota behavior.
+The code and D1 schema are committed, but the indexer is not yet live. It is a separate read-only Worker that can share the existing `bnb-venus-index` D1 database; it does not replace the current public Worker. The indexer has been hardened to verify chain ID 56, prefer the RPC finalized block (or use a configurable finality depth), validate the returned log range, and avoid advancing the cursor after an RPC/log error.
+
+Do not enable the Cron Trigger until all of the following are complete:
+1. Apply the additive `indexer/schema.sql` migration to the existing D1 database.
+2. Bind the same existing D1 database to the indexer Worker.
+3. Configure `BSC_RPC_URL` and `ADMIN_TOKEN` as Worker secrets.
+4. Verify every event topic against the deployed BNB Core vToken ABI.
+5. Determine and document a historical `START_BLOCK` coverage boundary.
+6. Run one small manual chunk and verify the event/account records before enabling Cron.
+
+Start with `CHUNK_BLOCKS=10` and a verified start block. A full historical backfill may take many scheduled runs and depends on the RPC provider's log-query limits.
