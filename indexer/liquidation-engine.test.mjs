@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, calculateCoreLiquidationPair, simulateNetProfit } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit } from "./liquidation-engine.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
@@ -131,4 +131,37 @@ test("BNB Core seize calculator rejects invalid incentive and missing block pin"
  };
  await assert.rejects(calculateCoreLiquidationPair(base),/incentive or treasury/);
  await assert.rejects(calculateCoreLiquidationPair({...base,effectiveLiquidationIncentiveMantissa:"1100000000000000000",blockTag:undefined}),/fixed blockTag/);
+});
+
+
+test("reads accrued borrower debt and exchange rate using pinned eth_call without writes",async()=>{
+ const account="0x1111111111111111111111111111111111111111";
+ const market="0x2222222222222222222222222222222222222222";
+ const underlying="0x3333333333333333333333333333333333333333";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const blockTag="0xabc";
+ const word=n=>BigInt(n).toString(16).padStart(64,"0");
+ const addressWord=a=>a.slice(2).toLowerCase().padStart(64,"0");
+ const words=(...v)=>"0x"+v.map(word).join("");
+ const rpc=async(method,params)=>{
+  assert.equal(method,"eth_call");
+  assert.equal(params[1],blockTag);
+  const to=params[0].to.toLowerCase();
+  const data=params[0].data;
+  const sig=data.slice(0,10);
+  if(to===comptroller && sig==="0xabfceffc") return words(32n,1n,BigInt(market));
+  if(to===market && sig==="0xc37f68e2") return words(0n,100n*10n**8n,50n*10n**18n,2n*10n**28n);
+  if(to===market && sig==="0x313ce567") return words(8n);
+  if(to===market && sig==="0x6f307dc3") return "0x"+addressWord(underlying);
+  if(to===underlying && sig==="0x313ce567") return words(18n);
+  if(to===market && sig===selector("borrowBalanceCurrent(address)")) return words(55n*10n**18n);
+  if(to===market && sig===selector("exchangeRateCurrent()")) return words(21n*10n**27n);
+  throw new Error("Unexpected eth_call "+to+" "+sig);
+ };
+ const result=await readAccruedAccountPositions({rpc,comptroller,account,blockTag});
+ assert.equal(result.accountingMode,"accrued via pinned-block eth_call; no state changes persisted");
+ assert.equal(result.positions[0].borrowBalanceRaw,(55n*10n**18n).toString());
+ assert.equal(result.positions[0].suppliedUnderlying,"210");
+ assert.equal(result.positions[0].borrowedUnderlying,"55");
+ assert.equal(result.positions[0].accountingMode,"accrued via pinned-block eth_call");
 });
