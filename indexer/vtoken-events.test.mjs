@@ -1,3 +1,4 @@
+import test from "node:test";
 import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
 
 const market = "0x1111111111111111111111111111111111111111";
