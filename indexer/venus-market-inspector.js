@@ -11,6 +11,11 @@ const SIG = Object.freeze({
   markets: selector("markets(address)"),
   liquidateCalculateSeizeTokensBorrower: selector("liquidateCalculateSeizeTokens(address,address,address,uint256)"),
   liquidateBorrowAllowed: selector("liquidateBorrowAllowed(address,address,address,address,uint256)"),
+  executeFlashLoan: selector("executeFlashLoan(address,address,address[],uint256[],bytes)"),
+  isFlashLoanEnabled: selector("isFlashLoanEnabled()"),
+  flashLoanFeeMantissa: selector("flashLoanFeeMantissa()"),
+  flashLoanProtocolShareMantissa: selector("flashLoanProtocolShareMantissa()"),
+  getCash: selector("getCash()"),
   getAccountLiquidity: selector("getAccountLiquidity(address)"),
   getAssetsIn: selector("getAssetsIn(address)"),
   closeFactorMantissa: selector("closeFactorMantissa()"),
@@ -98,6 +103,7 @@ export async function inspectVenusCoreMarkets({
     ["markets",SIG.markets,true],
     ["liquidateCalculateSeizeTokensBorrower",SIG.liquidateCalculateSeizeTokensBorrower,true],
     ["liquidateBorrowAllowed",SIG.liquidateBorrowAllowed,false],
+    ["executeFlashLoan",SIG.executeFlashLoan,false],
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
@@ -141,6 +147,7 @@ export async function inspectVenusCoreMarkets({
   const protocolPaused=decodeBool((protocolPauseWord>>16n)&0xffn,"protocolPaused storage slot 25 offset 2");
 
   const oraclePrices={};
+  const flashLoanMarkets={};
   for(const market of markets) {
     try {
       const price=decodeWords(await call(rpc,oracleAddress,SIG.getUnderlyingPrice+encodeAddress(market),blockTag))[0];
@@ -186,6 +193,22 @@ export async function inspectVenusCoreMarkets({
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
+    try {
+      const [enabledRaw,feeRaw,protocolShareRaw,cashRaw]=await Promise.all([
+        call(rpc,market,SIG.isFlashLoanEnabled,blockTag),
+        call(rpc,market,SIG.flashLoanFeeMantissa,blockTag),
+        call(rpc,market,SIG.flashLoanProtocolShareMantissa,blockTag),
+        call(rpc,market,SIG.getCash,blockTag)
+      ]);
+      flashLoanMarkets[market]={
+        enabled:decodeBool(decodeWords(enabledRaw)[0],"isFlashLoanEnabled"),
+        feeMantissa:decodeWords(feeRaw)[0].toString(),
+        protocolShareMantissa:decodeWords(protocolShareRaw)[0].toString(),
+        cashRaw:decodeWords(cashRaw)[0].toString()
+      };
+    } catch(error) {
+      flashLoanMarkets[market]={status:"read_error",error:String(error).slice(0,240)};
+    }
     try {
       const marketFlagSlot=mappingStorageSlot(encodeAddress(market),45n);
       const forced=await storageWord(unitroller,marketFlagSlot);
@@ -268,6 +291,8 @@ export async function inspectVenusCoreMarkets({
     "Close factor, oracle address, protocol pause and forced-liquidation flags are read from documented inherited Comptroller storage slots because their public getter selectors are not routed by the live Diamond at this block; the active implementation pointer and code are checked first. Mapping keys use Ethereum Keccak-256 over ABI-encoded storage keys.",
     "Liquidation pause is read only if actionPaused(address,uint8) is routed; forced-liquidation flags and protocolPaused are read only when their exact selectors are routed. Missing values remain unknown and must block transaction authorization where relevant.",
     "A missing optional selector is reported as unavailable, never silently inferred from an older ABI.",
+    "Venus flash-loan authorization is checked only for the configured Liquidator proxy; a separate executor contract must be independently authorized before using executeFlashLoan.",
+    "Flash-loan enablement, fee mantissa, protocol share and cash are read per market; these do not prove that a particular executor is authorized or that enough cash remains at transaction time.",
     "No transactions are signed or submitted."
   ];
   return {
@@ -288,6 +313,8 @@ export async function inspectVenusCoreMarkets({
     marketConfigs,
     accountLiquidity,
     protocolPaused,
+    flashLoan:{paused:flashLoanPaused,authorizedLiquidatorProxy:authorizedFlashLoan,executeFlashLoanRouteAvailable:routeStatus.executeFlashLoan.available},
+    flashLoanMarkets,
     forcedLiquidation,
     enteredMarkets,
     effectiveLiquidationIncentives:effectiveIncentives,
