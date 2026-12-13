@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectVenusCoreMarkets, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { venusKeccak256Hex } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
 const FACET="0x1111111111111111111111111111111111111111";
@@ -13,17 +14,14 @@ const addressWord=a=>a.slice(2).toLowerCase().padStart(64,"0");
 const words=(...values)=>"0x"+values.map(word).join("");
 const bool=n=>n?1n:0n;
 
-function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=true,paused=false,zeroPrice=false}={}) {
+function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=true,paused=false,zeroPrice=false,forcedMarket=false,forcedUser=false,protocolPaused=false}={}) {
  const calls=[];
  const routeMap=new Map([
   [S.markets,marketRoute],
   [S.getAccountLiquidity,true],
   [S.getAssetsIn,true],
   [S.getEffectiveLiquidationIncentive,true],
-  [S.actionPaused,actionPauseRoute],
-  [S.isForcedLiquidationEnabled,true],
-  [S.isForcedLiquidationEnabledForUser,true],
-  [S.protocolPaused,true]
+  [S.actionPaused,actionPauseRoute]
  ]);
  const rpc=async(method,params)=>{
   calls.push({method,params});
@@ -34,6 +32,12 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    if(slot==="0x"+"0".repeat(63)+"2") return "0x"+addressWord(FACET);
    if(slot==="0x"+"0".repeat(63)+"4") return "0x"+addressWord(ORACLE);
    if(slot==="0x"+"0".repeat(63)+"5") return words(5n*10n**17n);
+   if(slot==="0x"+"0".repeat(63)+"19") return words(protocolPaused?1n<<16n:0n);
+   const marketFlagSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+word(46n));
+   const userBase=venusKeccak256Hex("0x"+addressWord(BORROWER)+word(51n));
+   const userMarketSlot=venusKeccak256Hex("0x"+addressWord(MARKET)+userBase.slice(2));
+   if(slot===marketFlagSlot) return words(bool(forcedMarket));
+   if(slot===userMarketSlot) return words(bool(forcedUser));
    throw new Error("Unexpected storage slot "+slot);
   }
   if(method==="eth_call") {
@@ -50,9 +54,6 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    if(to===UNITROLLER && sel===S.getAssetsIn) return words(32n,1n,BigInt(MARKET));
    if(to===UNITROLLER && sel===S.getEffectiveLiquidationIncentive) return words(11n*10n**17n);
    if(to===UNITROLLER && sel===S.actionPaused) return words(bool(paused));
-   if(to===UNITROLLER && sel===S.isForcedLiquidationEnabled) return words(0n);
-   if(to===UNITROLLER && sel===S.isForcedLiquidationEnabledForUser) return words(0n);
-   if(to===UNITROLLER && sel===S.protocolPaused) return words(0n);
    if(to===ORACLE && sel===S.getUnderlyingPrice) return words(zeroPrice?0n:123456789n);
   }
   throw new Error("Unexpected RPC "+method+" "+JSON.stringify(params));
@@ -61,7 +62,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
 }
 
 test("reads live routes, storage config, market risk and oracle at one pinned block",async()=>{
- const {rpc,calls}=makeRpc({paused:false});
+ const {rpc,calls}=makeRpc({paused:false,forcedMarket:true,forcedUser:true,protocolPaused:false});
  const result=await inspectVenusCoreMarkets({rpc,marketAddresses:[MARKET],blockTag:BLOCK,borrower:BORROWER});
  assert.equal(result.status,"verified_market_reads");
  assert.equal(result.closeFactorMantissa,(5n*10n**17n).toString());
@@ -74,7 +75,7 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.effectiveLiquidationIncentives[MARKET],(11n*10n**17n).toString());
  assert.equal(result.liquidationPause[MARKET],false);
  assert.equal(result.protocolPaused,false);
- assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:false,forUser:false});
+ assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:true,forUser:true});
  assert.ok(calls.filter(c=>c.method==="eth_call"||c.method==="eth_getStorageAt").every(c=>c.params.at(-1)===BLOCK));
  assert.ok(calls.every(c=>!["eth_sendTransaction","eth_sendRawTransaction"].includes(c.method)));
 });
@@ -114,6 +115,12 @@ test("rejects a zero close factor in the documented storage slot",async()=>{
   return rpc(method,params);
  };
  await assert.rejects(inspectVenusCoreMarkets({rpc:bad,marketAddresses:[MARKET],blockTag:BLOCK}),/closeFactorMantissa/);
+});
+
+test("reads forced liquidation flags from nested mapping storage slots",async()=>{
+ const {rpc}=makeRpc({forcedMarket:true,forcedUser:false});
+ const result=await inspectVenusCoreMarkets({rpc,marketAddresses:[MARKET],blockTag:BLOCK,borrower:BORROWER});
+ assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:true,forUser:false});
 });
 
 test("rejects invalid market and borrower inputs",async()=>{
