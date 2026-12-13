@@ -20,7 +20,10 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
   [S.getAccountLiquidity,true],
   [S.getAssetsIn,true],
   [S.getEffectiveLiquidationIncentive,true],
-  [S.actionPaused,actionPauseRoute]
+  [S.actionPaused,actionPauseRoute],
+  [S.isForcedLiquidationEnabled,true],
+  [S.isForcedLiquidationEnabledForUser,true],
+  [S.protocolPaused,true]
  ]);
  const rpc=async(method,params)=>{
   calls.push({method,params});
@@ -47,6 +50,9 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
    if(to===UNITROLLER && sel===S.getAssetsIn) return words(32n,1n,BigInt(MARKET));
    if(to===UNITROLLER && sel===S.getEffectiveLiquidationIncentive) return words(11n*10n**17n);
    if(to===UNITROLLER && sel===S.actionPaused) return words(bool(paused));
+   if(to===UNITROLLER && sel===S.isForcedLiquidationEnabled) return words(0n);
+   if(to===UNITROLLER && sel===S.isForcedLiquidationEnabledForUser) return words(0n);
+   if(to===UNITROLLER && sel===S.protocolPaused) return words(0n);
    if(to===ORACLE && sel===S.getUnderlyingPrice) return words(zeroPrice?0n:123456789n);
   }
   throw new Error("Unexpected RPC "+method+" "+JSON.stringify(params));
@@ -67,6 +73,8 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.deepEqual(result.enteredMarkets,[MARKET]);
  assert.equal(result.effectiveLiquidationIncentives[MARKET],(11n*10n**17n).toString());
  assert.equal(result.liquidationPause[MARKET],false);
+ assert.equal(result.protocolPaused,false);
+ assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:false,forUser:false});
  assert.ok(calls.filter(c=>c.method==="eth_call"||c.method==="eth_getStorageAt").every(c=>c.params.at(-1)===BLOCK));
  assert.ok(calls.every(c=>!["eth_sendTransaction","eth_sendRawTransaction"].includes(c.method)));
 });
