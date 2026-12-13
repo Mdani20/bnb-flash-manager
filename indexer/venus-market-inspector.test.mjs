@@ -50,6 +50,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
     const target="0x"+data.slice(10,18);
     return words(routeMap.get(target)?BigInt(FACET):0n);
    }
+   if(to===UNITROLLER && sel===S.liquidateBorrowAllowed) return words(8n);
    if(to===UNITROLLER && sel===S.markets) {
     return words(bool(listed),8n*10n**17n,bool(true),85n*10n**16n,11n*10n**17n,0n,bool(true));
    }
@@ -73,6 +74,8 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.equal(result.routes.liquidateCalculateSeizeTokensBorrower.available,true);
  assert.equal(result.routes.liquidateBorrowAllowed.available,true);
  assert.equal(result.liquidatorContract,VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase());
+ assert.equal(result.liquidationPolicyProbe.status,"callable");
+ assert.equal(result.liquidationPolicyProbe.returnedErrorCode,"8");
  assert.equal(result.seizePause[MARKET],false);
  assert.equal(result.marketConfigs[MARKET].liquidationThresholdMantissa,(85n*10n**16n).toString());
  assert.equal(result.oraclePrices[MARKET].raw,"123456789");
