@@ -1,16 +1,13 @@
+import { readAccruedAccountPositions } from "./liquidation-engine.js";
+import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
-const EVENT_TOPICS = {
-  Mint: "0xb4c03061fb5b7fed76389d5af8f2e0ddb09f8c70d1333abbb62582835e10accb",
-  Redeem: "0xbd5034ffbd47e4e72a94baa2cdb74c6fad73cb3bcdc13036b72ec8306f5a7646",
-  Borrow: "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",
-  RepayBorrow: "0x1a2a22cb034d26d1854bdc6666a5b91fe25efbbb5dcad3b0355478d6f5c362a1"
-};
+// Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "content-type"
+  "access-control-allow-headers": "content-type,authorization"
 };
 
 function json(data, status = 200) {
@@ -52,7 +49,10 @@ async function getCoreMarkets() {
     if (rows.length < pageSize) break;
     page++;
   }
-  return all.filter(m =>
+  if (!Number.isFinite(total) || total < 0 || all.length < total) {
+    throw new Error("Venus API market pagination was incomplete");
+  }
+  const filtered = all.filter(m =>
     /^0x[a-fA-F0-9]{40}$/.test(m.address || "") &&
     String(m.chainId ?? "56") === "56" &&
     String(m.poolComptrollerAddress || "").toLowerCase() === CORE_COMPTROLLER &&
@@ -61,6 +61,8 @@ async function getCoreMarkets() {
     address: m.address.toLowerCase(),
     symbol: m.symbol || m.underlyingSymbol || m.name || "unknown"
   }));
+  const unique = new Map(filtered.map(m => [m.address, m]));
+  return [...unique.values()];
 }
 
 async function getState(db, key) {
@@ -75,19 +77,11 @@ async function setState(db, key, value) {
 }
 
 function accountFromLog(log, eventName) {
-  // BNB Core VTokenInterfaces declares these event arguments without "indexed".
-  // Therefore the account addresses are ABI words in log.data, not topics[1]/topics[2].
-  if (typeof log.data !== "string" || !log.data.startsWith("0x")) return null;
-  const words = log.data.slice(2).match(/.{64}/g) || [];
-  const wordIndex = eventName === "RepayBorrow" ? 1 : 0;
-  const word = words[wordIndex];
-  if (!word || !/^[0-9a-fA-F]{64}$/.test(word)) return null;
-  return "0x" + word.slice(-40).toLowerCase();
+  return decodeVTokenEventAccount(log, eventName);
 }
 
 async function persistLogs(db, logs, marketMap) {
-  let saved = 0;
-  const statementPairs = [];
+  const operations = [];
   for (const log of logs) {
     const market = String(log.address || "").toLowerCase();
     const symbol = marketMap.get(market);
@@ -96,34 +90,135 @@ async function persistLogs(db, logs, marketMap) {
       topic !== "0" && topic.toLowerCase() === String(log.topics[0]).toLowerCase()
     )?.[0];
     if (!eventName) continue;
-    const account = accountFromLog(log, eventName);
-    if (!account) continue;
+    const participants = decodeVTokenEventAccounts(log, eventName);
+    const eventAccount = accountFromLog(log, eventName);
+    if (!participants.length && !eventAccount) continue;
     const blockNumber = Number(BigInt(log.blockNumber));
     const txHash = String(log.transactionHash).toLowerCase();
     const logIndex = Number(BigInt(log.logIndex));
-    statementPairs.push([
-      db.prepare(
-        "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
-      ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, account),
-      db.prepare(
-        "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
-        "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
-        "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
-        "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
-        "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
-      ).bind(account, blockNumber, blockNumber, account, account)
-    ]);
-  }
-  // Keep each D1 batch small enough for predictable execution.
-  // D1 reports INSERT OR IGNORE as meta.changes = 0 for duplicate event keys.
-  for (let i = 0; i < statementPairs.length; i += 40) {
-    const batchPairs = statementPairs.slice(i, i + 40);
-    const results = await db.batch(batchPairs.flat());
-    for (let j = 0; j < results.length; j += 2) {
-      if (Number(results[j]?.meta?.changes || 0) > 0) saved++;
+    if (eventAccount) {
+      operations.push({
+        kind: "event",
+        statement: db.prepare(
+          "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
+        ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, eventAccount)
+      });
+    }
+    for (const account of participants) {
+      operations.push({
+        kind: "account",
+        statement: db.prepare(
+          "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
+          "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
+          "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
+          "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
+          "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
+        ).bind(account, blockNumber, blockNumber, account, account)
+      });
     }
   }
-  return saved;
+  let eventsSaved = 0;
+  let accountsTouched = 0;
+  // Keep D1 batches bounded; event and participant writes are idempotent.
+  for (let i = 0; i < operations.length; i += 80) {
+    const batch = operations.slice(i, i + 80);
+    const results = await db.batch(batch.map(item => item.statement));
+    for (let j = 0; j < results.length; j++) {
+      if (Number(results[j]?.meta?.changes || 0) <= 0) continue;
+      if (batch[j].kind === "event") eventsSaved++;
+      else accountsTouched++;
+    }
+  }
+  return { eventsSaved, accountsTouched };
+}
+
+async function getSafeBlock(env) {
+  const chainIdHex = await rpc(env, "eth_chainId", []);
+  if (BigInt(chainIdHex) !== 56n) {
+    throw new Error("Configured RPC is not BNB Smart Chain (chainId 56)");
+  }
+  const latestHex = await rpc(env, "eth_blockNumber", []);
+  const latest = Number(BigInt(latestHex));
+  if (!Number.isSafeInteger(latest) || latest < 0) {
+    throw new Error("RPC returned an invalid latest block number");
+  }
+  let safeBlock = latest;
+  try {
+    const finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
+    if (finalized?.number) safeBlock = Number(BigInt(finalized.number));
+    else throw new Error("Finalized block unavailable");
+  } catch {
+    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
+    const depth = Number.isInteger(configuredDepth)
+      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
+    safeBlock = Math.max(0, latest - depth);
+  }
+  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > latest) {
+    throw new Error("RPC returned an invalid finalized/safe block");
+  }
+  return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
+}
+
+async function scanCandidateHealth(env, limit, offset) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const { latest, safeBlock, blockTag } = await getSafeBlock(env);
+  const rows = await env.DB.prepare(
+    "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
+  ).bind(limit, offset).all();
+  const candidates = rows.results || [];
+  let scanned = 0;
+  let errors = 0;
+  let shortfall = 0;
+  const now = new Date().toISOString();
+  for (const row of candidates) {
+    const address = String(row.address || "").toLowerCase();
+    if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
+    const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
+    let result;
+    try {
+      result = await rpc(env, "eth_call", [
+        { to: CORE_COMPTROLLER, data: callData },
+        blockTag
+      ]);
+    } catch {
+      errors++;
+      continue;
+    }
+    if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
+      errors++;
+      continue;
+    }
+    const words = result.slice(2).match(/.{64}/g);
+    const errorCode = BigInt("0x" + words[0]);
+    const liquidity = BigInt("0x" + words[1]);
+    const accountShortfall = BigInt("0x" + words[2]);
+    const status = errorCode !== 0n ? "protocol_error" :
+      accountShortfall > 0n ? "shortfall" : "healthy";
+    await env.DB.prepare(
+      "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
+      "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
+      "block_number=excluded.block_number,error_code=excluded.error_code,liquidity_raw=excluded.liquidity_raw," +
+      "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status,scanned_at=excluded.scanned_at"
+    ).bind(
+      address, safeBlock, errorCode.toString(), liquidity.toString(),
+      accountShortfall.toString(), status, now
+    ).run();
+    scanned++;
+    if (status === "shortfall") shortfall++;
+  }
+  return {
+    status: "scanned",
+    chainId: 56,
+    latestBlock: latest,
+    evaluatedAtBlock: safeBlock,
+    offset,
+    requested: limit,
+    candidates: candidates.length,
+    scanned,
+    rpcErrors: errors,
+    shortfallAccounts: shortfall,
+    note: "Shortfall is a liquidation candidate signal, not confirmation that a liquidation transaction is currently permitted or profitable."
+  };
 }
 
 async function runOneChunk(env) {
@@ -132,32 +227,40 @@ async function runOneChunk(env) {
   const markets = await getCoreMarkets();
   if (!markets.length) throw new Error("No BNB Core Pool markets returned by Venus API");
 
-  const latestHex = await rpc(env, "eth_blockNumber", []);
-  const latest = Number(BigInt(latestHex));
+  const { latest, safeBlock: safeLatest } = await getSafeBlock(env);
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
       throw new Error("Set START_BLOCK to a verified historical starting block before enabling indexing");
     }
     const initial = Number(env.START_BLOCK);
+    if (!Number.isSafeInteger(initial) || initial < 0) {
+      throw new Error("START_BLOCK must be a non-negative safe integer");
+    }
+    await setState(db, "start_block", initial);
     await setState(db, "cursor_block", initial - 1);
     cursorText = String(initial - 1);
   }
 
   const cursor = Number(cursorText);
-  const chunk = Math.max(10, Math.min(500, Number(env.CHUNK_BLOCKS || 100)));
-  const fromBlock = cursor + 1;
-  if (fromBlock > latest) {
-    return { status: "caught_up", latest, cursor, markets: markets.length, events: 0, accounts: 0 };
+  if (!Number.isSafeInteger(cursor) || cursor < -1) {
+    throw new Error("Stored cursor_block is invalid; refusing to advance the index");
   }
-  const toBlock = Math.min(latest, fromBlock + chunk - 1);
+  const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
+  const chunk = Number.isInteger(configuredChunk)
+    ? Math.max(10, Math.min(500, configuredChunk)) : 100;
+  const fromBlock = cursor + 1;
+  if (fromBlock > safeLatest) {
+    return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+  }
+  const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
   await db.batch(markets.map(m => db.prepare(
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
   ).bind(m.address, m.symbol, new Date().toISOString())));
 
   const topics = Object.values(EVENT_TOPICS).filter(t => t !== "0");
-  if (topics.length !== 4) {
+  if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
   const logs = await rpc(env, "eth_getLogs", [{
@@ -166,8 +269,31 @@ async function runOneChunk(env) {
     toBlock: "0x" + toBlock.toString(16),
     topics: [topics]
   }]);
+  if (!Array.isArray(logs)) {
+    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+  }
+  const canonicalLogs = logs.filter(log => log?.removed !== true);
+  // A matching but malformed log is a hard failure. Never advance the cursor
+  // after silently dropping a candidate-address event.
+  const marketSet = new Set(markets.map(m => m.address));
+  for (const log of canonicalLogs) {
+    const market = String(log?.address || "").toLowerCase();
+    if (!marketSet.has(market)) throw new Error("RPC returned a log for an unrequested market; cursor was not advanced");
+    const topic = String(log?.topics?.[0] || "").toLowerCase();
+    const eventName = Object.entries(EVENT_TOPICS).find(([, value]) => value.toLowerCase() === topic)?.[0];
+    if (!eventName) throw new Error("RPC returned an unexpected event topic; cursor was not advanced");
+    if (!validateVTokenEventLog(log, eventName)) {
+      throw new Error("Malformed " + eventName + " log; cursor was not advanced");
+    }
+  }
+  for (const log of canonicalLogs) {
+    const blockNumber = Number(BigInt(log.blockNumber));
+    if (!Number.isSafeInteger(blockNumber) || blockNumber < fromBlock || blockNumber > toBlock) {
+      throw new Error("RPC returned a log outside the requested block range; cursor was not advanced");
+    }
+  }
 
-  const saved = await persistLogs(db, logs, marketMap);
+  const persisted = await persistLogs(db, canonicalLogs, marketMap);
   await setState(db, "cursor_block", toBlock);
   await setState(db, "last_run_at", new Date().toISOString());
   return {
@@ -175,9 +301,11 @@ async function runOneChunk(env) {
     fromBlock,
     toBlock,
     latest,
+    safeLatest,
     markets: markets.length,
-    logsReturned: logs.length,
-    eventsSaved: saved
+    logsReturned: canonicalLogs.length,
+    eventsSaved: persisted.eventsSaved,
+    accountRowsTouched: persisted.accountsTouched
   };
 }
 
@@ -194,12 +322,72 @@ export default {
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
         return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, candidateAccounts: count?.n || 0, coreMarkets: markets?.n || 0 });
       }
+      if (url.pathname === "/coverage") {
+        const cursor = await getState(env.DB, "cursor_block");
+        const start = await getState(env.DB, "start_block");
+        return json({
+          ok: true,
+          chainId: 56,
+          configuredStartBlock: start === null ? null : Number(start),
+          indexedThroughBlock: cursor === null ? null : Number(cursor),
+          coverageComplete: false,
+          warning: "Historical coverage is complete only from the configured START_BLOCK through indexedThroughBlock. This endpoint does not claim coverage before START_BLOCK or for any unindexed range."
+        });
+      }
       if (url.pathname === "/candidates") {
         const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
         const rows = await env.DB.prepare(
           "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, candidates: rows.results || [] });
+      }
+      if (url.pathname === "/health-candidates") {
+        const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
+        const rows = await env.DB.prepare(
+          "SELECT address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at " +
+          "FROM indexed_account_health WHERE health_status='shortfall' ORDER BY block_number DESC LIMIT ?"
+        ).bind(limit).all();
+        return json({ ok: true, candidates: rows.results || [], note: "Shortfall is not a final liquidation or profitability check." });
+      }
+      if (url.pathname === "/scan-position") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const account = String(url.searchParams.get("account") || "").toLowerCase();
+        if (!/^0x[0-9a-f]{40}$/.test(account)) return json({ error: "A valid account address is required" }, 400);
+        const { latest, safeBlock, blockTag } = await getSafeBlock(env);
+        let nativeMarkets = {};
+        if (env.NATIVE_MARKETS_JSON) {
+          nativeMarkets = JSON.parse(env.NATIVE_MARKETS_JSON);
+          if (!nativeMarkets || typeof nativeMarkets !== "object" || Array.isArray(nativeMarkets)) {
+            return json({ error: "NATIVE_MARKETS_JSON must be an address-to-decimals object" }, 500);
+          }
+        }
+        const snapshot = await readAccruedAccountPositions({
+          rpc: (method, params) => rpc(env, method, params),
+          comptroller: CORE_COMPTROLLER,
+          account,
+          blockTag,
+          nativeMarkets
+        });
+        return json({
+          status: "position_snapshot",
+          chainId: 56,
+          latestBlock: latest,
+          evaluatedAtBlock: safeBlock,
+          snapshot,
+          note: "Read-only positions with interest accrual simulated inside pinned-block eth_call; no state changes are persisted. Account liquidity, policy checks and profitability still require separate verification."
+        });
+      }
+      if (url.pathname === "/scan-health") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const rawLimit = Number(url.searchParams.get("limit") || 25);
+        const rawOffset = Number(url.searchParams.get("offset") || 0);
+        if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+            !Number.isSafeInteger(rawOffset) || rawOffset < 0) {
+          return json({ error: "limit must be 1..100 and offset must be a non-negative integer" }, 400);
+        }
+        return json(await scanCandidateHealth(env, rawLimit, rawOffset));
       }
       if (url.pathname === "/run-once") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
