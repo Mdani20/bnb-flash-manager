@@ -1,12 +1,8 @@
 import { readAccruedAccountPositions } from "./liquidation-engine.js";
+import { decodeVTokenEventAccount, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
-const EVENT_TOPICS = {
-  Mint: "0xb4c03061fb5b7fed76389d5af8f2e0ddb09f8c70d1333abbb62582835e10accb",
-  Redeem: "0xbd5034ffbd47e4e72a94baa2cdb74c6fad73cb3bcdc13036b72ec8306f5a7646",
-  Borrow: "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",
-  RepayBorrow: "0x1a2a22cb034d26d1854bdc6666a5b91fe25efbbb5dcad3b0355478d6f5c362a1"
-};
+// Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
 const cors = {
   "access-control-allow-origin": "*",
@@ -81,14 +77,7 @@ async function setState(db, key, value) {
 }
 
 function accountFromLog(log, eventName) {
-  // BNB Core VTokenInterfaces declares these event arguments without "indexed".
-  // Therefore the account addresses are ABI words in log.data, not topics[1]/topics[2].
-  if (typeof log.data !== "string" || !log.data.startsWith("0x")) return null;
-  const words = log.data.slice(2).match(/.{64}/g) || [];
-  const wordIndex = eventName === "RepayBorrow" ? 1 : 0;
-  const word = words[wordIndex];
-  if (!word || !/^[0-9a-fA-F]{64}$/.test(word)) return null;
-  return "0x" + word.slice(-40).toLowerCase();
+  return decodeVTokenEventAccount(log, eventName);
 }
 
 async function persistLogs(db, logs, marketMap) {
@@ -272,6 +261,19 @@ async function runOneChunk(env) {
     throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
   }
   const canonicalLogs = logs.filter(log => log?.removed !== true);
+  // A matching but malformed log is a hard failure. Never advance the cursor
+  // after silently dropping a candidate-address event.
+  const marketSet = new Set(markets.map(m => m.address));
+  for (const log of canonicalLogs) {
+    const market = String(log?.address || "").toLowerCase();
+    if (!marketSet.has(market)) throw new Error("RPC returned a log for an unrequested market; cursor was not advanced");
+    const topic = String(log?.topics?.[0] || "").toLowerCase();
+    const eventName = Object.entries(EVENT_TOPICS).find(([, value]) => value.toLowerCase() === topic)?.[0];
+    if (!eventName) throw new Error("RPC returned an unexpected event topic; cursor was not advanced");
+    if (!validateVTokenEventLog(log, eventName)) {
+      throw new Error("Malformed " + eventName + " log; cursor was not advanced");
+    }
+  }
   for (const log of canonicalLogs) {
     const blockNumber = Number(BigInt(log.blockNumber));
     if (!Number.isSafeInteger(blockNumber) || blockNumber < fromBlock || blockNumber > toBlock) {
@@ -306,6 +308,18 @@ export default {
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
         return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, candidateAccounts: count?.n || 0, coreMarkets: markets?.n || 0 });
+      }
+      if (url.pathname === "/coverage") {
+        const cursor = await getState(env.DB, "cursor_block");
+        const start = env.START_BLOCK !== undefined && /^\\d+$/.test(String(env.START_BLOCK)) ? Number(env.START_BLOCK) : null;
+        return json({
+          ok: true,
+          chainId: 56,
+          configuredStartBlock: start,
+          indexedThroughBlock: cursor === null ? null : Number(cursor),
+          coverageComplete: false,
+          warning: "Historical coverage is complete only from the configured START_BLOCK through indexedThroughBlock. This endpoint does not claim coverage before START_BLOCK or for any unindexed range."
+        });
       }
       if (url.pathname === "/candidates") {
         const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
