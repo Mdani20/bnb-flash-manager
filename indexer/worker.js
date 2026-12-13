@@ -1,4 +1,4 @@
-import { readAccountPositions } from "./liquidation-engine.js";
+import { readAccruedAccountPositions } from "./liquidation-engine.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const EVENT_TOPICS = {
@@ -335,7 +335,7 @@ export default {
             return json({ error: "NATIVE_MARKETS_JSON must be an address-to-decimals object" }, 500);
           }
         }
-        const snapshot = await readAccountPositions({
+        const snapshot = await readAccruedAccountPositions({
           rpc: (method, params) => rpc(env, method, params),
           comptroller: CORE_COMPTROLLER,
           account,
@@ -348,7 +348,7 @@ export default {
           latestBlock: latest,
           evaluatedAtBlock: safeBlock,
           snapshot,
-          note: "Read-only account positions. Borrow/supply balances are raw protocol snapshots; this endpoint does not prove liquidation eligibility or profitability."
+          note: "Read-only positions with interest accrual simulated inside pinned-block eth_call; no state changes are persisted. Account liquidity, policy checks and profitability still require separate verification."
         });
       }
       if (url.pathname === "/scan-health") {
