@@ -1,7 +1,7 @@
 // Read-only BNB Core market configuration reader.
 // Every eth_call is pinned to the same explicit block. Market discovery is external;
 // this module independently verifies live Diamond routes and decodes on-chain state.
-import { venusLiquidatorSelector as selector, venusKeccak256Hex } from "./venus-liquidator-verifier.js";
+import { venusLiquidatorSelector as selector, venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -10,6 +10,7 @@ const SIG = Object.freeze({
   facetAddress: "0xcdffacc6",
   markets: selector("markets(address)"),
   liquidateCalculateSeizeTokensBorrower: selector("liquidateCalculateSeizeTokens(address,address,address,uint256)"),
+  liquidateBorrowAllowed: selector("liquidateBorrowAllowed(address,address,address,address,uint256)"),
   getAccountLiquidity: selector("getAccountLiquidity(address)"),
   getAssetsIn: selector("getAssetsIn(address)"),
   closeFactorMantissa: selector("closeFactorMantissa()"),
@@ -96,6 +97,7 @@ export async function inspectVenusCoreMarkets({
   const routeSpecs=[
     ["markets",SIG.markets,true],
     ["liquidateCalculateSeizeTokensBorrower",SIG.liquidateCalculateSeizeTokensBorrower,true],
+    ["liquidateBorrowAllowed",SIG.liquidateBorrowAllowed,true],
     ["getAccountLiquidity",SIG.getAccountLiquidity,false],
     ["getAssetsIn",SIG.getAssetsIn,false],
     ["getEffectiveLiquidationIncentive",SIG.getEffectiveLiquidationIncentive,false],
@@ -119,6 +121,12 @@ export async function inspectVenusCoreMarkets({
   const comptrollerImplementation="0x"+implementationWord.toString(16).padStart(40,"0");
   if(comptrollerImplementation===ZERO) throw new Error("Unitroller comptrollerImplementation storage slot is zero");
   await codeAt(rpc,comptrollerImplementation,blockTag);
+
+  const liquidatorContractWord=await storageWord(unitroller,"0x"+"0".repeat(62)+"26");
+  const liquidatorContract="0x"+liquidatorContractWord.toString(16).padStart(40,"0");
+  if(liquidatorContract!==VENUS_LIQUIDATOR_ADDRESSES.liquidator.toLowerCase()) {
+    throw new Error("Comptroller liquidatorContract does not match the verified BNB Core Liquidator proxy: "+liquidatorContract);
+  }
 
   const oracleWord=await storageWord(unitroller,"0x"+"0".repeat(63)+"4");
   const oracleAddress="0x"+oracleWord.toString(16).padStart(40,"0");
@@ -146,6 +154,7 @@ export async function inspectVenusCoreMarkets({
 
   const marketConfigs={};
   const liquidationPause={};
+  const seizePause={};
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
@@ -161,11 +170,16 @@ export async function inspectVenusCoreMarkets({
         const paused=decodeWords(await call(rpc,unitroller,
           SIG.actionPaused+encodeAddress(market)+encodeUint(5n),blockTag))[0];
         liquidationPause[market]=decodeBool(paused,"actionPaused(LIQUIDATE)");
+        const seizePaused=decodeWords(await call(rpc,unitroller,
+          SIG.actionPaused+encodeAddress(market)+encodeUint(4n),blockTag))[0];
+        seizePause[market]=decodeBool(seizePaused,"actionPaused(SEIZE)");
       } catch(error) {
         liquidationPause[market]={status:"read_error",error:String(error).slice(0,240)};
+        seizePause[market]={status:"read_error",error:String(error).slice(0,240)};
       }
     } else {
       liquidationPause[market]={status:"selector_unavailable"};
+      seizePause[market]={status:"selector_unavailable"};
     }
   }
 
@@ -235,11 +249,13 @@ export async function inspectVenusCoreMarkets({
     blockTag,
     routes:routeStatus,
     comptrollerImplementation,
+    liquidatorContract,
     storageLayoutEvidence:{oracleSlot:"4",closeFactorMantissaSlot:"5",protocolPausedSlot:"25 byte offset 2",isForcedLiquidationEnabledMappingSlot:"46",isForcedLiquidationEnabledForUserMappingSlot:"51",source:"UnitrollerAdminStorage + ComptrollerV1Storage through ComptrollerV19Storage in Venus ComptrollerStorage.sol"},
     closeFactorMantissa,
     oracleAddress,
     oraclePrices,
     liquidationPause,
+    seizePause,
     marketConfigs,
     accountLiquidity,
     protocolPaused,
