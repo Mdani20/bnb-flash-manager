@@ -75,8 +75,9 @@ export async function verifyVenusCoreDeployment({
   }
 
   await codeAt(rpc, unitroller, blockTag);
-  const loupeFacet = await routedFacet(rpc, unitroller, SELECTORS.facetAddress, blockTag);
-
+  // facetAddress(bytes4) is a native Diamond loupe function, not a facet-routed
+  // application selector. Calling it with its own selector therefore returns
+  // the zero mapping entry; inspect application selectors such as getAssetsIn.
   const routes = {};
   for (const selector of requiredSelectors) {
     if (!/^0x[0-9a-fA-F]{8}$/.test(selector)) throw new Error("Invalid required selector");
@@ -88,7 +89,7 @@ export async function verifyVenusCoreDeployment({
     chainId: chainId.toString(),
     unitroller: unitroller.toLowerCase(),
     blockTag,
-    loupeFacet,
+    loupeInspection: "facetAddress(bytes4) queried through Unitroller for each required application selector",
     routes,
     limitations: [
       "This is a pinned-block code and selector-routing check only.",
