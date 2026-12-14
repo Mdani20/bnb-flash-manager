@@ -50,3 +50,33 @@ test("rejects negative, non-finite, oversized metrics and invalid borrower count
   assert.equal(classifyMarketRow({ ...base, liquidity: 1e16 }).status, "invalid");
   assert.equal(classifyMarketRow({ ...base, borrowerCount: -1 }).status, "invalid");
 });
+
+test("normalizes snake_case D1 rows without converting valid values to NaN", () => {
+  const result = sanitizeMarketRow({
+    market_address: address,
+    symbol: "DOT",
+    borrower_count: 0,
+    total_borrows: 12.5,
+    total_supply: 120,
+    liquidity: 100
+  });
+  assert.equal(result.dataQuality, "legacy_unverified");
+  assert.equal(result.totalBorrows, 12.5);
+  assert.equal(result.totalSupplyUnderlying, 120);
+  assert.equal(result.liquidity, 100);
+});
+
+test("keeps missing metric fields quarantined instead of coercing null or missing values to zero", () => {
+  const result = sanitizeMarketRow({
+    market_address: address,
+    symbol: "DOT",
+    borrower_count: 0,
+    total_borrows: null,
+    total_supply: 120,
+    liquidity: 100
+  });
+  assert.equal(result.dataQuality, "invalid");
+  assert.equal(result.totalBorrows, null);
+  assert.equal(result.totalSupplyUnderlying, null);
+  assert.equal(result.liquidity, null);
+});
