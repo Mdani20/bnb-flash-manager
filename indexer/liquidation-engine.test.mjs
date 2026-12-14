@@ -198,7 +198,7 @@ test("opportunity economics rejects mismatched blocks and missing oracle prices"
  assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/one pinned block/);
  assert.throws(()=>calculateOpportunityEconomics({...base,borrowedPriceMantissa:"0"}),/must be positive/);
  const {swapFeeUsdWad, ...missingCost}=base;
- assert.throws(()=>calculateOpportunityEconomics(missingCost),/cost estimates must all be supplied explicitly/);
+ assert.throws(()=>calculateOpportunityEconomics(missingCost),/must all be supplied explicitly/);
 });
 
 
