@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics, readCoreMarketPrices } from "./liquidation-engine.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
@@ -197,4 +197,34 @@ test("opportunity economics rejects mismatched blocks and missing oracle prices"
  };
  assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/same pinned block/);
  assert.throws(()=>calculateOpportunityEconomics({...base,borrowedPriceMantissa:"0"}),/must be positive/);
+});
+
+
+test("reads Core oracle prices at the same explicit block and rejects zero prices", async () => {
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const oracle="0x5555555555555555555555555555555555555555";
+ const marketA="0x1111111111111111111111111111111111111111";
+ const marketB="0x2222222222222222222222222222222222222222";
+ const blockTag="0x1234";
+ const word=n=>BigInt(n).toString(16).padStart(64,"0");
+ const addr=a=>a.slice(2).toLowerCase().padStart(64,"0");
+ const rpc=async(method,params)=>{
+  assert.equal(method,"eth_call");
+  assert.equal(params[1],blockTag);
+  const {to,data}=params[0];
+  if(to===comptroller && data===selector("oracle()")) return "0x"+addr(oracle);
+  if(to===oracle && data.slice(0,10)===selector("getUnderlyingPrice(address)")) {
+   const market="0x"+data.slice(-40);
+   return "0x"+word(market===marketA ? 2n*10n**18n : 3n*10n**18n);
+  }
+  throw new Error("Unexpected oracle read");
+ };
+ const result=await readCoreMarketPrices({rpc,comptroller,markets:[marketA,marketB,marketA],blockTag});
+ assert.equal(result.oracle,oracle);
+ assert.equal(result.prices[marketA],"2000000000000000000");
+ assert.equal(result.prices[marketB],"3000000000000000000");
+ await assert.rejects(readCoreMarketPrices({
+  rpc:async(_m,p)=>p[0].to===comptroller ? "0x"+addr(oracle) : "0x"+word(0),
+  comptroller,markets:[marketA],blockTag
+ }),/zero price/);
 });
