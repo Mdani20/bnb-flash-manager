@@ -1,3 +1,4 @@
+import { decodeUint256 } from "../abi-validation.js";
 import { venusKeccak256Hex } from "./keccak256.js";
 
 const rpcUrl = process.env.BSC_ARCHIVE_RPC_URL;
@@ -39,14 +40,16 @@ async function rpc(method, params) {
   return payload.result;
 }
 const asUint = (name, value) => {
-  if (typeof value !== "string" || !/^0x[0-9a-f]{64}$/i.test(value)) {
-    throw new Error(name + " is not a single uint256 ABI word; selector=" +
+  try {
+    return decodeUint256(value);
+  } catch (error) {
+    throw new Error(name + " ABI result invalid; selector=" +
       (selectors[name] || "n/a") + "; hexLength=" +
       (typeof value === "string" ? value.length : "non-string") +
       "; words=" + (typeof value === "string" && value.startsWith("0x")
-        ? (value.slice(2).match(/.{1,64}/g) || []).join("|") : "n/a"));
+        ? (value.slice(2).match(/.{1,64}/g) || []).join("|") : "n/a") +
+      "; reason=" + String(error?.message || error));
   }
-  return BigInt(value);
 };
 const call = async (to, data, blockTag) => rpc("eth_call", [{ to, data }, blockTag]);
 const formatRaw = (raw, decimals) => {
