@@ -20,6 +20,6 @@ test("derives canonical Venus VToken read selectors from ABI signatures", () => 
   ).join("");
   assert.equal(venusKeccak256Hex(toHex("getCash()")).slice(0, 10), "0x3b1d21a2");
   assert.equal(venusKeccak256Hex(toHex("totalBorrows()")).slice(0, 10), "0x47bd3718");
-  assert.equal(venusKeccak256Hex(toHex("totalReserves()")).slice(0, 10), "0x173b9904");
+  assert.equal(venusKeccak256Hex(toHex("totalReserves()")).slice(0, 10), "0x8f840ddd");
   assert.equal(venusKeccak256Hex(toHex("totalSupply()")).slice(0, 10), "0x18160ddd");
 });
