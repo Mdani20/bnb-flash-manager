@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       resume_run_id:
-        description: "Optional prior run ID containing venus-batched-log-checkpoint"
+        description: "Optional prior run ID containing the saved preflight checkpoint"
         required: false
         type: string
 
@@ -46,7 +46,7 @@ jobs:
         if: ${{ inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
-          name: venus-batched-log-checkpoint
+          name: venus-batched-log-preflight
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
