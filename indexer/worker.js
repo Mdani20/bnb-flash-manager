@@ -65,6 +65,23 @@ async function getCoreMarkets() {
   return [...unique.values()];
 }
 
+function nativeMarketsFromEnv(env) {
+  if (!env.NATIVE_MARKETS_JSON) return {};
+  const parsed = JSON.parse(env.NATIVE_MARKETS_JSON);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("NATIVE_MARKETS_JSON must be an address-to-decimals object");
+  }
+  const normalized = {};
+  for (const [address, decimals] of Object.entries(parsed)) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address) ||
+        !Number.isInteger(Number(decimals)) || Number(decimals) < 0 || Number(decimals) > 36) {
+      throw new Error("NATIVE_MARKETS_JSON contains an invalid market or decimals value");
+    }
+    normalized[address.toLowerCase()] = Number(decimals);
+  }
+  return normalized;
+}
+
 async function getState(db, key) {
   const row = await db.prepare("SELECT value FROM indexer_state WHERE key = ?").bind(key).first();
   return row ? row.value : null;
@@ -169,7 +186,11 @@ async function scanCandidateHealth(env, limit, offset) {
   let scanned = 0;
   let errors = 0;
   let shortfall = 0;
+  let accountsWithDebt = 0;
+  let accountsWithCollateral = 0;
+  let shortfallAccountsWithDebt = 0;
   const now = new Date().toISOString();
+  const nativeMarkets = nativeMarketsFromEnv(env);
   for (const row of candidates) {
     const address = String(row.address || "").toLowerCase();
     if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
@@ -192,8 +213,33 @@ async function scanCandidateHealth(env, limit, offset) {
     const errorCode = BigInt("0x" + words[0]);
     const liquidity = BigInt("0x" + words[1]);
     const accountShortfall = BigInt("0x" + words[2]);
-    const status = errorCode !== 0n ? "protocol_error" :
-      accountShortfall > 0n ? "shortfall" : "healthy";
+    if (errorCode !== 0n) { errors++; continue; }
+    let positionSnapshot;
+    try {
+      positionSnapshot = await readAccruedAccountPositions({
+        rpc: (method, params) => rpc(env, method, params),
+        comptroller: CORE_COMPTROLLER,
+        account,
+        blockTag,
+        nativeMarkets
+      });
+    } catch {
+      // A health result without a complete debt/collateral read is not a usable borrower record.
+      errors++;
+      continue;
+    }
+    const debtPositions = positionSnapshot.positions.filter(position => BigInt(position.borrowBalanceRaw) > 0n);
+    const collateralPositions = positionSnapshot.positions.filter(position => BigInt(position.underlyingBalanceRaw) > 0n);
+    const hasDebt = debtPositions.length > 0;
+    const hasCollateral = collateralPositions.length > 0;
+    const status = accountShortfall > 0n ? "shortfall" : "healthy";
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
+      "VALUES(?,?,?,?,?,?)"
+    ).bind(
+      address, safeBlock, debtPositions.length, collateralPositions.length,
+      JSON.stringify(positionSnapshot.positions), now
+    ).run();
     await env.DB.prepare(
       "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
       "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
@@ -204,7 +250,12 @@ async function scanCandidateHealth(env, limit, offset) {
       accountShortfall.toString(), status, now
     ).run();
     scanned++;
-    if (status === "shortfall") shortfall++;
+    if (hasDebt) accountsWithDebt++;
+    if (hasCollateral) accountsWithCollateral++;
+    if (status === "shortfall") {
+      shortfall++;
+      if (hasDebt) shortfallAccountsWithDebt++;
+    }
   }
   return {
     status: "scanned",
@@ -217,7 +268,10 @@ async function scanCandidateHealth(env, limit, offset) {
     scanned,
     rpcErrors: errors,
     shortfallAccounts: shortfall,
-    note: "Shortfall is a liquidation candidate signal, not confirmation that a liquidation transaction is currently permitted or profitable."
+    accountsWithDebt,
+    accountsWithCollateral,
+    shortfallAccountsWithDebt,
+    note: "Only accounts with a same-block accrued debt position and a positive Comptroller shortfall are returned as debt liquidation candidates. This remains a screening result, not transaction authorization or profitability proof."
   };
 }
 
@@ -320,7 +374,7 @@ export default {
         const lastRun = await getState(env.DB, "last_run_at");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
-        return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, candidateAccounts: count?.n || 0, coreMarkets: markets?.n || 0 });
+        return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, eventParticipants: count?.n || 0, coreMarkets: markets?.n || 0 });
       }
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
@@ -339,15 +393,19 @@ export default {
         const rows = await env.DB.prepare(
           "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
         ).bind(limit).all();
-        return json({ ok: true, candidates: rows.results || [] });
+        return json({ ok: true, eventParticipants: rows.results || [], note: "These are addresses seen in market events; event participation alone does not establish current debt or liquidation eligibility." });
       }
       if (url.pathname === "/health-candidates") {
         const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
         const rows = await env.DB.prepare(
-          "SELECT address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at " +
-          "FROM indexed_account_health WHERE health_status='shortfall' ORDER BY block_number DESC LIMIT ?"
+          "SELECT h.address,h.block_number,h.error_code,h.liquidity_raw,h.shortfall_raw,h.health_status,h.scanned_at," +
+          "p.debt_market_count,p.collateral_market_count,p.positions_json " +
+          "FROM indexed_account_health h JOIN indexed_account_positions p " +
+          "ON p.address=h.address AND p.block_number=h.block_number " +
+          "WHERE h.health_status='shortfall' AND p.debt_market_count>0 " +
+          "ORDER BY h.block_number DESC LIMIT ?"
         ).bind(limit).all();
-        return json({ ok: true, candidates: rows.results || [], note: "Shortfall is not a final liquidation or profitability check." });
+        return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. This is still not final transaction authorization or profitability proof." });
       }
       if (url.pathname === "/scan-position") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -355,13 +413,7 @@ export default {
         const account = String(url.searchParams.get("account") || "").toLowerCase();
         if (!/^0x[0-9a-f]{40}$/.test(account)) return json({ error: "A valid account address is required" }, 400);
         const { latest, safeBlock, blockTag } = await getSafeBlock(env);
-        let nativeMarkets = {};
-        if (env.NATIVE_MARKETS_JSON) {
-          nativeMarkets = JSON.parse(env.NATIVE_MARKETS_JSON);
-          if (!nativeMarkets || typeof nativeMarkets !== "object" || Array.isArray(nativeMarkets)) {
-            return json({ error: "NATIVE_MARKETS_JSON must be an address-to-decimals object" }, 500);
-          }
-        }
+        const nativeMarkets = nativeMarketsFromEnv(env);
         const snapshot = await readAccruedAccountPositions({
           rpc: (method, params) => rpc(env, method, params),
           comptroller: CORE_COMPTROLLER,
