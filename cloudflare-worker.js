@@ -1,4 +1,5 @@
 import { sanitizeMarketRow } from "./market-data-quality.js";
+import { decodeUint256 } from "./abi-validation.js";
 
 const RPC_URL = "https://bsc-dataseed.bnbchain.org";
 const COMPTROLLER = "0xfD36E2c2a6789Db23113685031d7F16329158384";
@@ -32,15 +33,6 @@ function decodeAbiString(value) {
     .map(x => String.fromCharCode(x)).join("").trim();
 }
 
-function decodeUint(value) {
-  // A Solidity uint256 return is exactly one 32-byte ABI word.
-  // Reject multi-word/malformed payloads instead of interpreting them as one giant integer.
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
-    throw new Error("Invalid uint256 ABI word length");
-  }
-  return BigInt(value);
-}
-
 function decodeAddress(value) {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
     throw new Error("Invalid underlying() result");
@@ -72,7 +64,7 @@ async function ethCall(to, data) {
 }
 
 async function readUint(to, selector) {
-  return decodeUint(await ethCall(to, selector));
+  return decodeUint256(await ethCall(to, selector));
 }
 
 async function readString(to, selector) {
