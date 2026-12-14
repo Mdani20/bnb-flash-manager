@@ -12,6 +12,10 @@ on:
         required: true
         default: "1000000"
         type: string
+      resume_run_id:
+        description: Optional previous workflow run ID containing a saved checkpoint
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -34,6 +38,19 @@ jobs:
           run-id: 49325532101
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
+      - name: Download checkpoint from a previous run (optional)
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-checkpoint
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/resume
+      - name: Restore checkpoint file
+        if: ${{ inputs.resume_run_id != '' }}
+        run: |
+          test -s artifacts/resume/venus-historical-backfill.checkpoint.json
+          cp artifacts/resume/venus-historical-backfill.checkpoint.json artifacts/venus-historical-backfill.checkpoint.json
       - name: Read-only preflight across all 51 markets
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
@@ -56,13 +73,21 @@ jobs:
             --checkpoint artifacts/venus-historical-backfill.checkpoint.json \
             --chunk-blocks "$CHUNK_BLOCKS" \
             --output artifacts/venus-historical-backfill.json
-      - name: Upload historical candidate and checkpoint artifacts
+      - name: Upload resumable checkpoint (including after a timeout)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-historical-backfill-output
+          name: venus-historical-backfill-checkpoint
+          path: artifacts/venus-historical-backfill.checkpoint.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload completed backfill report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-historical-backfill-report
           path: |
             artifacts/venus-batched-log-preflight.json
             artifacts/venus-historical-backfill.json
-            artifacts/venus-historical-backfill.checkpoint.json
           if-no-files-found: error
           retention-days: 30
