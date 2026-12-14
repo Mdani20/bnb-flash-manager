@@ -27,6 +27,10 @@ while (total === null || offset < total) {
   if (body.status === "error") throw new Error("Refresh endpoint error at offset " + offset + ": " + (body.details || body.message || "unknown error"));
   if (total === null) total = Number(body.total_markets);
   if (!Number.isSafeInteger(total) || total < 0) throw new Error("Refresh endpoint returned invalid total_markets");
+  if (Number(body.total_markets) !== total) throw new Error("Market registry size changed during the refresh run");
+  if (!/^\\d+$/.test(String(body.block_number || ""))) {
+    throw new Error("Refresh endpoint did not return a pinned block number");
+  }
 
   processed = Number(body.processed_until ?? processed);
   updated += Number(body.markets_updated || 0);
