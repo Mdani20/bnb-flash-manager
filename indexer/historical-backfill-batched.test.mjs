@@ -56,6 +56,19 @@ test("batched range queries all market addresses in one eth_getLogs filter", asy
   assert.equal(result.markets.find(m => m.address === marketB.address).candidateCount, 2);
 });
 
+
+test("batched scan never treats the emitting vToken contract as a user candidate", async () => {
+  const selfTransfer = transferLog(marketA, marketA.address, toA, 2, "f");
+  const result = await scanMarketsBatchRange(
+    async () => [selfTransfer],
+    [marketA], 2, 5
+  );
+  assert.equal(result.logs, 1);
+  assert.equal(result.uniqueCandidates, 1);
+  assert.deepEqual(result.candidates.map(item => item.address), [toA]);
+  assert.equal(result.markets[0].candidateCount, 1);
+});
+
 test("batched scan rejects logs before the market deployment block", async () => {
   await assert.rejects(() => scanMarketsBatchRange(
     async () => [transferLog(marketB, fromB, toB, 3, "c")],
@@ -74,8 +87,9 @@ test("batched adaptive scanner splits oversized block ranges", async () => {
     return [];
   };
   const result = await scanMarketsBatchRange(rpc, [marketA, marketB], 2, 5);
-  assert.equal(result.rangeSplits, 3);
-  assert.equal(result.rpcLogRequests, 7);
+  assert.equal(result.addressSplits, 1);
+  assert.equal(result.rangeSplits, 6);
+  assert.equal(result.rpcLogRequests, 14);
   assert.equal(calls[0].address.length, 2);
 });
 
