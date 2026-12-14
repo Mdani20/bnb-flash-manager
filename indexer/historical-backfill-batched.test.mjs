@@ -70,7 +70,7 @@ test("batched adaptive scanner splits oversized block ranges", async () => {
     calls.push(filter);
     const start = Number(BigInt(filter.fromBlock));
     const end = Number(BigInt(filter.toBlock));
-    if (end - start > 0) throw new Error("block range too large");
+    if (end - start > 0) throw new Error("RPC HTTP 413");
     return [];
   };
   const result = await scanMarketsBatchRange(rpc, [marketA, marketB], 2, 5);
