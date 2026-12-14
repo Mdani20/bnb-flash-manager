@@ -1,0 +1,54 @@
+name: Venus batched log-filter preflight (read-only)
+
+on:
+  push:
+    branches:
+      - "fix/archive-rpc-diagnostics"
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
+  pull_request:
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the verified 51-market deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          run-id: 49325532101
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+      - name: Validate batched eth_getLogs address filter over a recent finalized range
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+        run: |
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --recent-blocks 10000 \
+            --chunk-blocks 10000 \
+            --output artifacts/venus-batched-log-preflight.json
+      - name: Upload read-only preflight report
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-batched-log-preflight
+          path: artifacts/venus-batched-log-preflight.json
+          if-no-files-found: error
+          retention-days: 14
