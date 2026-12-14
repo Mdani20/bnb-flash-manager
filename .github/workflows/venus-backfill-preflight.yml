@@ -8,15 +8,13 @@ on:
       - "indexer/historical-backfill-batched.mjs"
       - "indexer/historical-backfill-batched.test.mjs"
       - ".github/workflows/venus-backfill-preflight.yml"
-  pull_request:
-    paths:
-      - "indexer/historical-backfill-batched.mjs"
-      - "indexer/historical-backfill-batched.test.mjs"
-      - ".github/workflows/venus-backfill-preflight.yml"
-
 permissions:
   actions: read
   contents: read
+
+concurrency:
+  group: venus-batched-log-preflight-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   preflight:
