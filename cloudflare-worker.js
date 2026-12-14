@@ -1,3 +1,5 @@
+import { sanitizeMarketRow } from "./market-data-quality.js";
+
 const RPC_URL = "https://bsc-dataseed.bnbchain.org";
 const COMPTROLLER = "0xfD36E2c2a6789Db23113685031d7F16329158384";
 const NATIVE_VBNB = "0xa07c5b74c9b40447a954e1466938b865b6bbea36";
@@ -859,6 +861,11 @@ export default {
           ORDER BY symbol ASC, market_address ASC
           LIMIT ? OFFSET ?
         `).bind(limit, offset).all();
+        const markets = (result.results || []).map(sanitizeMarketRow);
+        const qualityCounts = markets.reduce((counts, market) => {
+          counts[market.dataQuality] = (counts[market.dataQuality] || 0) + 1;
+          return counts;
+        }, {});
         return json({
           status: "success",
           source: "Cloudflare D1",
@@ -866,8 +873,9 @@ export default {
           total: Number(countRow?.count || 0),
           page,
           limit,
-          markets: result.results || [],
-          note: "UNKNOWN symbols and zero metrics mean that market metadata has not yet been populated."
+          markets,
+          data_quality: qualityCounts,
+          note: "Invalid or unverified market metrics are returned as null, not as tradable values. legacy_unverified means plausible values that have not yet been reconciled at a pinned block."
         }, 200, { "Cache-Control": "no-store" });
       } catch (error) {
         return json({ error: "Database market query failed", details: String(error) }, 500);
