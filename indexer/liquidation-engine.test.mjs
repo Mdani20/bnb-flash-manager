@@ -171,9 +171,9 @@ test("same-block opportunity economics values liquidator net collateral after ev
  const result=calculateOpportunityEconomics({
   blockTag:"0xabc",pairBlockTag:"0xabc",priceBlockTag:"0xabc",exchangeRateBlockTag:"0xabc",
   repayAmountRaw:"1000000000000000000",
-  liquidatorSeizeTokensRaw:"100000000",
-  borrowedPriceMantissa:"2000000000000000000000000000000000000",
-  collateralPriceMantissa:"3000000000000000000000000000000000000",
+  liquidatorSeizeTokensRaw:"1000000000000000000",
+  borrowedPriceMantissa:"200000000000000000",
+  collateralPriceMantissa:"300000000000000000",
   collateralExchangeRateMantissa:"2000000000000000000",
   flashFeeUsdWad:"10000000000000000",
   gasCostUsdWad:"20000000000000000",
@@ -181,7 +181,7 @@ test("same-block opportunity economics values liquidator net collateral after ev
   slippageUsdWad:"5000000000000000",
   minimumProfitUsdWad:"100000000000000000"
  });
- assert.equal(result.collateralUnderlyingRaw,"200000000000000000");
+ assert.equal(result.collateralUnderlyingRaw,"2000000000000000000");
  assert.equal(result.grossRevenueUsdWad,"600000000000000000");
  assert.equal(result.repayValueUsdWad,"200000000000000000");
  assert.equal(result.netProfitUsdWad,"360000000000000000");
