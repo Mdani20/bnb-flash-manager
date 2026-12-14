@@ -49,7 +49,11 @@ for (const row of rows) {
       invalidRows.push({ address, issue: "invalid_" + field, value: String(row[field]) });
     }
   }
-  if (fields.totalBorrows === 0 && fields.totalSupplyUnderlying === 0 && fields.liquidity === 0) {
+  const metricsPresent = row.totalBorrows !== null && row.totalBorrows !== undefined &&
+    row.totalSupplyUnderlying !== null && row.totalSupplyUnderlying !== undefined &&
+    row.liquidity !== null && row.liquidity !== undefined;
+  if (metricsPresent && fields.totalBorrows === 0 &&
+      fields.totalSupplyUnderlying === 0 && fields.liquidity === 0) {
     zeroMetricRows++;
   }
 }
