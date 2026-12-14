@@ -5,6 +5,9 @@ on:
     paths:
       - "cloudflare-worker.js"
       - "indexer/worker.js"
+      - "membership/migration-001-payment-intents.sql"
+      - "membership/migration-001.test.mjs"
+      - "membership/README.md"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -25,3 +28,5 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
+      - name: Test membership migration idempotency
+        run: node --test membership/migration-001.test.mjs
