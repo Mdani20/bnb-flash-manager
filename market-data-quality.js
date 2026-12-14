@@ -47,11 +47,16 @@ export function classifyMarketRow(row) {
 export function sanitizeMarketRow(row) {
   const quality = classifyMarketRow(row);
   const hideMetrics = quality.status === "invalid" || quality.status === "unverified";
+  // Accept both the camelCase aliases used by /markets and the snake_case
+  // column names returned by direct D1 queries. Never turn missing values into zero.
+  const totalBorrows = row?.totalBorrows ?? row?.total_borrows;
+  const totalSupplyUnderlying = row?.totalSupplyUnderlying ?? row?.total_supply;
+  const liquidity = row?.liquidity;
   return {
     ...row,
-    totalBorrows: hideMetrics ? null : Number(row.totalBorrows),
-    totalSupplyUnderlying: hideMetrics ? null : Number(row.totalSupplyUnderlying),
-    liquidity: hideMetrics ? null : Number(row.liquidity),
+    totalBorrows: hideMetrics ? null : Number(totalBorrows),
+    totalSupplyUnderlying: hideMetrics ? null : Number(totalSupplyUnderlying),
+    liquidity: hideMetrics ? null : Number(liquidity),
     dataQuality: quality.status,
     dataQualityReason: quality.reason
   };
