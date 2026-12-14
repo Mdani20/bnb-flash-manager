@@ -17,9 +17,9 @@ The event decoder is isolated in `vtoken-events.js` and covered by unit tests. T
 Use `GET /coverage` to inspect the immutable historical start block captured when indexing was initialized and the indexed cursor. Changing the environment variable later does not rewrite the original coverage boundary. This is deliberately not a claim of complete chain history: coverage is bounded by the chosen start block and the current cursor. A recent-window scan or a partial backfill must never be described as discovering every borrower.
 
 
-The intended event set is `Mint`, `Redeem`, `Borrow`, and `RepayBorrow`. These capture accounts interacting with the vToken markets more comprehensively than Borrow-only scanning.
+The indexed event set is `Mint`, `Redeem`, `Borrow`, `RepayBorrow`, and `Transfer`. The first four contain non-indexed account arguments in ABI data; `Transfer` contains indexed `from` and `to` topics and contributes both non-zero participants. This broadens historical account discovery but does not establish that an address currently owes debt.
 
-The four event topics in `worker.js` are set for the canonical vToken event signatures: `Mint(address,uint256,uint256,uint256)`, `Redeem(address,uint256,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, and `RepayBorrow(address,address,uint256,uint256,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
+The event topics in `worker.js` correspond to the canonical vToken signatures: `Mint(address,uint256,uint256)`, `Redeem(address,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, `RepayBorrow(address,address,uint256,uint256,uint256)`, and ERC-20 `Transfer(address,address,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
 
 ## D1 setup (use the existing project database)
 
