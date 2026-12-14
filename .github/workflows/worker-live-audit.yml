@@ -1,0 +1,37 @@
+name: Live Worker and market data audit
+
+on:
+  push:
+    branches:
+      - "fix/ingest-digit-validation"
+    paths:
+      - "scripts/worker-live-audit.mjs"
+      - ".github/workflows/worker-live-audit.yml"
+  pull_request:
+    paths:
+      - "scripts/worker-live-audit.mjs"
+      - ".github/workflows/worker-live-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read-only production Worker, D1 and Venus registry audit
+        id: d1_audit
+        env:
+          WORKER_URL: https://purple-resonance-8bf6.mohsendani20.workers.dev
+        run: node --experimental-default-type=module scripts/worker-live-audit.mjs
+      - name: Compare legacy DOT and XVS rows with pinned on-chain reads
+        if: always()
+        env:
+          WORKER_URL: https://purple-resonance-8bf6.mohsendani20.workers.dev
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: node --experimental-default-type=module indexer/verify-market-read-values.mjs

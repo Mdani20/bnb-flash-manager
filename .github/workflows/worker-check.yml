@@ -5,6 +5,12 @@ on:
     paths:
       - "cloudflare-worker.js"
       - "indexer/worker.js"
+      - "market-data-quality.js"
+      - "market-data-quality.test.mjs"
+      - "abi-validation.js"
+      - "abi-validation.test.mjs"
+      - "scripts/refresh-market-snapshots.mjs"
+      - "indexer/verify-core-market-snapshots.mjs"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -25,3 +31,9 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
+      - name: Test market data quality and ABI decoding safeguards
+        run: node --experimental-default-type=module --test market-data-quality.test.mjs abi-validation.test.mjs
+      - name: Check manual market refresh runner syntax
+        run: node --check scripts/refresh-market-snapshots.mjs
+      - name: Check read-only Core market preflight syntax
+        run: node --check indexer/verify-core-market-snapshots.mjs

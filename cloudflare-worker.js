@@ -1,3 +1,6 @@
+import { sanitizeMarketRow } from "./market-data-quality.js";
+import { decodeUint256 } from "./abi-validation.js";
+
 const RPC_URL = "https://bsc-dataseed.bnbchain.org";
 const COMPTROLLER = "0xfD36E2c2a6789Db23113685031d7F16329158384";
 const NATIVE_VBNB = "0xa07c5b74c9b40447a954e1466938b865b6bbea36";
@@ -30,13 +33,6 @@ function decodeAbiString(value) {
     .map(x => String.fromCharCode(x)).join("").trim();
 }
 
-function decodeUint(value) {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value) || value === "0x") {
-    throw new Error("Invalid uint256 RPC result");
-  }
-  return BigInt(value);
-}
-
 function decodeAddress(value) {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
     throw new Error("Invalid underlying() result");
@@ -45,7 +41,7 @@ function decodeAddress(value) {
   return /^0x0{40}$/.test(address) ? null : address;
 }
 
-async function ethCall(to, data) {
+async function ethCall(to, data, blockTag = "latest") {
   const response = await fetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -53,8 +49,9 @@ async function ethCall(to, data) {
       jsonrpc: "2.0",
       id: 1,
       method: "eth_call",
-      params: [{ to, data }, "latest"]
-    })
+      params: [{ to, data }, blockTag]
+    }),
+    signal: AbortSignal.timeout(15000)
   });
   const body = await response.text();
   if (!response.ok) throw new Error(`BNB RPC HTTP ${response.status}`);
@@ -67,16 +64,16 @@ async function ethCall(to, data) {
   return parsed.result;
 }
 
-async function readUint(to, selector) {
-  return decodeUint(await ethCall(to, selector));
+async function readUint(to, selector, blockTag = "latest") {
+  return decodeUint256(await ethCall(to, selector, blockTag));
 }
 
-async function readString(to, selector) {
-  return decodeAbiString(await ethCall(to, selector));
+async function readString(to, selector, blockTag = "latest") {
+  return decodeAbiString(await ethCall(to, selector, blockTag));
 }
 
-async function readDecimals(to) {
-  const value = Number(await readUint(to, "0x313ce567"));
+async function readDecimals(to, blockTag = "latest") {
+  const value = Number(await readUint(to, "0x313ce567", blockTag));
   if (!Number.isInteger(value) || value < 0 || value > 36) {
     throw new Error("Invalid token decimals");
   }
@@ -98,20 +95,38 @@ function humanAmount(raw, decimals) {
   return value;
 }
 
-async function readMarket(marketAddress) {
+async function readLatestBlockTag() {
+  const response = await fetch(RPC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(`BNB RPC HTTP ${response.status}`);
+  let parsed;
+  try { parsed = JSON.parse(body); }
+  catch { throw new Error("BNB RPC returned invalid block number JSON"); }
+  if (parsed.error || typeof parsed.result !== "string" || !/^0x[0-9a-fA-F]+$/.test(parsed.result)) {
+    throw new Error(parsed.error?.message || "Invalid eth_blockNumber result");
+  }
+  return { blockTag: parsed.result, blockNumber: BigInt(parsed.result).toString() };
+}
+
+async function readMarket(marketAddress, blockTag = "latest") {
   const address = marketAddress.toLowerCase();
 
   // Read market-level accounting and metadata. Each market uses at most
-  // seven RPC requests, below the Workers subrequest ceiling for a 5-market page.
+  // nine RPC requests; five markets plus one pinned-block lookup remain below the 50-subrequest ceiling.
   const [vTokenSymbol, underlyingResult, cashRaw, borrowsRaw, reservesRaw,
     supplyRaw, vTokenDecimals] = await Promise.all([
-      readString(address, "0x95d89b41"),
-      ethCall(address, "0x6f307dc3").then(decodeAddress).catch(() => null),
-      readUint(address, "0x3b1d21a2"),
-      readUint(address, "0x47bd3718"),
-      readUint(address, "0x173b9904"),
-      readUint(address, "0x18160ddd"),
-      readDecimals(address)
+      readString(address, "0x95d89b41", blockTag),
+      ethCall(address, "0x6f307dc3", blockTag).then(decodeAddress).catch(() => null),
+      readUint(address, "0x3b1d21a2", blockTag),
+      readUint(address, "0x47bd3718", blockTag),
+      readUint(address, "0x8f840ddd", blockTag),
+      readUint(address, "0x18160ddd", blockTag),
+      readDecimals(address, blockTag)
     ]);
 
   const isNativeBnb = address === NATIVE_VBNB && !underlyingResult;
@@ -126,8 +141,8 @@ async function readMarket(marketAddress) {
     underlyingDecimals = 18;
   } else {
     [underlyingSymbol, underlyingDecimals] = await Promise.all([
-      readString(underlyingResult, "0x95d89b41"),
-      readDecimals(underlyingResult)
+      readString(underlyingResult, "0x95d89b41", blockTag),
+      readDecimals(underlyingResult, blockTag)
     ]);
   }
 
@@ -151,14 +166,15 @@ async function readMarket(marketAddress) {
       throw new Error(`Invalid ${field}: outside accepted numeric range`);
     }
   }
-  // Basic accounting sanity: net supplied assets must cover cash and borrows net of reserves.
-  if (totalSupplyUnderlying + 1e-8 < liquidity) {
-    throw new Error("Invalid market accounting: supplied assets are below cash liquidity");
-  }
+  const isResolvedSymbol = value => typeof value === "string" &&
+    value.trim().length > 0 && value.trim().toUpperCase() !== "UNKNOWN";
+  const symbol = isResolvedSymbol(underlyingSymbol)
+    ? underlyingSymbol.trim()
+    : isResolvedSymbol(vTokenSymbol) ? vTokenSymbol.trim() : "UNKNOWN";
 
   return {
     address,
-    symbol: underlyingSymbol || vTokenSymbol || "UNKNOWN",
+    symbol,
     vTokenSymbol,
     underlyingAddress: underlyingResult,
     underlyingDecimals,
@@ -397,6 +413,8 @@ export default {
           LIMIT ? OFFSET ?
         `).bind(limit, offset).all();
 
+        const snapshot = await readLatestBlockTag();
+        const blockTag = snapshot.blockTag;
         const updated = [];
         const failed = [];
         const now = Math.floor(Date.now() / 1000);
@@ -407,7 +425,7 @@ export default {
             if (!/^0x[a-f0-9]{40}$/.test(address)) {
               throw new Error("Invalid market address");
             }
-            const item = await readMarket(address);
+            const item = await readMarket(address, blockTag);
             await env.DB.prepare(`
               UPDATE markets
               SET symbol = ?, total_borrows = ?, total_supply = ?,
@@ -446,6 +464,7 @@ export default {
         return json({
           status: nextOffset === null ? "complete" : "partial",
           source: "BNB Chain vToken contract reads",
+          block_number: snapshot.blockNumber,
           total_markets: total,
           offset,
           requested_limit: limit,
@@ -453,7 +472,7 @@ export default {
           markets_updated: updated.length,
           markets_failed: failed.length,
           next_offset: nextOffset,
-          note: "Borrower counts are preserved, not guessed. Amounts are read-only snapshots from latest block; D1 numeric values are approximate display values.",
+          note: "Borrower counts are preserved, not guessed. All market reads in this batch are pinned to block " + snapshot.blockNumber + "; D1 numeric values are approximate display values.",
           updated,
           failures: failed
         });
@@ -489,7 +508,7 @@ export default {
         const centsToAmount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\\d+$/.test(text)) return null;
+          if (!/^\d+$/.test(text)) return null;
           try {
             const cents = BigInt(text);
             if (cents > 9000000000000000n) return null;
@@ -502,7 +521,7 @@ export default {
         const validBorrowerCount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\\d+$/.test(text)) return null;
+          if (!/^\d+$/.test(text)) return null;
           const count = Number(text);
           return Number.isSafeInteger(count) && count <= 1000000000 ? count : null;
         };
@@ -859,6 +878,11 @@ export default {
           ORDER BY symbol ASC, market_address ASC
           LIMIT ? OFFSET ?
         `).bind(limit, offset).all();
+        const markets = (result.results || []).map(sanitizeMarketRow);
+        const qualityCounts = markets.reduce((counts, market) => {
+          counts[market.dataQuality] = (counts[market.dataQuality] || 0) + 1;
+          return counts;
+        }, {});
         return json({
           status: "success",
           source: "Cloudflare D1",
@@ -866,8 +890,9 @@ export default {
           total: Number(countRow?.count || 0),
           page,
           limit,
-          markets: result.results || [],
-          note: "UNKNOWN symbols and zero metrics mean that market metadata has not yet been populated."
+          markets,
+          data_quality: qualityCounts,
+          note: "Invalid or unverified market metrics are returned as null, not as tradable values. legacy_unverified means plausible values that have not yet been reconciled at a pinned block."
         }, 200, { "Cache-Control": "no-store" });
       } catch (error) {
         return json({ error: "Database market query failed", details: String(error) }, 500);
