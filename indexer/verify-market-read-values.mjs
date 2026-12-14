@@ -1,3 +1,5 @@
+import { venusKeccak256Hex } from "./venus-liquidator-verifier.js";
+
 const rpcUrl = process.env.BSC_ARCHIVE_RPC_URL;
 const workerUrl = process.env.WORKER_URL || "https://purple-resonance-8bf6.mohsendani20.workers.dev";
 if (!rpcUrl) throw new Error("BSC_ARCHIVE_RPC_URL secret is not configured");
@@ -6,13 +8,16 @@ const markets = [
   { symbol: "DOT", address: "0x1610bc33319e9398de5f57b33a5b184c806ad217" },
   { symbol: "XVS", address: "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d" }
 ];
+const toHex = value => "0x" + Array.from(new TextEncoder().encode(value), byte =>
+  byte.toString(16).padStart(2, "0")
+).join("");
 const selectors = {
-  underlying: "0x6f307dc3",
-  cash: "0x3b1d21a2",
-  borrows: "0x47bd3718",
-  reserves: "0x173b9904",
-  totalSupply: "0x18160ddd",
-  decimals: "0x313ce567"
+  underlying: venusKeccak256Hex(toHex("underlying()")).slice(0, 10),
+  cash: venusKeccak256Hex(toHex("getCash()")).slice(0, 10),
+  borrows: venusKeccak256Hex(toHex("totalBorrows()")).slice(0, 10),
+  reserves: venusKeccak256Hex(toHex("totalReserves()")).slice(0, 10),
+  totalSupply: venusKeccak256Hex(toHex("totalSupply()")).slice(0, 10),
+  decimals: venusKeccak256Hex(toHex("decimals()")).slice(0, 10)
 };
 let requestId = 0;
 let lastRequestAt = 0;
@@ -34,7 +39,9 @@ async function rpc(method, params) {
   return payload.result;
 }
 const asUint = value => {
-  if (typeof value !== "string" || !/^0x[0-9a-f]+$/i.test(value)) throw new Error("Invalid uint result");
+  if (typeof value !== "string" || !/^0x[0-9a-f]{64}$/i.test(value)) {
+    throw new Error("Invalid uint256 ABI word length: " + (typeof value === "string" ? value.length : "non-string"));
+  }
   return BigInt(value);
 };
 const call = async (to, data, blockTag) => rpc("eth_call", [{ to, data }, blockTag]);
@@ -85,6 +92,15 @@ for (const market of markets) {
     block: block.toString(),
     underlyingDecimals,
     vTokenDecimals,
+    selectors,
+    rawResultLengths: {
+      cashHex: cashHex.length,
+      borrowsHex: borrowsHex.length,
+      reservesHex: reservesHex.length,
+      totalSupplyHex: supplyHex.length,
+      vTokenDecimalsHex: vTokenDecimalsHex.length,
+      underlyingDecimalsHex: underlyingDecimalsHex.length
+    },
     onChain: {
       cash: formatRaw(cash, underlyingDecimals),
       borrows: formatRaw(borrows, underlyingDecimals),
