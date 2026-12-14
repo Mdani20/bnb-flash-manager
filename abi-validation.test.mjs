@@ -7,6 +7,12 @@ test("decodes exactly one 32-byte uint256 ABI word", () => {
   assert.equal(decodeUint256("0x" + "0".repeat(63) + "a"), 10n);
 });
 
+test("decodes the observed 96-byte Venus getCash response from its first word only", () => {
+  const cashWord = "0".repeat(44) + "204e150f7c222275b161";
+  const observed = "0x" + cashWord + "0".repeat(128);
+  assert.equal(decodeUint256(observed), BigInt("0x" + cashWord));
+});
+
 test("accepts a one-word uint256 and harmless zero-padded trailing ABI words", () => {
   const first = "0".repeat(62) + "0a";
   assert.equal(decodeUint256("0x" + first + "0".repeat(128)), 10n);
