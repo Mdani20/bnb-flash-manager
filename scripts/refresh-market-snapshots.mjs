@@ -7,6 +7,21 @@ if (confirmation !== "REFRESH_MARKETS") {
 }
 if (!token) throw new Error("GitHub Actions secret INGEST_TOKEN is not configured");
 
+const venusApi = await fetch("https://api.venus.io/markets?chainId=56&limit=100&page=0", {
+  signal: AbortSignal.timeout(20000)
+});
+if (!venusApi.ok) throw new Error("Venus API HTTP " + venusApi.status);
+const venusPayload = await venusApi.json();
+const venusRows = Array.isArray(venusPayload) ? venusPayload : venusPayload.result;
+if (!Array.isArray(venusRows)) throw new Error("Venus API returned an invalid market registry");
+const unitroller = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const coreAddresses = new Set(venusRows.filter(m =>
+  /^0x[a-fA-F0-9]{40}$/.test(m.address || "") &&
+  String(m.chainId ?? "56") === "56" &&
+  String(m.poolComptrollerAddress || "").toLowerCase() === unitroller &&
+  m.isListed !== false
+).map(m => m.address.toLowerCase()));
+
 const pageSize = 5;
 let offset = 0;
 let total = null;
@@ -57,13 +72,22 @@ while (total === null || offset < total) {
   offset = next;
 }
 
+const coreFailures = failureRows.filter(item =>
+  coreAddresses.has(String(item.address || "").toLowerCase())
+);
+const nonCoreFailures = failureRows.filter(item =>
+  !coreAddresses.has(String(item.address || "").toLowerCase())
+);
 const summary = {
-  status: failed === 0 && processed === total ? "refresh_complete" : "refresh_incomplete",
+  status: coreFailures.length === 0 && processed === total ? "refresh_complete" : "refresh_incomplete",
   total_markets: total,
+  currentVenusCoreListedCount: coreAddresses.size,
   processed,
   updated,
-  failed,
+  failed_total: failed,
+  failed_current_core: coreFailures.length,
+  failed_non_core_or_unlisted: nonCoreFailures.length,
   failures: failureRows
 };
 console.log(JSON.stringify(summary, null, 2));
-if (failed > 0 || processed !== total) process.exitCode = 2;
+if (coreFailures.length > 0 || processed !== total) process.exitCode = 2;
