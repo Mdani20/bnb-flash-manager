@@ -15,8 +15,9 @@ export function createPacedRpc(rpcUrl, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   let requestId = 0;
   let lastStartedAt = 0;
+  let queue = Promise.resolve();
 
-  return async function rpc(method, params) {
+  async function execute(method, params) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const wait = Math.max(0, lastStartedAt + minInterval - Date.now());
       if (wait) await sleep(wait);
@@ -47,6 +48,12 @@ export function createPacedRpc(rpcUrl, options = {}) {
       }
     }
     throw new Error("RPC retry loop exhausted");
+  }
+
+  return function rpc(method, params) {
+    const task = queue.then(() => execute(method, params));
+    queue = task.catch(() => undefined);
+    return task;
   };
 }
 
