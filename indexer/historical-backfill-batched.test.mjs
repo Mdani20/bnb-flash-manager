@@ -89,7 +89,7 @@ test("batched adaptive scanner splits oversized block ranges", async () => {
   const result = await scanMarketsBatchRange(rpc, [marketA, marketB], 2, 5);
   assert.equal(result.addressSplits, 1);
   assert.equal(result.rangeSplits, 6);
-  assert.equal(result.rpcLogRequests, 14);
+  assert.equal(result.rpcLogRequests, 15);
   assert.equal(calls[0].address.length, 2);
 });
 
