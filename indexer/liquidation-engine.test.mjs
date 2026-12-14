@@ -195,7 +195,7 @@ test("opportunity economics rejects mismatched blocks and missing oracle prices"
   collateralPriceMantissa:"1",collateralExchangeRateMantissa:"1",
   flashFeeUsdWad:"0",gasCostUsdWad:"0"
  };
- assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/same pinned block/);
+ assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/one pinned block/);
  assert.throws(()=>calculateOpportunityEconomics({...base,borrowedPriceMantissa:"0"}),/must be positive/);
 });
 
