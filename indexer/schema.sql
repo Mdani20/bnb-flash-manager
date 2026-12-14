@@ -44,3 +44,19 @@ CREATE TABLE IF NOT EXISTS indexed_account_health (
 
 CREATE INDEX IF NOT EXISTS idx_account_health_status
   ON indexed_account_health(health_status, block_number);
+
+
+-- Same-block accrued position snapshots. Separate from event-derived accounts:
+-- an event participant is not assumed to be a borrower or a liquidatable account.
+CREATE TABLE IF NOT EXISTS indexed_account_positions (
+  address TEXT NOT NULL,
+  block_number INTEGER NOT NULL,
+  debt_market_count INTEGER NOT NULL,
+  collateral_market_count INTEGER NOT NULL,
+  positions_json TEXT NOT NULL,
+  scanned_at TEXT NOT NULL,
+  PRIMARY KEY(address, block_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_account_positions_debt_block
+  ON indexed_account_positions(block_number, debt_market_count);
