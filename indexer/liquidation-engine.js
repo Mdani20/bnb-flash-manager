@@ -332,12 +332,19 @@ export function calculateOpportunityEconomics({
   repayAmountRaw, liquidatorSeizeTokensRaw,
   borrowedPriceMantissa, collateralPriceMantissa,
   collateralExchangeRateMantissa,
-  flashFeeUsdWad, gasCostUsdWad, swapFeeUsdWad = "0",
-  slippageUsdWad = "0", minimumProfitUsdWad = "0"
+  flashFeeUsdWad, gasCostUsdWad, swapFeeUsdWad,
+  slippageUsdWad, minimumProfitUsdWad = "0"
 }) {
   if (typeof blockTag !== "string" || !/^0x[0-9a-f]+$/i.test(blockTag) ||
       pairBlockTag !== blockTag || priceBlockTag !== blockTag || exchangeRateBlockTag !== blockTag) {
     throw new Error("Liquidation pair, oracle prices and exchange rate must share one pinned block");
+  }
+  // Never silently treat unknown execution costs as zero: that would create
+  // false-positive profitability screens. A measured zero must be passed explicitly.
+  const requiredCosts = { flashFeeUsdWad, gasCostUsdWad, swapFeeUsdWad, slippageUsdWad };
+  if (Object.values(requiredCosts).some(value =>
+      value === undefined || value === null || value === "")) {
+    throw new Error("Flash fee, gas, swap fee and slippage estimates must all be supplied explicitly");
   }
   const inputs = {
     repay: BigInt(repayAmountRaw),
