@@ -28,7 +28,7 @@ while (total === null || offset < total) {
   if (total === null) total = Number(body.total_markets);
   if (!Number.isSafeInteger(total) || total < 0) throw new Error("Refresh endpoint returned invalid total_markets");
   if (Number(body.total_markets) !== total) throw new Error("Market registry size changed during the refresh run");
-  if (!/^\\d+$/.test(String(body.block_number || ""))) {
+  if (!/^\d+$/.test(String(body.block_number || ""))) {
     throw new Error("Refresh endpoint did not return a pinned block number");
   }
 
