@@ -166,9 +166,15 @@ async function readMarket(marketAddress, blockTag = "latest") {
       throw new Error(`Invalid ${field}: outside accepted numeric range`);
     }
   }
+  const isResolvedSymbol = value => typeof value === "string" &&
+    value.trim().length > 0 && value.trim().toUpperCase() !== "UNKNOWN";
+  const symbol = isResolvedSymbol(underlyingSymbol)
+    ? underlyingSymbol.trim()
+    : isResolvedSymbol(vTokenSymbol) ? vTokenSymbol.trim() : "UNKNOWN";
+
   return {
     address,
-    symbol: underlyingSymbol || vTokenSymbol || "UNKNOWN",
+    symbol,
     vTokenSymbol,
     underlyingAddress: underlyingResult,
     underlyingDecimals,
