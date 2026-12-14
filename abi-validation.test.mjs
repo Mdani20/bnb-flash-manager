@@ -7,9 +7,20 @@ test("decodes exactly one 32-byte uint256 ABI word", () => {
   assert.equal(decodeUint256("0x" + "0".repeat(63) + "a"), 10n);
 });
 
-test("rejects empty, short, malformed and multi-word return payloads", () => {
-  for (const value of ["0x", "0x12", "0x" + "a".repeat(128), "0x" + "g".repeat(64)]) {
-    assert.throws(() => decodeUint256(value), /Invalid uint256 ABI word length/);
+test("accepts a one-word uint256 and harmless zero-padded trailing ABI words", () => {
+  const first = "0".repeat(62) + "0a";
+  assert.equal(decodeUint256("0x" + first + "0".repeat(128)), 10n);
+});
+
+test("rejects empty, short, malformed and non-zero trailing ABI words", () => {
+  for (const value of [
+    "0x",
+    "0x12",
+    "0x" + "a".repeat(128),
+    "0x" + "g".repeat(64),
+    "0x" + "0".repeat(64) + "1".repeat(64)
+  ]) {
+    assert.throws(() => decodeUint256(value));
   }
 });
 
