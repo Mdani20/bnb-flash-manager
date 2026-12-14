@@ -1,4 +1,4 @@
-import { readAccruedAccountPositions } from "./liquidation-engine.js";
+import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -188,7 +188,7 @@ async function scanCandidateHealth(env, limit, offset) {
   let shortfall = 0;
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
-  let shortfallAccountsWithDebt = 0;
+  let shortfallAccountsWithDebtAndCollateral = 0;
   const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
   for (const row of candidates) {
@@ -228,16 +228,14 @@ async function scanCandidateHealth(env, limit, offset) {
       errors++;
       continue;
     }
-    const debtPositions = positionSnapshot.positions.filter(position => BigInt(position.borrowBalanceRaw) > 0n);
-    const collateralPositions = positionSnapshot.positions.filter(position => BigInt(position.underlyingBalanceRaw) > 0n);
-    const hasDebt = debtPositions.length > 0;
-    const hasCollateral = collateralPositions.length > 0;
+    const positionSummary = summarizeAccruedPositions(positionSnapshot.positions);
+    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = positionSummary;
     const status = accountShortfall > 0n ? "shortfall" : "healthy";
     await env.DB.prepare(
       "INSERT OR REPLACE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
       "VALUES(?,?,?,?,?,?)"
     ).bind(
-      address, safeBlock, debtPositions.length, collateralPositions.length,
+      address, safeBlock, debtMarketCount, collateralMarketCount,
       JSON.stringify(positionSnapshot.positions), now
     ).run();
     await env.DB.prepare(
@@ -254,7 +252,7 @@ async function scanCandidateHealth(env, limit, offset) {
     if (hasCollateral) accountsWithCollateral++;
     if (status === "shortfall") {
       shortfall++;
-      if (hasDebt) shortfallAccountsWithDebt++;
+      if (hasDebtAndCollateral) shortfallAccountsWithDebtAndCollateral++;
     }
   }
   return {
@@ -270,7 +268,7 @@ async function scanCandidateHealth(env, limit, offset) {
     shortfallAccounts: shortfall,
     accountsWithDebt,
     accountsWithCollateral,
-    shortfallAccountsWithDebt,
+    shortfallAccountsWithDebtAndCollateral,
     note: "Only accounts with a same-block accrued debt position and a positive Comptroller shortfall are returned as debt liquidation candidates. This remains a screening result, not transaction authorization or profitability proof."
   };
 }
@@ -402,7 +400,7 @@ export default {
           "p.debt_market_count,p.collateral_market_count,p.positions_json " +
           "FROM indexed_account_health h JOIN indexed_account_positions p " +
           "ON p.address=h.address AND p.block_number=h.block_number " +
-          "WHERE h.health_status='shortfall' AND p.debt_market_count>0 " +
+          "WHERE h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
           "ORDER BY h.block_number DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. This is still not final transaction authorization or profitability proof." });
