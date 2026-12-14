@@ -269,7 +269,7 @@ async function scanCandidateHealth(env, limit, offset) {
     accountsWithDebt,
     accountsWithCollateral,
     shortfallAccountsWithDebtAndCollateral,
-    note: "Only accounts with a same-block accrued debt position and a positive Comptroller shortfall are returned as debt liquidation candidates. This remains a screening result, not transaction authorization or profitability proof."
+    note: "Only accounts with same-block accrued debt and collateral positions plus a positive Comptroller shortfall are returned as debt candidates. The Comptroller shortfall view may use stored market accounting while position reads simulate accrual; re-evaluate with transaction-level state before acting. This is screening only, not authorization or profitability proof."
   };
 }
 
