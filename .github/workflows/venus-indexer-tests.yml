@@ -31,6 +31,7 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-market-inspector.js
           node --experimental-default-type=module --check indexer/market-start-blocks.js
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
+          node --experimental-default-type=module --check indexer/historical-backfill-batched.mjs
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
       - name: Read-only BNB Core Unitroller verification
