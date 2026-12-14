@@ -61,14 +61,12 @@ for (const market of markets) {
   const underlying = "0x" + underlyingResult.slice(-40).toLowerCase();
   if (/^0x0{40}$/.test(underlying)) throw new Error(market.symbol + " unexpectedly has zero underlying address");
 
-  const [cashHex, borrowsHex, reservesHex, supplyHex, vTokenDecimalsHex, underlyingDecimalsHex] = await Promise.all([
-    call(market.address, selectors.cash, blockTag),
-    call(market.address, selectors.borrows, blockTag),
-    call(market.address, selectors.reserves, blockTag),
-    call(market.address, selectors.totalSupply, blockTag),
-    call(market.address, selectors.decimals, blockTag),
-    call(underlying, selectors.decimals, blockTag)
-  ]);
+  const cashHex = await call(market.address, selectors.cash, blockTag);
+  const borrowsHex = await call(market.address, selectors.borrows, blockTag);
+  const reservesHex = await call(market.address, selectors.reserves, blockTag);
+  const supplyHex = await call(market.address, selectors.totalSupply, blockTag);
+  const vTokenDecimalsHex = await call(market.address, selectors.decimals, blockTag);
+  const underlyingDecimalsHex = await call(underlying, selectors.decimals, blockTag);
   const cash = asUint(cashHex);
   const borrows = asUint(borrowsHex);
   const reserves = asUint(reservesHex);
