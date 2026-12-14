@@ -70,6 +70,21 @@ const core = apiRows.filter(m =>
 const coreAddresses = new Set(core.map(m => m.address.toLowerCase()));
 const missingFromD1 = [...coreAddresses].filter(address => !addresses.has(address));
 const notInCurrentApi = [...addresses].filter(address => !coreAddresses.has(address));
+const unknownCoreRows = rows.filter(row =>
+  coreAddresses.has(String(row.address || "").toLowerCase()) &&
+  (!row.symbol || String(row.symbol).toUpperCase() === "UNKNOWN")
+);
+const zeroCoreRows = rows.filter(row => {
+  const address = String(row.address || "").toLowerCase();
+  return coreAddresses.has(address) &&
+    row.totalBorrows !== null && row.totalBorrows !== undefined &&
+    row.totalSupplyUnderlying !== null && row.totalSupplyUnderlying !== undefined &&
+    row.liquidity !== null && row.liquidity !== undefined &&
+    Number(row.totalBorrows) === 0 &&
+    Number(row.totalSupplyUnderlying) === 0 &&
+    Number(row.liquidity) === 0;
+});
+const invalidMarketAddresses = [...new Set(invalidRows.map(row => row.address))];
 
 const report = {
   status: invalidRows.length ? "data_quality_failed" : "read_only_audit_passed",
@@ -79,7 +94,11 @@ const report = {
   currentVenusCoreListedCount: coreAddresses.size,
   unknownSymbolRows: unknownSymbols,
   allZeroMetricRows: zeroMetricRows,
-  invalidDataRows: invalidRows.length,
+  invalidMetricIssues: invalidRows.length,
+  invalidMarketCount: invalidMarketAddresses.length,
+  invalidMarketAddresses,
+  unknownCurrentCoreMarketCount: unknownCoreRows.length,
+  zeroCurrentCoreMarketCount: zeroCoreRows.length,
   missingCurrentCoreMarketsFromD1: missingFromD1,
   storedMarketsNotInCurrentCoreApi: notInCurrentApi,
   unverifiedRows: rows.filter(row => row.dataQuality === "unverified").length,
@@ -90,4 +109,5 @@ const report = {
   note: "Read-only audit only. Extra D1 rows are reported, never deleted. This check does not prove borrower-indexing coverage."
 };
 console.log(JSON.stringify(report, null, 2));
-if (invalidRows.length || missingFromD1.length) process.exitCode = 2;
+if (invalidMarketAddresses.length || missingFromD1.length ||
+    unknownCoreRows.length || zeroCoreRows.length) process.exitCode = 2;
