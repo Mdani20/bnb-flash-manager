@@ -354,6 +354,9 @@ async function main() {
     finalized = Math.max(0, latest - depth);
   }
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
+  if (manifest.status !== "verified" || manifest.pinMethod !== "finalized") {
+    throw new Error("Historical backfill requires a verified manifest pinned to a finalized block");
+  }
   const manifestPin = Number(manifest.pinnedBlock);
   if (!Number.isSafeInteger(manifestPin) || manifestPin < 1) {
     throw new Error("Manifest must contain a valid pinnedBlock");
