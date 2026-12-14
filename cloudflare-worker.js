@@ -33,8 +33,10 @@ function decodeAbiString(value) {
 }
 
 function decodeUint(value) {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value) || value === "0x") {
-    throw new Error("Invalid uint256 RPC result");
+  // A Solidity uint256 return is exactly one 32-byte ABI word.
+  // Reject multi-word/malformed payloads instead of interpreting them as one giant integer.
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    throw new Error("Invalid uint256 ABI word length");
   }
   return BigInt(value);
 }
