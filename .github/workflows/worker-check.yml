@@ -7,6 +7,8 @@ on:
       - "indexer/worker.js"
       - "market-data-quality.js"
       - "market-data-quality.test.mjs"
+      - "abi-validation.js"
+      - "abi-validation.test.mjs"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -27,5 +29,5 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
-      - name: Test market data quality safeguards
-        run: node --experimental-default-type=module --test market-data-quality.test.mjs
+      - name: Test market data quality and ABI decoding safeguards
+        run: node --experimental-default-type=module --test market-data-quality.test.mjs abi-validation.test.mjs
