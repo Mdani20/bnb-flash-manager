@@ -126,7 +126,14 @@ test("event topic constants match canonical Venus VToken ABI signatures", () => 
   const toHex = value => "0x" + Array.from(new TextEncoder().encode(value), byte =>
     byte.toString(16).padStart(2, "0")
   ).join("");
+  const mismatches = [];
   for (const [name, signature] of Object.entries(signatures)) {
-    assert.equal(venusKeccak256Hex(toHex(signature)), EVENT_TOPICS[name], name + " topic mismatch");
+    const actual = venusKeccak256Hex(toHex(signature));
+    if (actual !== EVENT_TOPICS[name]) mismatches.push({
+      name,
+      expectedInCode: EVENT_TOPICS[name],
+      canonicalFromSignature: actual
+    });
   }
+  assert.deepEqual(mismatches, [], "VToken event topic mismatches: " + JSON.stringify(mismatches));
 });
