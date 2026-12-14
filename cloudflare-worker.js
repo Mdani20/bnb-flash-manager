@@ -753,11 +753,13 @@ export default {
         ).bind(paymentId).first();
         if (!intent) return json({ error: "Payment intent not found" }, 404);
         if (intent.status === "paid") {
+          const referralCode = await ensureReferralCode(env, intent.wallet);
           return json({
             status: "already_verified",
             payment_id: paymentId,
             wallet: intent.wallet,
-            tx_hash: intent.tx_hash || null
+            tx_hash: intent.tx_hash || null,
+            referral_code: referralCode
           });
         }
         if (intent.status !== "pending") {
@@ -848,7 +850,18 @@ export default {
           `).bind(intent.wallet, intent.plan_id, expiresAt, paidAt, durationSeconds),
           env.DB.prepare(
             "UPDATE payment_intents SET status = 'paid' WHERE payment_id = ? AND status = 'processing' AND tx_hash = ? AND changes() = 1"
-          ).bind(paymentId, txHash)
+          ).bind(paymentId, txHash),
+          env.DB.prepare(`
+            INSERT OR IGNORE INTO membership_referrals
+              (referred_wallet, referrer_wallet, referral_code, payment_id, created_at)
+            SELECT referred_wallet, referrer_wallet, referral_code, payment_id, ?
+            FROM membership_payment_referrals
+            WHERE payment_id = ?
+              AND EXISTS (
+                SELECT 1 FROM payment_intents
+                WHERE payment_id = ? AND status = 'paid' AND tx_hash = ?
+              )
+          `).bind(paidAt, paymentId, paymentId, txHash)
         ];
         await env.DB.batch(statements);
         const settledIntent = await env.DB.prepare(
@@ -856,16 +869,6 @@ export default {
         ).bind(paymentId).first();
         if (settledIntent?.status !== "paid" || settledIntent.tx_hash !== txHash) {
           return json({ error: "Payment intent was already claimed or could not be applied" }, 409);
-        }
-        const referral = await env.DB.prepare(
-          "SELECT referred_wallet, referrer_wallet, referral_code FROM membership_payment_referrals WHERE payment_id = ?"
-        ).bind(paymentId).first();
-        if (referral) {
-          await env.DB.prepare(`
-            INSERT OR IGNORE INTO membership_referrals
-              (referred_wallet, referrer_wallet, referral_code, payment_id, created_at)
-            VALUES (?, ?, ?, ?, ?)
-          `).bind(referral.referred_wallet, referral.referrer_wallet, referral.referral_code, paymentId, paidAt).run();
         }
         const member = await env.DB.prepare(
           "SELECT wallet, plan_id, status, expires_at, created_at FROM members WHERE wallet = ?"
