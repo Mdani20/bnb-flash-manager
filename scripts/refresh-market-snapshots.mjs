@@ -37,7 +37,7 @@ while (total === null || offset < total) {
   failed += Number(body.markets_failed || 0);
   if (Array.isArray(body.failures)) failureRows.push(...body.failures.map(item => ({
     address: item.address,
-    reason: item.reason
+    reason: item.reason || item.error || item.message || "unknown refresh error"
   })));
 
   console.log(JSON.stringify({
