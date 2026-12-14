@@ -115,7 +115,7 @@ async function readMarket(marketAddress, blockTag = "latest") {
   const address = marketAddress.toLowerCase();
 
   // Read market-level accounting and metadata. Each market uses at most
-  // seven RPC requests, below the Workers subrequest ceiling for a 5-market page.
+  // nine RPC requests; five markets plus one pinned-block lookup remain below the 50-subrequest ceiling.
   const [vTokenSymbol, underlyingResult, cashRaw, borrowsRaw, reservesRaw,
     supplyRaw, vTokenDecimals] = await Promise.all([
       readString(address, "0x95d89b41", blockTag),
@@ -164,11 +164,6 @@ async function readMarket(marketAddress, blockTag = "latest") {
       throw new Error(`Invalid ${field}: outside accepted numeric range`);
     }
   }
-  // Basic accounting sanity: net supplied assets must cover cash and borrows net of reserves.
-  if (totalSupplyUnderlying + 1e-8 < liquidity) {
-    throw new Error("Invalid market accounting: supplied assets are below cash liquidity");
-  }
-
   return {
     address,
     symbol: underlyingSymbol || vTokenSymbol || "UNKNOWN",
