@@ -4,7 +4,7 @@ import { validateManifest, verifyMarketDeployment } from "./historical-backfill.
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
 
 const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed|HTTP 5\d\d/i;
-const RANGE_LIMIT = /HTTP 413|\\b413\\b|payload too large|request entity too large|range too large|block range|too many results|response size|query returned more than|too many logs|result.*too large|exceeds?.*range/i;
+const RANGE_LIMIT = /HTTP 413|413|payload too large|request entity too large|range too large|block range|too many results|response size|query returned more than|too many logs|result.*too large|exceeds?.*range/i;
 const ADDRESS_LIMIT = /too many addresses|address array.*limit|maximum.*addresses|cannot unmarshal array.*address|invalid.*address array/i;
 const hexBlock = value => "0x" + value.toString(16);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
