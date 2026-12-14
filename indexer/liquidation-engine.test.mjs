@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics, readCoreMarketPrices } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics, readCoreMarketPrices, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
@@ -227,4 +227,20 @@ test("reads Core oracle prices at the same explicit block and rejects zero price
   rpc:async(_m,p)=>p[0].to===comptroller ? "0x"+addr(oracle) : "0x"+word(0),
   comptroller,markets:[marketA],blockTag
  }),/zero price/);
+});
+
+
+test("classifies actual accrued debt and collateral separately from event participation", () => {
+ const result=summarizeAccruedPositions([
+  {borrowBalanceRaw:"0",underlyingBalanceRaw:"100"},
+  {borrowBalanceRaw:"25",underlyingBalanceRaw:"0"},
+  {borrowBalanceRaw:"50",underlyingBalanceRaw:"75"}
+ ]);
+ assert.equal(result.debtMarketCount,2);
+ assert.equal(result.collateralMarketCount,2);
+ assert.equal(result.hasDebt,true);
+ assert.equal(result.hasCollateral,true);
+ assert.equal(result.hasDebtAndCollateral,true);
+ assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
+ assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
 });
