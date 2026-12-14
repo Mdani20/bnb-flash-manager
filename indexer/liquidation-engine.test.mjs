@@ -193,10 +193,12 @@ test("opportunity economics rejects mismatched blocks and missing oracle prices"
   blockTag:"0xabc",pairBlockTag:"0xabc",priceBlockTag:"0xabc",exchangeRateBlockTag:"0xabc",
   repayAmountRaw:"1",liquidatorSeizeTokensRaw:"1",borrowedPriceMantissa:"1",
   collateralPriceMantissa:"1",collateralExchangeRateMantissa:"1",
-  flashFeeUsdWad:"0",gasCostUsdWad:"0"
+  flashFeeUsdWad:"0",gasCostUsdWad:"0",swapFeeUsdWad:"0",slippageUsdWad:"0"
  };
  assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/one pinned block/);
  assert.throws(()=>calculateOpportunityEconomics({...base,borrowedPriceMantissa:"0"}),/must be positive/);
+ const {swapFeeUsdWad, ...missingCost}=base;
+ assert.throws(()=>calculateOpportunityEconomics(missingCost),/cost estimates must all be supplied explicitly/);
 });
 
 
