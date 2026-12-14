@@ -7,6 +7,29 @@ if (confirmation !== "REFRESH_MARKETS") {
 }
 if (!token) throw new Error("GitHub Actions secret INGEST_TOKEN is not configured");
 
+// Verify the patched Worker is live before the first write. This prevents
+// accidentally refreshing D1 with the old decoder or unpinned read path.
+const [healthResponse, dbResponse, marketResponse] = await Promise.all([
+  fetch(workerUrl + "/health", { signal: AbortSignal.timeout(15000) }),
+  fetch(workerUrl + "/db-status", { signal: AbortSignal.timeout(15000) }),
+  fetch(workerUrl + "/markets?limit=1&page=0", { signal: AbortSignal.timeout(15000) })
+]);
+if (!healthResponse.ok || !dbResponse.ok || !marketResponse.ok) {
+  throw new Error("Production Worker preflight failed; no D1 writes attempted");
+}
+const health = await healthResponse.json();
+const db = await dbResponse.json();
+const marketPreflight = await marketResponse.json();
+if (health.status !== "ok" || db.status !== "ok" || db.database !== "connected") {
+  throw new Error("Worker health or D1 connection is not ready; no D1 writes attempted");
+}
+if (!Array.isArray(marketPreflight.markets) ||
+    !marketPreflight.data_quality ||
+    !marketPreflight.markets[0] ||
+    !Object.prototype.hasOwnProperty.call(marketPreflight.markets[0], "dataQuality")) {
+  throw new Error("Patched market-quality API is not deployed; no D1 writes attempted");
+}
+
 const venusApi = await fetch("https://api.venus.io/markets?chainId=56&limit=100&page=0", {
   signal: AbortSignal.timeout(20000)
 });
