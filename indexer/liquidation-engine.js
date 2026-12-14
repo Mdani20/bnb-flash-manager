@@ -415,3 +415,30 @@ export async function readCoreMarketPrices({ rpc, comptroller, markets, blockTag
     prices
   };
 }
+
+
+// Distinguishes event-derived accounts from accounts with actual accrued positions.
+export function summarizeAccruedPositions(positions) {
+  if (!Array.isArray(positions)) throw new Error("Accrued positions must be an array");
+  let debtMarketCount = 0;
+  let collateralMarketCount = 0;
+  for (const position of positions) {
+    let debt, collateral;
+    try {
+      debt = BigInt(position?.borrowBalanceRaw);
+      collateral = BigInt(position?.underlyingBalanceRaw);
+    } catch {
+      throw new Error("Position contains missing or invalid raw balances");
+    }
+    if (debt < 0n || collateral < 0n) throw new Error("Position balances cannot be negative");
+    if (debt > 0n) debtMarketCount++;
+    if (collateral > 0n) collateralMarketCount++;
+  }
+  return {
+    debtMarketCount,
+    collateralMarketCount,
+    hasDebt: debtMarketCount > 0,
+    hasCollateral: collateralMarketCount > 0,
+    hasDebtAndCollateral: debtMarketCount > 0 && collateralMarketCount > 0
+  };
+}
