@@ -12,6 +12,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function createPacedRpc(rpcUrl, options = {}) {
   const minInterval = Math.max(100, Math.min(5000, Number(options.minIntervalMs || 600)));
   const maxRetries = Math.max(0, Math.min(8, Number(options.maxRetries ?? 5)));
+  const fetchImpl = options.fetchImpl || fetch;
   let requestId = 0;
   let lastStartedAt = 0;
 
@@ -22,7 +23,7 @@ export function createPacedRpc(rpcUrl, options = {}) {
       lastStartedAt = Date.now();
 
       try {
-        const response = await fetch(rpcUrl, {
+        const response = await fetchImpl(rpcUrl, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
