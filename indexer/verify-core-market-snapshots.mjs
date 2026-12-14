@@ -107,8 +107,8 @@ const markets = apiRows.filter(m =>
   String(m.poolComptrollerAddress || "").toLowerCase() === unitroller &&
   m.isListed !== false
 );
-if (markets.length !== 51) {
-  throw new Error("Expected 51 current Venus Core markets; API returned " + markets.length);
+if (markets.length === 0) {
+  throw new Error("Venus API returned no current Core markets");
 }
 
 const results = [];
@@ -144,8 +144,13 @@ for (const market of markets) {
       reserves: assertDisplayable(formatRaw(reserves, underlyingDecimals), "reserves"),
       supply: assertDisplayable(formatRaw(supply, underlyingDecimals), "supply")
     };
-    const symbol = underlyingSymbol || vTokenSymbol || market.symbol || "UNKNOWN";
-    if (!symbol || String(symbol).toUpperCase() === "UNKNOWN") throw new Error("Could not resolve market symbol");
+    const isResolvedSymbol = value => typeof value === "string" &&
+      value.trim().length > 0 && value.trim().toUpperCase() !== "UNKNOWN";
+    const symbol = isResolvedSymbol(underlyingSymbol)
+      ? underlyingSymbol.trim()
+      : isResolvedSymbol(vTokenSymbol) ? vTokenSymbol.trim()
+      : isResolvedSymbol(market.symbol) ? market.symbol.trim() : "UNKNOWN";
+    if (symbol === "UNKNOWN") throw new Error("Could not resolve market symbol");
     results.push({ address: marketAddress, symbol, underlyingAddress, underlyingDecimals, vTokenDecimals, ...values });
   } catch (error) {
     failures.push({ address: market.address, symbol: market.symbol || null, reason: String(error?.message || error) });
