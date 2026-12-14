@@ -1,0 +1,56 @@
+name: Venus historical borrower event backfill (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN_FULL_READONLY_BACKFILL to authorize the long read-only scan
+        required: true
+        type: string
+      chunk_blocks:
+        description: Initial block window per batch; adaptive splitting applies if provider limits the range
+        required: true
+        default: "1000000"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  backfill:
+    if: ${{ inputs.confirm == 'RUN_FULL_READONLY_BACKFILL' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download verified 51-market deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          run-id: 49325532101
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+      - name: Verify manifest and run resumable batched historical log backfill
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+        run: |
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --checkpoint artifacts/venus-historical-backfill.checkpoint.json \
+            --chunk-blocks "${{ inputs.chunk_blocks }}" \
+            --output artifacts/venus-historical-backfill.json
+      - name: Upload historical candidate and checkpoint artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-historical-backfill-output
+          path: |
+            artifacts/venus-historical-backfill.json
+            artifacts/venus-historical-backfill.checkpoint.json
+          if-no-files-found: error
+          retention-days: 30
