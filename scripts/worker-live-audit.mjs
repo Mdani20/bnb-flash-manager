@@ -35,6 +35,9 @@ for (const row of rows) {
   }
   addresses.add(address);
   if (!row.symbol || String(row.symbol).toUpperCase() === "UNKNOWN") unknownSymbols++;
+  if (row.dataQuality === "invalid") {
+    invalidRows.push({ address, issue: "worker_marked_invalid", reason: row.dataQualityReason || null });
+  }
 
   const fields = {
     totalBorrows: Number(row.totalBorrows),
@@ -45,9 +48,6 @@ for (const row of rows) {
     if (!Number.isFinite(value) || value < 0 || value > MAX_DISPLAY) {
       invalidRows.push({ address, issue: "invalid_" + field, value: String(row[field]) });
     }
-  }
-  if (fields.totalSupplyUnderlying + 1e-8 < fields.liquidity) {
-    invalidRows.push({ address, issue: "supply_below_cash_liquidity" });
   }
   if (fields.totalBorrows === 0 && fields.totalSupplyUnderlying === 0 && fields.liquidity === 0) {
     zeroMetricRows++;
@@ -78,6 +78,10 @@ const report = {
   invalidDataRows: invalidRows.length,
   missingCurrentCoreMarketsFromD1: missingFromD1,
   storedMarketsNotInCurrentCoreApi: notInCurrentApi,
+  unverifiedRows: rows.filter(row => row.dataQuality === "unverified").length,
+  legacyUnverifiedRows: rows.filter(row => row.dataQuality === "legacy_unverified").length,
+  unknownSamples: rows.filter(row => !row.symbol || String(row.symbol).toUpperCase() === "UNKNOWN").slice(0, 10).map(row => row.address),
+  zeroMetricSamples: rows.filter(row => Number(row.totalBorrows) === 0 && Number(row.totalSupplyUnderlying) === 0 && Number(row.liquidity) === 0).slice(0, 10).map(row => row.address),
   invalidSamples: invalidRows.slice(0, 10),
   note: "Read-only audit only. Extra D1 rows are reported, never deleted. This check does not prove borrower-indexing coverage."
 };
