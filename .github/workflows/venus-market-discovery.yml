@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "engineering/indexer-hardening"
+      - "fix/archive-rpc-diagnostics"
     paths:
       - "indexer/market-start-blocks.js"
       - "indexer/discover-market-start-blocks.mjs"
