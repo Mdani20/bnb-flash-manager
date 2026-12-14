@@ -322,3 +322,61 @@ export async function readAccruedAccountPositions(args) {
     positions:accruedPositions
   };
 }
+
+
+// Converts a same-block, borrower-aware liquidation pair into USD-WAD economics.
+// Oracle prices use Venus' 36-underlying-decimal scaling; amountRaw * price / 1e18
+// therefore yields USD in 1e18 units. Costs must already be quoted in USD-WAD.
+export function calculateOpportunityEconomics({
+  blockTag, pairBlockTag, priceBlockTag, exchangeRateBlockTag,
+  repayAmountRaw, liquidatorSeizeTokensRaw,
+  borrowedPriceMantissa, collateralPriceMantissa,
+  collateralExchangeRateMantissa,
+  flashFeeUsdWad, gasCostUsdWad, swapFeeUsdWad = "0",
+  slippageUsdWad = "0", minimumProfitUsdWad = "0"
+}) {
+  if (typeof blockTag !== "string" || !/^0x[0-9a-f]+$/i.test(blockTag) ||
+      pairBlockTag !== blockTag || priceBlockTag !== blockTag || exchangeRateBlockTag !== blockTag) {
+    throw new Error("Liquidation pair, oracle prices and exchange rate must share one pinned block");
+  }
+  const inputs = {
+    repay: BigInt(repayAmountRaw),
+    seized: BigInt(liquidatorSeizeTokensRaw),
+    borrowedPrice: BigInt(borrowedPriceMantissa),
+    collateralPrice: BigInt(collateralPriceMantissa),
+    exchangeRate: BigInt(collateralExchangeRateMantissa),
+    flashFee: BigInt(flashFeeUsdWad),
+    gasCost: BigInt(gasCostUsdWad),
+    swapFee: BigInt(swapFeeUsdWad),
+    slippage: BigInt(slippageUsdWad),
+    minimum: BigInt(minimumProfitUsdWad)
+  };
+  if (Object.values(inputs).some(value => value < 0n) ||
+      inputs.repay === 0n || inputs.borrowedPrice === 0n ||
+      inputs.collateralPrice === 0n || inputs.exchangeRate === 0n) {
+    throw new Error("Repay, prices and exchange rate must be positive; costs cannot be negative");
+  }
+  const collateralUnderlyingRaw = inputs.seized * inputs.exchangeRate / WAD;
+  const grossRevenueUsdWad = collateralUnderlyingRaw * inputs.collateralPrice / WAD;
+  const repayValueUsdWad = inputs.repay * inputs.borrowedPrice / WAD;
+  const netProfitUsdWad = grossRevenueUsdWad - repayValueUsdWad -
+    inputs.flashFee - inputs.gasCost - inputs.swapFee - inputs.slippage;
+  return {
+    blockTag,
+    collateralUnderlyingRaw: collateralUnderlyingRaw.toString(),
+    grossRevenueUsdWad: grossRevenueUsdWad.toString(),
+    repayValueUsdWad: repayValueUsdWad.toString(),
+    flashFeeUsdWad: inputs.flashFee.toString(),
+    gasCostUsdWad: inputs.gasCost.toString(),
+    swapFeeUsdWad: inputs.swapFee.toString(),
+    slippageUsdWad: inputs.slippage.toString(),
+    netProfitUsdWad: netProfitUsdWad.toString(),
+    minimumProfitUsdWad: inputs.minimum.toString(),
+    eligibleForFurtherChecks: netProfitUsdWad > 0n && netProfitUsdWad >= inputs.minimum,
+    limitations: [
+      "All market reads and the liquidation pair must be from the same pinned block.",
+      "Flash fee, gas, swap fee and slippage are externally supplied USD-WAD estimates; this function does not fetch quotes or execute a transaction.",
+      "The result is a screening estimate, not proof of transaction-level profitability or liquidation authorization."
+    ]
+  };
+}
