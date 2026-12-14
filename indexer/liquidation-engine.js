@@ -380,3 +380,38 @@ export function calculateOpportunityEconomics({
     ]
   };
 }
+
+
+// Reads the live Core oracle address and all requested vToken prices at one block.
+// Venus oracle prices are USD mantissas scaled to 36-underlying-decimal precision.
+export async function readCoreMarketPrices({ rpc, comptroller, markets, blockTag }) {
+  if (typeof rpc !== "function" || !/^0x[0-9a-fA-F]{40}$/.test(comptroller || "")) {
+    throw new Error("RPC and a valid Core Comptroller address are required");
+  }
+  if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed blockTag is required");
+  if (!Array.isArray(markets) || markets.length === 0) throw new Error("At least one vToken market is required");
+  const oracleHex = await ethCall(rpc, comptroller, selector("oracle()"), blockTag);
+  const oracle = addressWord(oracleHex, 0).toLowerCase();
+  if (oracle === "0x0000000000000000000000000000000000000000") {
+    throw new Error("Core Comptroller returned a zero oracle address");
+  }
+  const unique = [...new Set(markets.map(market => {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(market || "")) throw new Error("Invalid vToken market address");
+    return market.toLowerCase();
+  }))];
+  const prices = {};
+  for (const market of unique) {
+    const data = selector("getUnderlyingPrice(address)") + encodeAddress(market);
+    const price = word(await ethCall(rpc, oracle, data, blockTag), 0);
+    if (price <= 0n) throw new Error("Oracle returned zero price for " + market);
+    prices[market] = price.toString();
+  }
+  return {
+    chainId: 56,
+    comptroller: comptroller.toLowerCase(),
+    oracle,
+    blockTag,
+    priceScale: "USD mantissa scaled to 36-underlying-decimal precision",
+    prices
+  };
+}
