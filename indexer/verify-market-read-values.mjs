@@ -43,7 +43,8 @@ const asUint = (name, value) => {
     throw new Error(name + " is not a single uint256 ABI word; selector=" +
       (selectors[name] || "n/a") + "; hexLength=" +
       (typeof value === "string" ? value.length : "non-string") +
-      "; prefix=" + (typeof value === "string" ? value.slice(0, 42) : "n/a"));
+      "; words=" + (typeof value === "string" && value.startsWith("0x")
+        ? (value.slice(2).match(/.{1,64}/g) || []).join("|") : "n/a"));
   }
   return BigInt(value);
 };
