@@ -19,7 +19,9 @@ const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
 const RPC_URLS = [...new Set([...configured, ...DEFAULT_RPC_URLS])];
 let requestId = 0;
 let lastRpcStartedAt = 0;
-const RPC_MIN_INTERVAL_MS = Math.max(100, Math.min(5000, Number(process.env.RPC_MIN_INTERVAL_MS || 600)));
+const configuredRpcInterval = Number(process.env.RPC_MIN_INTERVAL_MS || 600);
+const RPC_MIN_INTERVAL_MS = Number.isFinite(configuredRpcInterval)
+  ? Math.max(100, Math.min(5000, configuredRpcInterval)) : 600;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitForRpcSlot() {
@@ -83,7 +85,7 @@ async function rpc(method, params) {
   if (method === "eth_getCode" && rateLimited) {
     throw new Error(
       "Archive RPC providers rate-limited historical eth_getCode. The discovery job now paces requests and retries 429 responses; " +
-      "if this persists, lower RPC_MIN_INTERVAL_MS only after checking provider quota or use a higher-throughput archive tier. " +
+      "if this persists, increase RPC_MIN_INTERVAL_MS or use a higher-throughput archive tier. " +
       "Provider diagnostics: " + failures.join(" | ")
     );
   }
