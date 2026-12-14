@@ -71,19 +71,22 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
     return logs;
   } catch (error) {
-    if (RANGE_LIMIT.test(String(error?.message || error)) &&
-        fromBlock < toBlock && depth < 32) {
-      stats.rangeSplits++;
-      const middle = Math.floor((fromBlock + toBlock) / 2);
-      const left = await getLogsAdaptive(rpc, marketList, fromBlock, middle, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, marketList, middle + 1, toBlock, stats, depth + 1);
-      return left.concat(right);
-    }
-    if (ADDRESS_LIMIT.test(String(error?.message || error)) && marketList.length > 1 && depth < 32) {
+    const message = String(error?.message || error);
+    // A 413 can be caused by a dense multi-address result, not only by block span.
+    // Reduce the address set first; split block ranges only after reaching one market.
+    if ((ADDRESS_LIMIT.test(message) || RANGE_LIMIT.test(message)) &&
+        marketList.length > 1 && depth < 32) {
       stats.addressSplits++;
       const middle = Math.floor(marketList.length / 2);
       const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, depth + 1);
       const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, depth + 1);
+      return left.concat(right);
+    }
+    if (RANGE_LIMIT.test(message) && fromBlock < toBlock && depth < 32) {
+      stats.rangeSplits++;
+      const middle = Math.floor((fromBlock + toBlock) / 2);
+      const left = await getLogsAdaptive(rpc, marketList, fromBlock, middle, stats, depth + 1);
+      const right = await getLogsAdaptive(rpc, marketList, middle + 1, toBlock, stats, depth + 1);
       return left.concat(right);
     }
     throw error;
@@ -135,7 +138,9 @@ export async function scanMarketsBatchRange(rpc, markets, fromBlock, toBlock) {
     marketState.logs++;
     marketState.eventCounts[eventName] = (marketState.eventCounts[eventName] || 0) + 1;
 
-    const participants = decodeVTokenEventAccounts(log, eventName);
+    // The emitting vToken contract is not a user account or borrower candidate.
+    const participants = decodeVTokenEventAccounts(log, eventName)
+      .filter(accountAddress => accountAddress !== marketAddress);
     for (const accountAddress of participants) {
       let account = accounts.get(accountAddress);
       if (!account) {
