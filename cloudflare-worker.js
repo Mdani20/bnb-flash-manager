@@ -489,7 +489,7 @@ export default {
         const centsToAmount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\\d+$/.test(text)) return null;
+          if (!/^\d+$/.test(text)) return null;
           try {
             const cents = BigInt(text);
             if (cents > 9000000000000000n) return null;
@@ -502,7 +502,7 @@ export default {
         const validBorrowerCount = value => {
           if (!(typeof value === "string" || typeof value === "number")) return null;
           const text = String(value).trim();
-          if (!/^\\d+$/.test(text)) return null;
+          if (!/^\d+$/.test(text)) return null;
           const count = Number(text);
           return Number.isSafeInteger(count) && count <= 1000000000 ? count : null;
         };
