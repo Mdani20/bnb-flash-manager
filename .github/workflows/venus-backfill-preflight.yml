@@ -40,8 +40,8 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 10000 \
-            --chunk-blocks 10000 \
+            --recent-blocks 1000 \
+            --chunk-blocks 1000 \
             --output artifacts/venus-batched-log-preflight.json
       - name: Upload read-only preflight report
         uses: actions/upload-artifact@v4
