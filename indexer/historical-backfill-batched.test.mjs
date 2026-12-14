@@ -70,7 +70,7 @@ test("batched adaptive scanner splits oversized block ranges", async () => {
     calls.push(filter);
     const start = Number(BigInt(filter.fromBlock));
     const end = Number(BigInt(filter.toBlock));
-    if (end - start > 1) throw new Error("block range too large");
+    if (end - start > 0) throw new Error("block range too large");
     return [];
   };
   const result = await scanMarketsBatchRange(rpc, [marketA, marketB], 2, 5);
@@ -158,11 +158,11 @@ test("batched checkpoint refuses a changed manifest", async () => {
   }
 });
 
-test("paced RPC retries 429 and never exposes the endpoint URL in errors", async () => {
+test("paced RPC retries 429 responses", async () => {
   let calls = 0;
   const fakeFetch = async () => {
     calls++;
-    if (calls === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "0" } });
+    if (calls === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "0.1" } });
     return new Response(JSON.stringify({ jsonrpc: "2.0", id: 2, result: "0x38" }), {
       status: 200, headers: { "content-type": "application/json" }
     });
