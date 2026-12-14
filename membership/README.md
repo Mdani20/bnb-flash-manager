@@ -16,9 +16,9 @@ Run `membership/migration-001-payment-intents.sql` in the D1 SQL Console for dat
 The migration:
 - Creates `payment_intents` and its indexes if they do not exist.
 - Inserts a requested plan only if it is missing.
-- Sets Basic active and Pro/Contributor inactive.
+- New plan rows receive the initial defaults: Basic active; Pro and Contributor inactive.
+- Existing plan rows, including admin-edited active flags, prices, durations and names, are preserved on every rerun.
 - Does not delete or truncate any table or row.
-- Does not overwrite existing plan names, prices or durations.
 
 After running it, verify:
 

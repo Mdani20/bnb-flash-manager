@@ -30,7 +30,5 @@ VALUES
   ('pro', 'Pro', '5', 30, 0),
   ('contributor', 'Contributor', '10', 30, 0);
 
--- Set only the initial availability flags; do not overwrite editable prices or durations.
-UPDATE membership_plans
-SET active = CASE WHEN id = 'basic' THEN 1 ELSE 0 END
-WHERE id IN ('basic', 'pro', 'contributor');
+-- Existing plan rows are intentionally left untouched on reruns.
+-- Initial active defaults apply only to rows inserted above.
