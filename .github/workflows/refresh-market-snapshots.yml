@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Preflight all current Venus Core market snapshots at one block (read-only)
+        env:
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: node --experimental-default-type=module indexer/verify-core-market-snapshots.mjs
       - name: Refresh all existing market rows in batches of five
         env:
           WORKER_URL: https://purple-resonance-8bf6.mohsendani20.workers.dev
