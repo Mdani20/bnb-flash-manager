@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اشتراک | BNB Flash Manager</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font-family:Tahoma,Arial;line-height:1.9;padding:20px}.wrap{max-width:900px;margin:auto}h1,h2{color:#63e6be}.card{background:#151f32;border:1px solid #2a3952;border-radius:14px;padding:18px;margin:14px 0}.muted{color:#aab8d0;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.plan{border:1px solid #35445f;border-radius:10px;padding:14px}.price{font-size:24px;color:#63e6be;font-weight:bold}label{display:block;margin:10px 0 5px;color:#b9c8df;font-size:13px}input,select{width:100%;padding:12px;background:#0b1220;color:#fff;border:1px solid #35445f;border-radius:8px}button{border:0;border-radius:8px;padding:11px 16px;margin:8px 4px 0 0;background:#168b75;color:#fff;font-weight:bold;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.secondary{background:#344761}.status{white-space:pre-wrap;color:#63e6be;margin-top:12px}.warn{border-right:3px solid #d7a84b;padding:10px;background:#201d18;color:#e7d6aa;font-size:13px;line-height:1.9}.mono{direction:ltr;text-align:left;overflow-wrap:anywhere;background:#0b1220;padding:10px;border-radius:8px}
+</style>
+</head>
+<body><main class="wrap">
+<h1>اشتراک BNB Flash Manager</h1>
+<p class="muted">پرداخت اشتراک با USDT روی شبکه BNB Smart Chain (BEP-20). فعال‌سازی فقط پس از تأیید تراکنش روی زنجیره انجام می‌شود.</p>
+<section class="card"><h2>پلن‌های اشتراک</h2><div id="plans" class="grid">در حال دریافت پلن‌ها…</div></section>
+<section class="card">
+<h2>خرید یا تمدید اشتراک</h2>
+<label for="wallet">آدرس کیف پول پرداخت‌کننده</label><input id="wallet" placeholder="0x..." autocomplete="off">
+<label for="plan">انتخاب پلن</label><select id="plan"><option value="">در حال بارگذاری…</option></select>
+<label for="referral">کد معرف (اختیاری)</label><input id="referral" maxlength="16" placeholder="مثلاً A1B2C3D4E5F60718" autocomplete="off">
+<button id="create">ایجاد درخواست پرداخت</button>
+<div id="payment" hidden class="card">
+<p>مبلغ دقیق: <b id="amount"></b> USDT</p>
+<p>آدرس دریافت:</p><div id="payto" class="mono"></div><button id="copyAddress" class="secondary">کپی آدرس دریافت</button>
+<p>شناسه پرداخت: <span id="paymentId" class="mono"></span></p>
+<p class="muted">از همان آدرس کیف پولی که بالا وارد کردید، مبلغ دقیق USDT را روی BNB Smart Chain ارسال کنید. برای گس تراکنش به BNB نیاز دارید.</p>
+<label for="tx">هش تراکنش (Transaction Hash)</label><input id="tx" placeholder="0x..." autocomplete="off">
+<button id="verify">بررسی تراکنش و فعال‌سازی</button>
+</div><div id="status" class="status"></div>
+</section>
+<section class="card">
+<h2>کد دعوت شما</h2>
+<p class="muted">پس از فعال شدن اشتراک، آدرس کیف پول را وارد کنید تا کد اختصاصی و تعداد معرفی‌های تأییدشده نمایش داده شود.</p>
+<label for="refWallet">آدرس کیف پول عضو</label><input id="refWallet" placeholder="0x..." autocomplete="off">
+<button id="loadReferral" class="secondary">نمایش کد معرف</button>
+<div id="refResult" class="status"></div>
+</section>
+<section class="warn">کد معرف فعلاً فقط برای ثبت و شمارش معرفی‌های واقعی استفاده می‌شود؛ تخفیف یا پاداش نقدی تعریف نشده است. عضویت به معنی سرمایه‌گذاری یا تضمین سود معاملاتی نیست. هیچ کلید خصوصی یا عبارت بازیابی وارد نکنید.</section>
+</main>
+<script>
+const API="https://purple-resonance-8bf6.mohsendani20.workers.dev";
+let currentPayment=null;
+const el=id=>document.getElementById(id);
+const show=(id,msg,error=false)=>{el(id).textContent=msg;el(id).style.color=error?"#ff8585":"#63e6be";};
+async function api(path,options={}){const r=await fetch(API+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({error:"پاسخ سرور معتبر نیست"}));if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d;}
+async function loadPlans(){try{const d=await api("/membership/plans");const active=(d.plans||[]).filter(p=>p.active&&p.configured);el("plans").replaceChildren();el("plan").replaceChildren();for(const p of d.plans||[]){const card=document.createElement("div");card.className="plan";const name=document.createElement("h3");name.textContent=p.name;const price=document.createElement("div");price.className="price";price.textContent=p.configured?p.price_usdt+" USDT":"قیمت تنظیم نشده";const duration=document.createElement("p");duration.textContent=p.billing_period_days+" روز";const state=document.createElement("p");state.className="muted";state.textContent=p.active?"قابل خرید":"فعلاً غیرفعال";card.append(name,price,duration,state);el("plans").append(card);if(p.active&&p.configured){const opt=document.createElement("option");opt.value=p.id;opt.textContent=p.name+" — "+p.price_usdt+" USDT / "+p.billing_period_days+" روز";el("plan").append(opt);}}if(!active.length)show("status","در حال حاضر پلن فعالی برای خرید وجود ندارد.",true);}catch(e){show("status","خطا در دریافت پلن‌ها: "+e.message,true);}}
+el("create").addEventListener("click",async()=>{el("create").disabled=true;show("status","در حال ایجاد درخواست پرداخت…");try{const d=await api("/membership/create-payment",{method:"POST",body:JSON.stringify({wallet:el("wallet").value.trim(),plan_id:el("plan").value,referral_code:el("referral").value.trim().toUpperCase()})});currentPayment=d;el("amount").textContent=d.amount_usdt;el("payto").textContent=d.pay_to;el("paymentId").textContent=d.payment_id;el("payment").hidden=false;show("status","درخواست پرداخت ایجاد شد. پس از ارسال مبلغ دقیق، هش تراکنش را وارد کنید.");}catch(e){show("status","خطا: "+e.message,true);}finally{el("create").disabled=false;}});
+el("copyAddress").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(el("payto").textContent);show("status","آدرس دریافت کپی شد.");}catch(e){show("status","کپی خودکار ممکن نیست؛ آدرس را دستی کپی کنید.",true);}});
+el("verify").addEventListener("click",async()=>{if(!currentPayment)return;el("verify").disabled=true;show("status","در حال بررسی تراکنش روی شبکه…");try{const d=await api("/membership/verify-payment",{method:"POST",body:JSON.stringify({payment_id:currentPayment.payment_id,tx_hash:el("tx").value.trim()})});if(d.status==="confirming"||d.status==="pending"){show("status",d.status==="confirming"?"تأییدها: "+d.confirmations+" از "+d.required_confirmations+". کمی بعد دوباره بررسی کنید.":"تراکنش هنوز در شبکه قابل مشاهده نیست.");}else{show("status","پرداخت تأیید شد و اشتراک فعال شد. کد معرف شما: "+(d.referral_code||"در دسترس نیست"));el("refWallet").value=el("wallet").value.trim();}}catch(e){show("status","خطا: "+e.message,true);}finally{el("verify").disabled=false;}});
+el("loadReferral").addEventListener("click",async()=>{show("refResult","در حال دریافت کد…");try{const wallet=el("refWallet").value.trim();const d=await api("/membership/referral?wallet="+encodeURIComponent(wallet));const link=location.origin+location.pathname+"?ref="+encodeURIComponent(d.referral_code);el("refResult").textContent="کد معرف: "+d.referral_code+" | معرفی‌های تأییدشده: "+d.referrals_count+"\nلینک دعوت: "+link;const copy=document.createElement("button");copy.className="secondary";copy.textContent="کپی لینک دعوت";copy.addEventListener("click",async()=>{await navigator.clipboard.writeText(link);show("refResult","لینک دعوت کپی شد: "+link);});el("refResult").append(document.createElement("br"),copy);}catch(e){show("refResult","خطا: "+e.message,true);}});
+const params=new URLSearchParams(location.search);if(params.get("ref"))el("referral").value=params.get("ref").toUpperCase();
+loadPlans();
+</script></body></html>

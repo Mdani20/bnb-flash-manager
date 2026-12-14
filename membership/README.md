@@ -57,3 +57,18 @@ The Worker endpoint `POST /admin/membership/plans` requires `Authorization: Bear
 6. Test the admin page and payment flow with a controlled test wallet before accepting production payments.
 
 Do not deploy the Worker before applying the migration: the new code expects `payment_intents` to exist.
+
+
+## Public membership and referral page
+
+The static page is `/membership.html` (served from `public/membership.html`). The dashboard links to it.
+
+Referral behavior in migration 002:
+- A member receives a unique 16-character referral code after a verified first payment.
+- New members may enter a referral code when creating a payment intent.
+- The code is attributed only after the exact on-chain USDT transfer is confirmed.
+- A wallet can be attributed only once; self-referrals and referrals for an already existing member are rejected.
+- The member can view the code and confirmed referral count at `GET /membership/referral?wallet=...`.
+- Referral tracking currently has no cash reward or discount.
+
+Apply `membership/migration-002-referrals.sql` to D1 only after reviewing this change and before deploying the Worker. It creates separate referral tables and does not alter existing member, plan, payment, or device rows. The new page and Worker code must be deployed together after the migration is applied.
