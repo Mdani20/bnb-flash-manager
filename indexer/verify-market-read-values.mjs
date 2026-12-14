@@ -38,9 +38,12 @@ async function rpc(method, params) {
   if (!("result" in payload)) throw new Error(method + " returned no result");
   return payload.result;
 }
-const asUint = value => {
+const asUint = (name, value) => {
   if (typeof value !== "string" || !/^0x[0-9a-f]{64}$/i.test(value)) {
-    throw new Error("Invalid uint256 ABI word length: " + (typeof value === "string" ? value.length : "non-string"));
+    throw new Error(name + " is not a single uint256 ABI word; selector=" +
+      (selectors[name] || "n/a") + "; hexLength=" +
+      (typeof value === "string" ? value.length : "non-string") +
+      "; prefix=" + (typeof value === "string" ? value.slice(0, 42) : "n/a"));
   }
   return BigInt(value);
 };
@@ -74,11 +77,11 @@ for (const market of markets) {
   const supplyHex = await call(market.address, selectors.totalSupply, blockTag);
   const vTokenDecimalsHex = await call(market.address, selectors.decimals, blockTag);
   const underlyingDecimalsHex = await call(underlying, selectors.decimals, blockTag);
-  const cash = asUint(cashHex);
-  const borrows = asUint(borrowsHex);
-  const reserves = asUint(reservesHex);
-  const vTokenDecimals = Number(asUint(vTokenDecimalsHex));
-  const underlyingDecimals = Number(asUint(underlyingDecimalsHex));
+  const cash = asUint("cash", cashHex);
+  const borrows = asUint("borrows", borrowsHex);
+  const reserves = asUint("reserves", reservesHex);
+  const vTokenDecimals = Number(asUint("decimals", vTokenDecimalsHex));
+  const underlyingDecimals = Number(asUint("decimals", underlyingDecimalsHex));
   if (!Number.isInteger(underlyingDecimals) || underlyingDecimals < 0 || underlyingDecimals > 36) {
     throw new Error(market.symbol + " has invalid underlying decimals");
   }
@@ -106,7 +109,7 @@ for (const market of markets) {
       borrows: formatRaw(borrows, underlyingDecimals),
       reserves: formatRaw(reserves, underlyingDecimals),
       computedSupply: formatRaw(supplied, underlyingDecimals),
-      vTokenTotalSupplyRaw: asUint(supplyHex).toString()
+      vTokenTotalSupplyRaw: asUint("totalSupply", supplyHex).toString()
     },
     d1Snapshot: d1Row ? {
       symbol: d1Row.symbol,
