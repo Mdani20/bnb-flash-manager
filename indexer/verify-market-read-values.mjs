@@ -1,4 +1,4 @@
-import { venusKeccak256Hex } from "./venus-liquidator-verifier.js";
+import { venusKeccak256Hex } from "./keccak256.js";
 
 const rpcUrl = process.env.BSC_ARCHIVE_RPC_URL;
 const workerUrl = process.env.WORKER_URL || "https://purple-resonance-8bf6.mohsendani20.workers.dev";
