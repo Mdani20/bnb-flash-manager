@@ -105,7 +105,7 @@ async function readMarket(marketAddress) {
       ethCall(address, "0x6f307dc3").then(decodeAddress).catch(() => null),
       readUint(address, "0x3b1d21a2"),
       readUint(address, "0x47bd3718"),
-      readUint(address, "0x173b9904"),
+      readUint(address, "0x8f840ddd"),
       readUint(address, "0x18160ddd"),
       readDecimals(address)
     ]);
