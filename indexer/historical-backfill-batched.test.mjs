@@ -210,3 +210,27 @@ test("paced RPC serializes concurrent callers", async () => {
   assert.ok(starts[1] - starts[0] >= 90);
   assert.ok(starts[2] - starts[1] >= 90);
 });
+
+
+test("batched scan deduplicates repeated log identities and ignores removed logs", async () => {
+  const valid = transferLog(marketA, fromA, toA, 2, "9");
+  const removed = { ...transferLog(marketA, fromB, toB, 2, "8"), removed: true };
+  const result = await scanMarketsBatchRange(
+    async () => [valid, { ...valid }, removed],
+    [marketA], 2, 5
+  );
+  assert.equal(result.logs, 1);
+  assert.equal(result.uniqueCandidates, 2);
+  assert.equal(result.markets[0].logs, 1);
+  assert.equal(result.markets[0].candidateCount, 2);
+});
+
+test("batched scan excludes zero-address mint or burn endpoints from candidates", async () => {
+  const burn = transferLog(marketA, fromA, "0x0000000000000000000000000000000000000000", 2, "7");
+  const result = await scanMarketsBatchRange(
+    async () => [burn],
+    [marketA], 2, 5
+  );
+  assert.equal(result.logs, 1);
+  assert.deepEqual(result.candidates.map(item => item.address), [fromA]);
+});
