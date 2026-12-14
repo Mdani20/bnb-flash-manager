@@ -50,7 +50,8 @@ async function ethCall(to, data, blockTag = "latest") {
       id: 1,
       method: "eth_call",
       params: [{ to, data }, blockTag]
-    })
+    }),
+    signal: AbortSignal.timeout(15000)
   });
   const body = await response.text();
   if (!response.ok) throw new Error(`BNB RPC HTTP ${response.status}`);
@@ -98,7 +99,8 @@ async function readLatestBlockTag() {
   const response = await fetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] })
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+    signal: AbortSignal.timeout(15000)
   });
   const body = await response.text();
   if (!response.ok) throw new Error(`BNB RPC HTTP ${response.status}`);
