@@ -8,6 +8,13 @@ on:
       - "indexer/historical-backfill-batched.mjs"
       - "indexer/historical-backfill-batched.test.mjs"
       - ".github/workflows/venus-backfill-preflight.yml"
+  pull_request:
+    branches:
+      - "engineering/indexer-hardening"
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
 permissions:
   actions: read
   contents: read
