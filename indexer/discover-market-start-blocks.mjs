@@ -1,4 +1,5 @@
 import { discoverMarketDeploymentBlocks } from "./market-start-blocks.js";
+import { isArchiveStateUnavailable, isTransientTransportFailure } from "./rpc-errors.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const DEFAULT_RPC_URLS = [
@@ -15,38 +16,50 @@ const DEFAULT_RPC_URLS = [
 const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
   .split(",").map(value => value.trim()).filter(Boolean);
 const RPC_URLS = [...new Set([...configured, ...DEFAULT_RPC_URLS])];
-let endpointCursor = 0;
 let requestId = 0;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i
-    .test(String(error));
+const endpointHost = endpoint => {
+  try { return new URL(endpoint).host; } catch { return "invalid-rpc-url"; }
+};
 
 async function rpc(method, params) {
-  let lastError;
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
-        signal: AbortSignal.timeout(15000)
-      });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const payload = await response.json();
-      if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
-      if (!("result" in payload)) throw new Error(method + " returned no result");
-      return payload.result;
-    } catch (error) {
-      lastError = error;
-      if (!transient(error) || attempt === maxAttempts - 1) break;
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+  const failures = [];
+  for (const endpoint of RPC_URLS) {
+    // An archive-state error is specific to that endpoint. Do not retry the same
+    // provider or waste time cycling through it as if it were a network timeout.
+    const maxAttemptsForEndpoint = 2;
+    for (let attempt = 0; attempt < maxAttemptsForEndpoint; attempt++) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) throw new Error("RPC HTTP " + response.status);
+        const payload = await response.json();
+        if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
+        if (!("result" in payload)) throw new Error(method + " returned no result");
+        return payload.result;
+      } catch (error) {
+        const message = String(error);
+        failures.push(endpointHost(endpoint) + ": " + message);
+        if (isArchiveStateUnavailable(error)) break;
+        if (!isTransientTransportFailure(error) || attempt === maxAttemptsForEndpoint - 1) break;
+        await sleep(500 * (attempt + 1));
+      }
     }
   }
-  throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
+  const archiveFailures = failures.filter(item => isArchiveStateUnavailable(item));
+  if (method === "eth_getCode" && archiveFailures.length) {
+    throw new Error(
+      method + " could not read historical state. One or more RPC providers returned a pruned-state/missing-trie error. " +
+      "Use a BNB Chain archive endpoint with historical eth_getCode support. Provider diagnostics: " +
+      failures.join(" | ")
+    );
+  }
+  throw new Error(method + " failed across configured RPC endpoints: " + failures.join(" | "));
 }
 
 async function discoverMarkets() {
