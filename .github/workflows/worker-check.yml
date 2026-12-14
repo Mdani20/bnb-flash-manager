@@ -10,6 +10,7 @@ on:
       - "abi-validation.js"
       - "abi-validation.test.mjs"
       - "scripts/refresh-market-snapshots.mjs"
+      - "indexer/verify-core-market-snapshots.mjs"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -34,3 +35,5 @@ jobs:
         run: node --experimental-default-type=module --test market-data-quality.test.mjs abi-validation.test.mjs
       - name: Check manual market refresh runner syntax
         run: node --check scripts/refresh-market-snapshots.mjs
+      - name: Check read-only Core market preflight syntax
+        run: node --check indexer/verify-core-market-snapshots.mjs
