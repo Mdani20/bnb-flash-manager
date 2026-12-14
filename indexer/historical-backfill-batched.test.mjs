@@ -173,3 +173,26 @@ test("paced RPC retries 429 responses", async () => {
   assert.equal(await rpc("eth_chainId", []), "0x38");
   assert.equal(calls, 2);
 });
+
+
+test("paced RPC serializes concurrent callers", async () => {
+  const starts = [];
+  const fakeFetch = async () => {
+    starts.push(Date.now());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x38" }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+  const rpc = createPacedRpc("https://rpc.invalid", {
+    minIntervalMs: 100, maxRetries: 0, fetchImpl: fakeFetch
+  });
+  await Promise.all([
+    rpc("eth_chainId", []),
+    rpc("eth_chainId", []),
+    rpc("eth_chainId", [])
+  ]);
+  assert.equal(starts.length, 3);
+  assert.ok(starts[1] - starts[0] >= 90);
+  assert.ok(starts[2] - starts[1] >= 90);
+});
