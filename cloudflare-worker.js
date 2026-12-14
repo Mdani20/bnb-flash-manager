@@ -41,7 +41,7 @@ function decodeAddress(value) {
   return /^0x0{40}$/.test(address) ? null : address;
 }
 
-async function ethCall(to, data) {
+async function ethCall(to, data, blockTag = "latest") {
   const response = await fetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -49,7 +49,7 @@ async function ethCall(to, data) {
       jsonrpc: "2.0",
       id: 1,
       method: "eth_call",
-      params: [{ to, data }, "latest"]
+      params: [{ to, data }, blockTag]
     })
   });
   const body = await response.text();
@@ -63,16 +63,16 @@ async function ethCall(to, data) {
   return parsed.result;
 }
 
-async function readUint(to, selector) {
-  return decodeUint256(await ethCall(to, selector));
+async function readUint(to, selector, blockTag = "latest") {
+  return decodeUint256(await ethCall(to, selector, blockTag));
 }
 
-async function readString(to, selector) {
-  return decodeAbiString(await ethCall(to, selector));
+async function readString(to, selector, blockTag = "latest") {
+  return decodeAbiString(await ethCall(to, selector, blockTag));
 }
 
-async function readDecimals(to) {
-  const value = Number(await readUint(to, "0x313ce567"));
+async function readDecimals(to, blockTag = "latest") {
+  const value = Number(await readUint(to, "0x313ce567", blockTag));
   if (!Number.isInteger(value) || value < 0 || value > 36) {
     throw new Error("Invalid token decimals");
   }
@@ -94,20 +94,37 @@ function humanAmount(raw, decimals) {
   return value;
 }
 
-async function readMarket(marketAddress) {
+async function readLatestBlockTag() {
+  const response = await fetch(RPC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] })
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(`BNB RPC HTTP ${response.status}`);
+  let parsed;
+  try { parsed = JSON.parse(body); }
+  catch { throw new Error("BNB RPC returned invalid block number JSON"); }
+  if (parsed.error || typeof parsed.result !== "string" || !/^0x[0-9a-fA-F]+$/.test(parsed.result)) {
+    throw new Error(parsed.error?.message || "Invalid eth_blockNumber result");
+  }
+  return { blockTag: parsed.result, blockNumber: BigInt(parsed.result).toString() };
+}
+
+async function readMarket(marketAddress, blockTag = "latest") {
   const address = marketAddress.toLowerCase();
 
   // Read market-level accounting and metadata. Each market uses at most
   // seven RPC requests, below the Workers subrequest ceiling for a 5-market page.
   const [vTokenSymbol, underlyingResult, cashRaw, borrowsRaw, reservesRaw,
     supplyRaw, vTokenDecimals] = await Promise.all([
-      readString(address, "0x95d89b41"),
-      ethCall(address, "0x6f307dc3").then(decodeAddress).catch(() => null),
-      readUint(address, "0x3b1d21a2"),
-      readUint(address, "0x47bd3718"),
-      readUint(address, "0x8f840ddd"),
-      readUint(address, "0x18160ddd"),
-      readDecimals(address)
+      readString(address, "0x95d89b41", blockTag),
+      ethCall(address, "0x6f307dc3", blockTag).then(decodeAddress).catch(() => null),
+      readUint(address, "0x3b1d21a2", blockTag),
+      readUint(address, "0x47bd3718", blockTag),
+      readUint(address, "0x8f840ddd", blockTag),
+      readUint(address, "0x18160ddd", blockTag),
+      readDecimals(address, blockTag)
     ]);
 
   const isNativeBnb = address === NATIVE_VBNB && !underlyingResult;
@@ -122,8 +139,8 @@ async function readMarket(marketAddress) {
     underlyingDecimals = 18;
   } else {
     [underlyingSymbol, underlyingDecimals] = await Promise.all([
-      readString(underlyingResult, "0x95d89b41"),
-      readDecimals(underlyingResult)
+      readString(underlyingResult, "0x95d89b41", blockTag),
+      readDecimals(underlyingResult, blockTag)
     ]);
   }
 
@@ -393,6 +410,8 @@ export default {
           LIMIT ? OFFSET ?
         `).bind(limit, offset).all();
 
+        const snapshot = await readLatestBlockTag();
+        const blockTag = snapshot.blockTag;
         const updated = [];
         const failed = [];
         const now = Math.floor(Date.now() / 1000);
@@ -403,7 +422,7 @@ export default {
             if (!/^0x[a-f0-9]{40}$/.test(address)) {
               throw new Error("Invalid market address");
             }
-            const item = await readMarket(address);
+            const item = await readMarket(address, blockTag);
             await env.DB.prepare(`
               UPDATE markets
               SET symbol = ?, total_borrows = ?, total_supply = ?,
@@ -442,6 +461,7 @@ export default {
         return json({
           status: nextOffset === null ? "complete" : "partial",
           source: "BNB Chain vToken contract reads",
+          block_number: snapshot.blockNumber,
           total_markets: total,
           offset,
           requested_limit: limit,
@@ -449,7 +469,7 @@ export default {
           markets_updated: updated.length,
           markets_failed: failed.length,
           next_offset: nextOffset,
-          note: "Borrower counts are preserved, not guessed. Amounts are read-only snapshots from latest block; D1 numeric values are approximate display values.",
+          note: "Borrower counts are preserved, not guessed. All market reads in this batch are pinned to block " + snapshot.blockNumber + "; D1 numeric values are approximate display values.",
           updated,
           failures: failed
         });
