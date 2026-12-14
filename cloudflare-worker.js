@@ -235,6 +235,28 @@ async function bscRpc(method, params = []) {
   return body.result;
 }
 
+
+async function ensureReferralCode(env, wallet) {
+  const normalized = normalizeAddress(wallet);
+  const existing = await env.DB.prepare(
+    "SELECT code FROM membership_referral_codes WHERE wallet = ?"
+  ).bind(normalized).first();
+  if (existing?.code) return String(existing.code);
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    const code = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO membership_referral_codes (wallet, code, created_at) VALUES (?, ?, ?)"
+    ).bind(normalized, code, Math.floor(Date.now() / 1000)).run();
+    const saved = await env.DB.prepare(
+      "SELECT code FROM membership_referral_codes WHERE wallet = ?"
+    ).bind(normalized).first();
+    if (saved?.code) return String(saved.code);
+  }
+  throw new Error("Could not allocate a unique referral code");
+}
+
 export default {
   async fetch(request, env) {
     const cors = {
@@ -651,7 +673,22 @@ export default {
         const body = await request.json();
         const wallet = normalizeAddress(body?.wallet);
         const planId = String(body?.plan_id || "").toLowerCase();
+        const referralCode = String(body?.referral_code || "").trim().toUpperCase();
         if (!validAddress(wallet)) return json({ error: "Valid wallet address required" }, 400);
+        let referrerWallet = null;
+        if (referralCode) {
+          if (!/^[A-F0-9]{16}$/.test(referralCode)) return json({ error: "Invalid referral code" }, 400);
+          const referrer = await env.DB.prepare(
+            "SELECT wallet FROM membership_referral_codes WHERE code = ?"
+          ).bind(referralCode).first();
+          if (!referrer?.wallet) return json({ error: "Referral code not found" }, 404);
+          referrerWallet = normalizeAddress(referrer.wallet);
+          if (referrerWallet === wallet) return json({ error: "You cannot use your own referral code" }, 400);
+          const existingMember = await env.DB.prepare(
+            "SELECT wallet FROM members WHERE wallet = ?"
+          ).bind(wallet).first();
+          if (existingMember) return json({ error: "Referral codes apply only to a wallet's first membership" }, 409);
+        }
         const plans = await membershipPlans(env);
         const plan = plans.find(item => item.id === planId);
         if (!plan) return json({ error: "Unknown membership plan" }, 400);
@@ -671,6 +708,13 @@ export default {
             (payment_id, wallet, recipient_wallet, plan_id, amount_raw, amount_usdt, duration_days, status, created_at, expires_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
         `).bind(paymentId, wallet, recipientWallet, planId, amountRaw.toString(), plan.price_usdt, plan.billing_period_days, now, expiresAt).run();
+        if (referrerWallet) {
+          await env.DB.prepare(`
+            INSERT INTO membership_payment_referrals
+              (payment_id, referred_wallet, referral_code, referrer_wallet, created_at)
+            VALUES (?, ?, ?, ?, ?)
+          `).bind(paymentId, wallet, referralCode, referrerWallet, now).run();
+        }
         return json({
           status: "pending",
           payment_id: paymentId,
@@ -813,12 +857,49 @@ export default {
         if (settledIntent?.status !== "paid" || settledIntent.tx_hash !== txHash) {
           return json({ error: "Payment intent was already claimed or could not be applied" }, 409);
         }
+        const referral = await env.DB.prepare(
+          "SELECT referred_wallet, referrer_wallet, referral_code FROM membership_payment_referrals WHERE payment_id = ?"
+        ).bind(paymentId).first();
+        if (referral) {
+          await env.DB.prepare(`
+            INSERT OR IGNORE INTO membership_referrals
+              (referred_wallet, referrer_wallet, referral_code, payment_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+          `).bind(referral.referred_wallet, referral.referrer_wallet, referral.referral_code, paymentId, paidAt).run();
+        }
         const member = await env.DB.prepare(
           "SELECT wallet, plan_id, status, expires_at, created_at FROM members WHERE wallet = ?"
         ).bind(intent.wallet).first();
-        return json({ status: "verified", payment_id: paymentId, tx_hash: txHash, confirmations, member });
+        const referralCode = await ensureReferralCode(env, intent.wallet);
+        return json({ status: "verified", payment_id: paymentId, tx_hash: txHash, confirmations, member, referral_code: referralCode });
       } catch (error) {
         return json({ error: "Payment verification failed", details: String(error?.message || error) }, 502);
+      }
+    }
+
+    if (url.pathname === "/membership/referral" && request.method === "GET") {
+      const wallet = normalizeAddress(url.searchParams.get("wallet"));
+      if (!validAddress(wallet)) return json({ error: "Valid wallet query parameter required" }, 400);
+      try {
+        const member = await env.DB.prepare(
+          "SELECT status, expires_at FROM members WHERE wallet = ?"
+        ).bind(wallet).first();
+        const now = Math.floor(Date.now() / 1000);
+        if (!member || member.status !== "active" || Number(member.expires_at) <= now) {
+          return json({ error: "An active membership is required to view a referral code" }, 403);
+        }
+        const code = await ensureReferralCode(env, wallet);
+        const count = await env.DB.prepare(
+          "SELECT COUNT(*) AS count FROM membership_referrals WHERE referrer_wallet = ?"
+        ).bind(wallet).first();
+        return json({
+          wallet,
+          referral_code: code,
+          referrals_count: Number(count?.count || 0),
+          reward_policy: "Referral tracking only; no cash reward or discount is currently configured."
+        }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        return json({ error: "Referral lookup failed", details: String(error?.message || error) }, 500);
       }
     }
 
@@ -883,7 +964,7 @@ export default {
         "/health", "/db-status", "/markets",
         "/refresh-markets", "/ingest", "/sync-markets",
         "/membership/plans", "/membership/create-payment",
-        "/membership/verify-payment", "/membership/status", "/admin/membership/plans"
+        "/membership/verify-payment", "/membership/status", "/membership/referral", "/admin/membership/plans"
       ]
     }, 404);
   }
