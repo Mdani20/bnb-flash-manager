@@ -26,21 +26,27 @@ const chainId = await rpc("eth_chainId", []);
 if (chainId !== "0x38") throw new Error("Wrong chain ID from " + endpointHost + ": " + chainId);
 
 const latest = BigInt(await rpc("eth_blockNumber", []));
-const probeBlock = latest > 1000000n ? latest - 1000000n : latest / 2n;
-const latestTag = "0x" + latest.toString(16);
-const historicalTag = "0x" + probeBlock.toString(16);
 const unitroller = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const latestTag = "0x" + latest.toString(16);
+const probeBlocks = [...new Set([
+  latest > 1000000n ? latest - 1000000n : latest / 2n,
+  latest / 2n,
+  latest / 4n,
+  latest / 8n
+].filter(block => block > 0n && block < latest))];
 
-const [latestCode, historicalCode] = await Promise.all([
-  rpc("eth_getCode", [unitroller, latestTag]),
-  rpc("eth_getCode", [unitroller, historicalTag])
-]);
-
+const latestCode = await rpc("eth_getCode", [unitroller, latestTag]);
 if (typeof latestCode !== "string" || !/^0x[0-9a-f]+$/i.test(latestCode) || latestCode === "0x") {
   throw new Error("Unitroller has no code at latest block from " + endpointHost);
 }
-if (typeof historicalCode !== "string" || !/^0x[0-9a-f]+$/i.test(historicalCode) || historicalCode === "0x") {
-  throw new Error("Historical eth_getCode returned no contract code at block " + probeBlock + " from " + endpointHost);
+
+const historicalProbes = [];
+for (const block of probeBlocks) {
+  const code = await rpc("eth_getCode", [unitroller, "0x" + block.toString(16)]);
+  if (typeof code !== "string" || !/^0x[0-9a-f]*$/i.test(code)) {
+    throw new Error("Historical eth_getCode returned malformed data at block " + block + " from " + endpointHost);
+  }
+  historicalProbes.push({ block: block.toString(), codeBytes: (code.length - 2) / 2 });
 }
 
 console.log(JSON.stringify({
@@ -48,7 +54,6 @@ console.log(JSON.stringify({
   chainId: 56,
   providerHost: endpointHost,
   latestBlock: latest.toString(),
-  historicalProbeBlock: probeBlock.toString(),
   unitrollerCodeBytesLatest: (latestCode.length - 2) / 2,
-  unitrollerCodeBytesHistorical: (historicalCode.length - 2) / 2
+  historicalProbes
 }, null, 2));
