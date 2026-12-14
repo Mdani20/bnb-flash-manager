@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics } from "./liquidation-engine.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
@@ -164,4 +164,37 @@ test("reads accrued borrower debt and exchange rate using pinned eth_call withou
  assert.equal(result.positions[0].suppliedUnderlying,"210");
  assert.equal(result.positions[0].borrowedUnderlying,"55");
  assert.equal(result.positions[0].accountingMode,"accrued via pinned-block eth_call");
+});
+
+
+test("same-block opportunity economics values liquidator net collateral after every explicit cost", () => {
+ const result=calculateOpportunityEconomics({
+  blockTag:"0xabc",pairBlockTag:"0xabc",priceBlockTag:"0xabc",exchangeRateBlockTag:"0xabc",
+  repayAmountRaw:"1000000000000000000",
+  liquidatorSeizeTokensRaw:"100000000",
+  borrowedPriceMantissa:"2000000000000000000000000000000000000",
+  collateralPriceMantissa:"3000000000000000000000000000000000000",
+  collateralExchangeRateMantissa:"2000000000000000000",
+  flashFeeUsdWad:"10000000000000000",
+  gasCostUsdWad:"20000000000000000",
+  swapFeeUsdWad:"5000000000000000",
+  slippageUsdWad:"5000000000000000",
+  minimumProfitUsdWad:"100000000000000000"
+ });
+ assert.equal(result.collateralUnderlyingRaw,"200000000000000000");
+ assert.equal(result.grossRevenueUsdWad,"600000000000000000");
+ assert.equal(result.repayValueUsdWad,"200000000000000000");
+ assert.equal(result.netProfitUsdWad,"360000000000000000");
+ assert.equal(result.eligibleForFurtherChecks,true);
+});
+
+test("opportunity economics rejects mismatched blocks and missing oracle prices", () => {
+ const base={
+  blockTag:"0xabc",pairBlockTag:"0xabc",priceBlockTag:"0xabc",exchangeRateBlockTag:"0xabc",
+  repayAmountRaw:"1",liquidatorSeizeTokensRaw:"1",borrowedPriceMantissa:"1",
+  collateralPriceMantissa:"1",collateralExchangeRateMantissa:"1",
+  flashFeeUsdWad:"0",gasCostUsdWad:"0"
+ };
+ assert.throws(()=>calculateOpportunityEconomics({...base,priceBlockTag:"0xabd"}),/same pinned block/);
+ assert.throws(()=>calculateOpportunityEconomics({...base,borrowedPriceMantissa:"0"}),/must be positive/);
 });
