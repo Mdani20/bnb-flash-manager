@@ -34,7 +34,7 @@ jobs:
           run-id: 49325532101
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
-      - name: Verify manifest and run resumable batched historical log backfill
+      - name: Read-only preflight across all 51 markets
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           RPC_MIN_INTERVAL_MS: "600"
@@ -42,14 +42,26 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
+            --recent-blocks 10000 \
+            --chunk-blocks 10000 \
+            --output artifacts/venus-batched-log-preflight.json
+      - name: Run resumable batched historical log backfill
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
+        run: |
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-historical-backfill.checkpoint.json \
-            --chunk-blocks "${{ inputs.chunk_blocks }}" \
+            --chunk-blocks "$CHUNK_BLOCKS" \
             --output artifacts/venus-historical-backfill.json
       - name: Upload historical candidate and checkpoint artifacts
         uses: actions/upload-artifact@v4
         with:
           name: venus-historical-backfill-output
           path: |
+            artifacts/venus-batched-log-preflight.json
             artifacts/venus-historical-backfill.json
             artifacts/venus-historical-backfill.checkpoint.json
           if-no-files-found: error
