@@ -7,11 +7,23 @@ export function classifyMarketRow(row) {
     return { status: "invalid", reason: "invalid market address" };
   }
 
-  const metrics = {
-    totalBorrows: Number(row?.totalBorrows ?? row?.total_borrows),
-    totalSupplyUnderlying: Number(row?.totalSupplyUnderlying ?? row?.total_supply),
-    liquidity: Number(row?.liquidity)
+  const rawMetrics = {
+    totalBorrows: row?.totalBorrows ?? row?.total_borrows,
+    totalSupplyUnderlying: row?.totalSupplyUnderlying ?? row?.total_supply,
+    liquidity: row?.liquidity
   };
+  // Null and absent D1 fields must not be coerced to numeric zero.
+  const missing = Object.entries(rawMetrics)
+    .filter(([, value]) => value === null || value === undefined || value === "");
+  if (missing.length) {
+    return {
+      status: "invalid",
+      reason: "missing market metrics: " + missing.map(([name]) => name).join(", ")
+    };
+  }
+  const metrics = Object.fromEntries(
+    Object.entries(rawMetrics).map(([name, value]) => [name, Number(value)])
+  );
   const invalid = Object.entries(metrics).filter(([, value]) =>
     !Number.isFinite(value) || value < 0 || value > MAX_MARKET_DISPLAY_AMOUNT
   );
