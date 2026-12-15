@@ -31,10 +31,48 @@ const DEFAULT_RPC_URLS = [
 ];
 const configuredRpcUrls = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
   .split(",").map(value => value.trim()).filter(Boolean);
-const RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
+let RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
 let rpcEndpointIndex = 0;
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function selectCommonRecentRpcEndpoints() {
+  const probes = await Promise.all(RPC_URLS.map(async url => {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] },
+          { jsonrpc: "2.0", id: 2, method: "eth_blockNumber", params: [] }
+        ]),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) return null;
+      const payload = await response.json();
+      if (!Array.isArray(payload)) return null;
+      const chain = payload.find(item => item.id === 1);
+      const head = payload.find(item => item.id === 2);
+      if (chain?.error || head?.error || chain?.result !== "0x38" ||
+          typeof head?.result !== "string" || !/^0x[0-9a-fA-F]+$/.test(head.result)) return null;
+      return { url, head: BigInt(head.result) };
+    } catch {
+      return null;
+    }
+  }));
+
+  const healthy = probes.filter(Boolean);
+  if (healthy.length === 0) throw new Error("No RPC endpoint passed the BNB Chain head probe");
+  const highestHead = healthy.reduce((max, item) => item.head > max ? item.head : max, 0n);
+  // Exclude lagging providers before choosing a common block, so a head from one
+  // provider is never assumed to exist on every other provider used for pinned reads.
+  const nearHead = healthy.filter(item => highestHead - item.head <= 64n);
+  if (nearHead.length === 0) throw new Error("No sufficiently synchronized RPC endpoints");
+  RPC_URLS = nearHead.map(item => item.url);
+  rpcEndpointIndex = 0;
+  const commonHead = nearHead.reduce((min, item) => item.head < min ? item.head : min, nearHead[0].head);
+  return commonHead;
+}
 const transient = error =>
   /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
 const unavailableEndpoint = error =>
@@ -190,10 +228,10 @@ async function readForcedFlags(borrower, markets, blockTag) {
 
 const chainId = await rpc("eth_chainId", []);
 if (chainId !== "0x38") throw new Error("Expected BNB Chain 56, received " + chainId);
-const latestBlock = BigInt(await rpc("eth_blockNumber", []));
+const commonHead = await selectCommonRecentRpcEndpoints();
 const confirmationOffset = 15n;
-if (latestBlock <= confirmationOffset) throw new Error("Insufficient block height");
-const blockTag = "0x" + (latestBlock - confirmationOffset).toString(16);
+if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
+const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const [treasuryPercentMantissa, unitrollerCode, liquidatorCode] = await Promise.all([
   readTreasuryPercent(blockTag),
   rpc("eth_getCode", [UNITROLLER, blockTag]),
