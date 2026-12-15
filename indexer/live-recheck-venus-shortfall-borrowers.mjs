@@ -32,7 +32,8 @@ const DEFAULT_RPC_URLS = [
 const configuredRpcUrls = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
   .split(",").map(value => value.trim()).filter(Boolean);
 let RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
-let rpcEndpointIndex = 0;
+let preferredRpcUrl = null;
+const unavailableRpcEndpoints = new Set();
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -82,7 +83,8 @@ async function selectCommonRecentRpcEndpoints() {
   const nearHead = healthy.filter(item => highestHead - item.head <= 64n);
   if (nearHead.length === 0) throw new Error("No sufficiently synchronized RPC endpoints");
   RPC_URLS = nearHead.map(item => item.url);
-  rpcEndpointIndex = 0;
+  unavailableRpcEndpoints.clear();
+  preferredRpcUrl = RPC_URLS[0] || null;
   const commonHead = nearHead.reduce((min, item) => item.head < min ? item.head : min, nearHead[0].head);
   return commonHead;
 }
@@ -93,12 +95,14 @@ const unavailableEndpoint = error =>
 
 async function rpc(method, params) {
   let lastError;
-  const disabledEndpoints = new Set();
+  const endpointErrors = [];
   const maxAttempts = Math.max(4, RPC_URLS.length * 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const available = RPC_URLS.filter(url => !disabledEndpoints.has(url));
+    const available = RPC_URLS.filter(url => !unavailableRpcEndpoints.has(url));
     if (available.length === 0) break;
-    const endpoint = available[rpcEndpointIndex++ % available.length];
+    const endpoint = preferredRpcUrl && available.includes(preferredRpcUrl)
+      ? preferredRpcUrl
+      : available[0];
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -110,20 +114,27 @@ async function rpc(method, params) {
       const payload = await response.json();
       if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
       if (!("result" in payload)) throw new Error(method + " returned no result");
+      // Keep all pinned-block reads on one provider whenever possible. Switching
+      // providers between calls can mix incomplete historical state-trie coverage.
+      preferredRpcUrl = endpoint;
       return payload.result;
     } catch (error) {
       lastError = error;
-      // Authentication, payment, missing-route, and unavailable historical-state failures are endpoint-specific.
-      // Disable this provider for this RPC call and immediately fail over instead of retrying stale state.
+      const host = (() => { try { return new URL(endpoint).host; } catch { return "unknown-rpc"; } })();
+      endpointErrors.push(host + ": " + String(error).slice(0, 220));
+      // A provider that cannot serve this state is excluded for the remainder
+      // of this run, not merely for this one RPC method.
       if (unavailableEndpoint(error)) {
-        disabledEndpoints.add(endpoint);
+        unavailableRpcEndpoints.add(endpoint);
+        preferredRpcUrl = RPC_URLS.find(url => !unavailableRpcEndpoints.has(url)) || null;
         continue;
       }
       if (!transient(error) || attempt === maxAttempts - 1) break;
       await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
     }
   }
-  throw new Error(method + " failed across available RPC endpoints: " + String(lastError));
+  throw new Error(method + " failed across available RPC endpoints: " +
+    (endpointErrors.join(" | ") || String(lastError)));
 }
 
 const encodeUint = value => BigInt(value).toString(16).padStart(64, "0");
