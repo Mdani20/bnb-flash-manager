@@ -139,9 +139,19 @@ contract MockComptroller {
 
 contract MockLiquidator {
     uint256 public repayReductionBps = 10_000;
+    mapping(address => bool) public liquidationRestricted;
+    mapping(address => mapping(address => bool)) public allowedLiquidatorsByAccount;
 
     function setRepayReductionBps(uint256 value) external {
         repayReductionBps = value;
+    }
+
+    function setRestricted(address borrower, bool value) external {
+        liquidationRestricted[borrower] = value;
+    }
+
+    function setAllowed(address borrower, address liquidator, bool value) external {
+        allowedLiquidatorsByAccount[borrower][liquidator] = value;
     }
 
     function liquidateBorrow(
@@ -150,6 +160,10 @@ contract MockLiquidator {
         uint256 repayAmount,
         IVTokenCoreExecutor vTokenCollateral
     ) external payable {
+        require(
+            !liquidationRestricted[borrower] || allowedLiquidatorsByAccount[borrower][msg.sender],
+            "borrower restricted"
+        );
         MockVToken debtMarket = MockVToken(vToken);
         MockToken debtToken = MockToken(debtMarket.underlying());
         require(debtToken.transferFrom(msg.sender, address(this), repayAmount), "liquidator repay");
@@ -246,6 +260,17 @@ contract VenusCoreFlashExecutorTest {
         VenusCoreFlashExecutor.LiquidationParams memory p = _params(400);
         (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
         require(!ok, "underwater swap must revert");
+    }
+
+    function testRestrictedBorrowerRequiresActualExecutorAllowlist() public {
+        liquidator.setRestricted(borrower, true);
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        (bool blocked, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!blocked, "restricted borrower must be blocked without executor allowlist");
+
+        liquidator.setAllowed(borrower, address(executor), true);
+        executor.flashLiquidate(p);
+        require(debtToken.balanceOf(address(executor)) == 10, "allowlisted executor should complete");
     }
 
     function testRejectsTokenNotOnOwnerAllowlist() public {
