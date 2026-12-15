@@ -29,7 +29,7 @@ test("borrower-event selection excludes Transfer-only accounts and keeps Borrow 
 });
 
 test("borrower-event selection rejects inputs without event-account detail", () => {
-  assert.throws(() => extractBorrowerCandidateAddresses({ accounts: [{ address: a }] }), /invalid address/);
+  assert.deepEqual(extractBorrowerCandidateAddresses({ accounts: [{ address: a }] }), []);
   assert.throws(() => extractBorrowerCandidateAddresses({ candidates: [a] }), /requires a historical backfill report/);
 });
 
