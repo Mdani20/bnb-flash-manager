@@ -204,6 +204,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         LiquidationParams calldata params
     ) external onlyOperator nonReentrant {
         if (flashActive) revert Reentrancy();
+        if (comptroller.liquidatorContract() != address(liquidator)) revert InvalidAddress();
         if (
             params.borrower == address(0) ||
             params.borrower == address(this) ||
@@ -298,12 +299,12 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         if (executorDebtAfter != 0) revert PartialFlashLoanDebt(executorDebtAfter);
 
         uint256 finalDebtBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));
-        uint256 requiredFinalBalance = startingDebtBalance + params.minProfit;
-        if (finalDebtBalance < requiredFinalBalance) {
-            revert InsufficientFinalProfit(finalDebtBalance - startingDebtBalance, params.minProfit);
+        uint256 profit = finalDebtBalance > startingDebtBalance
+            ? finalDebtBalance - startingDebtBalance
+            : 0;
+        if (profit < params.minProfit) {
+            revert InsufficientFinalProfit(profit, params.minProfit);
         }
-
-        uint256 profit = finalDebtBalance - startingDebtBalance;
         emit FlashLiquidationCompleted(
             params.borrower,
             address(params.debtMarket),
@@ -353,6 +354,9 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         uint256 flashBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));
         if (flashBalance != expectedFlashBalance) revert UnexpectedFlashAmount();
 
+        // Snapshot vToken inventory before liquidation; only the new seizure may be redeemed.
+        uint256 vTokenBefore = params.collateralMarket.balanceOf(address(this));
+
         // The Venus Liquidator checks borrower restrictions against this Executor address.
         _safeApprove(debtToken, address(liquidator), params.repayAmount);
         liquidator.liquidateBorrow(
@@ -368,8 +372,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             revert LiquidationRepayMismatch();
         }
 
-        uint256 vTokenBefore = params.collateralMarket.balanceOf(address(this));
-        // Re-read the balance delta after liquidation; never redeem pre-existing vToken inventory.
+        // Measure the actual vToken balance delta; never redeem pre-existing inventory.
         uint256 vTokenAfter = params.collateralMarket.balanceOf(address(this));
         uint256 seizedVTokens = vTokenAfter - vTokenBefore;
         if (seizedVTokens == 0) revert NoCollateralSeized();
