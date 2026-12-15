@@ -57,7 +57,7 @@ export function createPacedRpc(rpcUrl, options = {}) {
   };
 }
 
-async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 0) {
+async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, topics, depth = 0) {
   const marketList = Array.isArray(markets) ? markets : [markets];
   const addresses = marketList.map(m => m.address);
   stats.rpcLogRequests++;
@@ -66,7 +66,7 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
       address: addresses.length === 1 ? addresses[0] : addresses,
       fromBlock: hexBlock(fromBlock),
       toBlock: hexBlock(toBlock),
-      topics: [Object.values(EVENT_TOPICS).filter(topic => topic !== "0")]
+      topics: [topics]
     }]);
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
     return logs;
@@ -78,15 +78,15 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
     if (ADDRESS_LIMIT.test(message) && marketList.length > 1 && depth < 32) {
       stats.addressSplits++;
       const middle = Math.floor(marketList.length / 2);
-      const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, depth + 1);
+      const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, topics, depth + 1);
+      const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, topics, depth + 1);
       return left.concat(right);
     }
     if (RANGE_LIMIT.test(message) && fromBlock < toBlock && depth < 32) {
       stats.rangeSplits++;
       const middle = Math.floor((fromBlock + toBlock) / 2);
-      const left = await getLogsAdaptive(rpc, marketList, fromBlock, middle, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, marketList, middle + 1, toBlock, stats, depth + 1);
+      const left = await getLogsAdaptive(rpc, marketList, fromBlock, middle, stats, topics, depth + 1);
+      const right = await getLogsAdaptive(rpc, marketList, middle + 1, toBlock, stats, topics, depth + 1);
       return left.concat(right);
     }
     // If even a one-block query is rejected as a range/result limit while
@@ -95,23 +95,27 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
         marketList.length > 1 && depth < 32) {
       stats.addressSplits++;
       const middle = Math.floor(marketList.length / 2);
-      const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, depth + 1);
+      const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, topics, depth + 1);
+      const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, topics, depth + 1);
       return left.concat(right);
     }
     throw error;
   }
 }
 
-export async function scanMarketsBatchRange(rpc, markets, fromBlock, toBlock) {
+export async function scanMarketsBatchRange(rpc, markets, fromBlock, toBlock, eventNames = Object.keys(EVENT_TOPICS)) {
   if (!Array.isArray(markets) || !markets.length ||
       !Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
       fromBlock < 1 || toBlock < fromBlock) {
     throw new Error("Invalid batched market scan range");
   }
   const marketMap = new Map(markets.map(market => [market.address, market]));
+  if (!Array.isArray(eventNames) || !eventNames.length || eventNames.some(name => !Object.hasOwn(EVENT_TOPICS, name))) {
+    throw new Error("eventNames must contain one or more supported vToken events");
+  }
+  const topics = eventNames.map(name => EVENT_TOPICS[name]);
   const stats = { rpcLogRequests: 0, rangeSplits: 0, addressSplits: 0 };
-  const logs = await getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats);
+  const logs = await getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, topics);
   const seenLogs = new Set();
   const accounts = new Map();
   const marketStats = new Map(markets.map(market => [market.address, {
@@ -204,7 +208,8 @@ async function saveCheckpoint(path, checkpoint) {
 }
 
 export async function runBatchedHistoricalBackfill({
-  rpc, manifest, checkpointPath, chunkBlocks = 1000000, safeBlock, startBlock
+  rpc, manifest, checkpointPath, chunkBlocks = 1000000, safeBlock, startBlock,
+  eventNames = Object.keys(EVENT_TOPICS)
 }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 10000000) {
@@ -217,10 +222,14 @@ export async function runBatchedHistoricalBackfill({
     throw new Error("startBlock must be between the earliest deployment and safeBlock");
   }
 
+  if (!Array.isArray(eventNames) || !eventNames.length || eventNames.some(name => !Object.hasOwn(EVENT_TOPICS, name))) {
+    throw new Error("eventNames must contain one or more supported vToken events");
+  }
+  const eventFingerprint = [...new Set(eventNames)].sort().join(",");
   const manifestFingerprint = markets
-    .map(m => m.address + ":" + m.deploymentBlock).sort().join("|");
+    .map(m => m.address + ":" + m.deploymentBlock).sort().join("|") + "|events:" + eventFingerprint;
   let checkpoint = {
-    version: 2,
+    version: 3,
     chainId: 56,
     manifestFingerprint,
     startBlock: scanStart,
@@ -239,7 +248,7 @@ export async function runBatchedHistoricalBackfill({
     try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
     catch (error) { if (error.code !== "ENOENT") throw error; }
   }
-  if (checkpoint.version !== 2 || checkpoint.chainId !== 56 ||
+  if (checkpoint.version !== 3 || checkpoint.chainId !== 56 ||
       checkpoint.manifestFingerprint !== manifestFingerprint ||
       checkpoint.startBlock !== scanStart || !Array.isArray(checkpoint.chunks) ||
       !checkpoint.accounts || typeof checkpoint.accounts !== "object" ||
@@ -265,7 +274,7 @@ export async function runBatchedHistoricalBackfill({
   while (checkpoint.cursorBlock < safeBlock) {
     const from = checkpoint.cursorBlock + 1;
     const to = Math.min(safeBlock, from + chunkBlocks - 1);
-    const chunk = await scanMarketsBatchRange(rpc, markets, from, to);
+    const chunk = await scanMarketsBatchRange(rpc, markets, from, to, eventNames);
 
     for (const candidate of chunk.candidates) {
       const existing = checkpoint.accounts[candidate.address];
@@ -330,6 +339,7 @@ export async function runBatchedHistoricalBackfill({
 
   return {
     chainId: 56,
+    eventTypes: [...new Set(eventNames)].sort(),
     startBlock: scanStart,
     safeBlock,
     indexedThrough: checkpoint.cursorBlock,
@@ -359,6 +369,7 @@ async function main() {
   const outputPath = value("--output");
   const chunkBlocks = Number(value("--chunk-blocks") || 1000000);
   const recentBlocks = value("--recent-blocks") ? Number(value("--recent-blocks")) : null;
+  const eventNames = value("--event-types") ? value("--event-types").split(",").map(name => name.trim()).filter(Boolean) : Object.keys(EVENT_TOPICS);
   const rpcUrl = process.env.BSC_RPC_URL;
   if (!manifestPath || !rpcUrl) {
     throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill-batched.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 1000000] [--output <json>]");
@@ -389,7 +400,7 @@ async function main() {
     ? (value("--from-block") ? Number(value("--from-block")) : minDeployment)
     : Math.max(minDeployment, safeBlock - recentBlocks + 1);
   const report = await runBatchedHistoricalBackfill({
-    rpc, manifest, checkpointPath, chunkBlocks, safeBlock, startBlock
+    rpc, manifest, checkpointPath, chunkBlocks, safeBlock, startBlock, eventNames
   });
   if (outputPath) {
     const target = resolve(outputPath);
@@ -397,6 +408,7 @@ async function main() {
     await writeFile(target, JSON.stringify(report) + "\n", { flag: "w" });
     process.stdout.write(JSON.stringify({
       status: report.coverageComplete ? "coverage_complete" : "coverage_incomplete",
+      eventTypes: report.eventTypes,
       startBlock: report.startBlock,
       safeBlock: report.safeBlock,
       indexedThrough: report.indexedThrough,
