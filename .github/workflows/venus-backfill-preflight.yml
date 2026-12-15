@@ -117,8 +117,8 @@ jobs:
       - name: Explain RPC plan limit and stop before wasting scan time
         if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) < 1000 }}
         run: |
-          echo "QuickNode eth_getLogs range is below 1,000 blocks. Free Trial is limited to 5 blocks; the paid plan raises this to 10,000. No historical scan was started." >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning::RPC endpoint does not support the minimum efficient eth_getLogs range. Upgrade the endpoint plan or configure another archive RPC."
+          echo "Configured RPC endpoint does not support the minimum efficient eth_getLogs range. No historical scan was started." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Configured RPC endpoint does not support the minimum efficient eth_getLogs range. Check provider limits or configure another archive RPC."
 
       - name: Resume 100,000-block Borrow and RepayBorrow scan
         if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) >= 1000 }}
