@@ -82,7 +82,7 @@ export async function screenBnbCoreCandidate({
       throw new Error("Borrow and collateral markets must be different");
     }
     if (!Array.isArray(swapPath) || swapPath.length < 2 ||
-        swapPath[0]?.toLowerCase() !== undefined && swapPath[0].toLowerCase() === "") {
+        swapPath.some(token => !ADDRESS.test(token || ""))) {
       throw new Error("An explicit reviewed DEX token path is required");
     }
     if (typeof transactionBuilder !== "function") {
