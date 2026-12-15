@@ -32,7 +32,7 @@ function makeReaders(overrides = {}) {
       return {
         status: "verified_liquidator_configuration", blockTag, proxy: liquidator,
         configuration: {treasuryPercentMantissa: "100000000000000000"},
-        borrowerRestriction: {borrower, liquidator, restricted: false, allowlisted: false, allowedByThisCheck: true}
+        borrowerRestriction: {borrower, liquidator: executor, restricted: false, allowlisted: false, allowedByThisCheck: true}
       };
     },
     inspectVenusCoreMarkets: async args => {
@@ -64,7 +64,8 @@ function makeReaders(overrides = {}) {
     },
     readCoreBorrowerPolicy: async args => {
       calls.push(["policy", args.blockTag]);
-      return {status: "verified", blockTag, borrower, liquidator, shortfallDetected: true, shortfallRaw: "1",
+      assert.equal(args.liquidatorAccount, executor);
+      return {status: "verified", blockTag, borrower, liquidator, liquidatorAccount: executor, shortfallDetected: true, shortfallRaw: "1",
         allowedByThisCheck: true, vaiDebtClear: true, liquidateBorrowAllowed: true};
     },
     quoteV2ExactInputAtBlock: async args => {
