@@ -68,12 +68,10 @@ jobs:
           if (!url) throw new Error("BSC_ARCHIVE_RPC_URL is not configured");
           const markets = manifest.markets;
           if (!Array.isArray(markets) || markets.length !== 51) throw new Error("Expected the verified 51-market manifest");
-          // Resolve canonical event topics from the checked-in ABI constants.
-          const { EVENT_TOPICS } = await import("../../indexer/vtoken-events.js").catch(async () => {
-            const mod = await import("./indexer/vtoken-events.js");
-            return mod;
-          });
-          const eventTopics = [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow];
+          const eventTopics = [
+            "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",
+            "0x1a2a22cb034d26d1854bdc6666a5b91fe25efbbb5dcad3b0355478d6f5c362a1"
+          ];
           const safe = Number(BigInt(manifest.pinnedBlock));
           const from = Math.max(1, safe - 999);
           const ranges = [
