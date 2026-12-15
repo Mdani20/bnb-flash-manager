@@ -404,7 +404,7 @@ for (const borrower of BORROWERS) {
           flashLoanProtocolFeeRaw: fee.protocolFee.toString(),
           debtFlashLoanEnabled: debtFlashEnabled,
           flashLoanCashRaw: debtCash.toString(),
-          flashLoanCashSufficient,
+          flashLoanCashSufficient: flashCashSufficient,
           collateralMarket: asset.market,
           collateralUnderlying: asset.underlying,
           liquidationAllowedErrorCode: allowedCode.toString(),
