@@ -38,49 +38,64 @@ let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function selectCommonRecentRpcEndpoints() {
-  const probes = await Promise.all(RPC_URLS.map(async url => {
-    try {
+  const probes = await Promise.all(RPC_URLS.map(async (url, index) => {
+    const host = (() => { try { return new URL(url).host; } catch { return "invalid-rpc-url"; } })();
+    const label = index < configuredRpcUrls.length ? "configured" : "public";
+    const reject = reason => ({ ok: false, host, label, reason });
+    const post = async (method, params, id) => {
       const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify([
-          { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] },
-          { jsonrpc: "2.0", id: 2, method: "eth_blockNumber", params: [] }
-        ]),
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
         signal: AbortSignal.timeout(10000)
       });
-      if (!response.ok) return null;
-      const payload = await response.json();
-      if (!Array.isArray(payload)) return null;
-      const chain = payload.find(item => item.id === 1);
-      const head = payload.find(item => item.id === 2);
-      if (chain?.error || head?.error || chain?.result !== "0x38" ||
-          typeof head?.result !== "string" || !/^0x[0-9a-fA-F]+$/.test(head.result)) return null;
-      const headNumber = BigInt(head.result);
-      if (headNumber <= 16n) return null;
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      let payload;
+      try { payload = await response.json(); }
+      catch { throw new Error("invalid_json_response"); }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("invalid_json_rpc_shape");
+      if (payload.error) {
+        const code = Number.isInteger(payload.error.code) ? payload.error.code : "unknown";
+        throw new Error("json_rpc_error_" + code);
+      }
+      if (!("result" in payload)) throw new Error("missing_result");
+      return payload.result;
+    };
+    try {
+      const [chainId, head] = await Promise.all([
+        post("eth_chainId", [], 1),
+        post("eth_blockNumber", [], 2)
+      ]);
+      if (chainId !== "0x38") return reject("wrong_chain_id");
+      if (typeof head !== "string" || !/^0x[0-9a-fA-F]+$/.test(head)) return reject("invalid_block_number");
+      const headNumber = BigInt(head);
+      if (headNumber <= 16n) return reject("head_too_low");
       const probeBlock = "0x" + (headNumber - 15n).toString(16);
-      const stateProbe = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "eth_getCode", params: [UNITROLLER, probeBlock] }),
-        signal: AbortSignal.timeout(10000)
-      });
-      if (!stateProbe.ok) return null;
-      const statePayload = await stateProbe.json();
-      const code = statePayload?.result;
-      if (statePayload?.error || typeof code !== "string" || !/^0x[0-9a-fA-F]+$/.test(code) || code === "0x") return null;
-      return { url, head: headNumber, stateProbeBlock: probeBlock };
-    } catch {
-      return null;
+      const code = await post("eth_getCode", [UNITROLLER, probeBlock], 3);
+      if (typeof code !== "string" || !/^0x[0-9a-fA-F]+$/.test(code)) return reject("invalid_contract_code_response");
+      if (code === "0x") return reject("contract_code_empty_at_recent_block");
+      return { ok: true, url, host, label, head: headNumber, stateProbeBlock: probeBlock };
+    } catch (error) {
+      const message = String(error);
+      const reason = /HTTP \d+/.test(message) ? message.replace(/^Error: /, "") :
+        /AbortError|TimeoutError|timed out/i.test(message) ? "probe_timeout" :
+        /fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(message) ? "network_error" :
+        message.replace(/^Error: /, "").slice(0, 80);
+      return reject(reason);
     }
   }));
 
-  const healthy = probes.filter(Boolean);
-  if (healthy.length === 0) throw new Error("No RPC endpoint passed the BNB Chain head probe");
+  const healthy = probes.filter(item => item.ok);
+  const rejected = probes.filter(item => !item.ok);
+  console.log("RPC probe summary: " + healthy.length + "/" + probes.length + " passed; rejected: " +
+    (rejected.length ? rejected.map(item => item.label + ":" + item.host + " (" + item.reason + ")").join("; ") : "none"));
+  if (healthy.length === 0) throw new Error("No RPC endpoint passed the BNB Chain head and recent-state probe");
   const highestHead = healthy.reduce((max, item) => item.head > max ? item.head : max, 0n);
   // Exclude lagging providers before choosing a common block, so a head from one
   // provider is never assumed to exist on every other provider used for pinned reads.
   const nearHead = healthy.filter(item => highestHead - item.head <= 64n);
+  const lagging = healthy.filter(item => highestHead - item.head > 64n);
+  if (lagging.length) console.log("RPC probe lagging: " + lagging.map(item => item.label + ":" + item.host).join("; "));
   if (nearHead.length === 0) throw new Error("No sufficiently synchronized RPC endpoints");
   RPC_URLS = nearHead.map(item => item.url);
   unavailableRpcEndpoints.clear();
