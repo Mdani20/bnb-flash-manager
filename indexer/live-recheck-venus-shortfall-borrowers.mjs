@@ -55,7 +55,20 @@ async function selectCommonRecentRpcEndpoints() {
       const head = payload.find(item => item.id === 2);
       if (chain?.error || head?.error || chain?.result !== "0x38" ||
           typeof head?.result !== "string" || !/^0x[0-9a-fA-F]+$/.test(head.result)) return null;
-      return { url, head: BigInt(head.result) };
+      const headNumber = BigInt(head.result);
+      if (headNumber <= 16n) return null;
+      const probeBlock = "0x" + (headNumber - 15n).toString(16);
+      const stateProbe = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "eth_getCode", params: [UNITROLLER, probeBlock] }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!stateProbe.ok) return null;
+      const statePayload = await stateProbe.json();
+      const code = statePayload?.result;
+      if (statePayload?.error || typeof code !== "string" || !/^0x[0-9a-fA-F]+$/.test(code) || code === "0x") return null;
+      return { url, head: headNumber, stateProbeBlock: probeBlock };
     } catch {
       return null;
     }
@@ -473,7 +486,7 @@ const summary = results.map(result => ({
 console.log(JSON.stringify({
   status: "read_only_historical_shortfall_recheck",
   chainId: "56",
-  latestBlock: latestBlock.toString(),
+  latestBlock: commonHead.toString(),
   blockTag,
   confirmationOffset: confirmationOffset.toString(),
   sourceBlock: SOURCE_BLOCK,
