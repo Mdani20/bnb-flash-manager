@@ -213,6 +213,8 @@ contract VenusCoreFlashExecutorTest {
 
         executor = new VenusCoreFlashExecutor(address(comptroller), address(liquidator));
         executor.setRouter(address(router), true);
+        executor.setTokenAllowed(address(debtToken), true);
+        executor.setTokenAllowed(address(collateralToken), true);
         comptroller.setAuthorized(address(executor), true);
     }
 
@@ -244,6 +246,13 @@ contract VenusCoreFlashExecutorTest {
         VenusCoreFlashExecutor.LiquidationParams memory p = _params(400);
         (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
         require(!ok, "underwater swap must revert");
+    }
+
+    function testRejectsTokenNotOnOwnerAllowlist() public {
+        executor.setTokenAllowed(address(collateralToken), false);
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!ok, "unapproved token must revert");
     }
 
     function testRejectsRepayAboveLiveCloseFactor() public {
