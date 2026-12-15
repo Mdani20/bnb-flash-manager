@@ -199,7 +199,7 @@ export async function screenBnbCoreCandidate({
       rpc, transaction, blockTag, maxFeePerGasWei, gasBufferBps,
       nativePriceSnapshot: {
         status: "verified", chainId: 56, blockTag,
-        asset: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+        asset: "native:BNB",
         priceUsdWad: nativePrice.raw
       }
     });
