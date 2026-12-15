@@ -67,6 +67,10 @@ contract MockVToken is MockToken {
     function mintVToken(address account, uint256 amount) external {
         balanceOf[account] += amount;
     }
+
+    function pullRepayment(address from, uint256 amount) external {
+        require(MockToken(underlying).transferFrom(from, address(this), amount), "vToken repayment pull");
+    }
 }
 
 contract MockComptroller {
@@ -126,7 +130,7 @@ contract MockComptroller {
         require(success && repayAmounts.length == 1, "callback failed");
 
         uint256 actualRepayment = repayAmounts[0] - settlementShortfall;
-        require(token.transferFrom(receiver, address(vTokens[0]), actualRepayment), "settlement transfer");
+        MockVToken(address(vTokens[0])).pullRepayment(receiver, actualRepayment);
         if (settlementShortfall != 0) {
             MockVToken(address(vTokens[0])).setBorrowBalance(onBehalf, settlementShortfall);
         }
