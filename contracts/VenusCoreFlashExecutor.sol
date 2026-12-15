@@ -100,6 +100,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     bool private callbackConsumed;
     bytes32 private activeParamsHash;
     uint256 private startingDebtBalance;
+    uint256 private startingBorrowerDebt;
     uint256 private callbackPremium;
     uint256 private callbackSeizedVTokens;
     uint256 private callbackCollateralOut;
@@ -257,7 +258,9 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         // Accrue the borrow market before applying the live close-factor cap.
         uint256 borrowerDebt = params.debtMarket.borrowBalanceCurrent(params.borrower);
         if (borrowerDebt == 0) revert BorrowerHasNoDebt();
-        uint256 maxRepay = (borrowerDebt * comptroller.closeFactorMantissa()) / WAD;
+        uint256 closeFactor = comptroller.closeFactorMantissa();
+        if (closeFactor == 0 || closeFactor > WAD) revert InvalidRepayAmount();
+        uint256 maxRepay = (borrowerDebt * closeFactor) / WAD;
         if (params.repayAmount > maxRepay || params.repayAmount > borrowerDebt) {
             revert InvalidRepayAmount();
         }
@@ -268,6 +271,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         if (existingExecutorDebt != 0) revert ExecutorHasExistingDebt();
 
         startingDebtBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));
+        startingBorrowerDebt = borrowerDebt;
         callbackConsumed = false;
         callbackPremium = 0;
         callbackSeizedVTokens = 0;
@@ -318,6 +322,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         );
 
         startingDebtBalance = 0;
+        startingBorrowerDebt = 0;
     }
 
     /// @notice Venus Core flash-loan callback. Only the Unitroller may invoke this function.
@@ -369,6 +374,10 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
 
         // A close-factor/debt mismatch must not leave borrowed principal inside the Liquidator.
         if (IERC20CoreExecutor(debtToken).balanceOf(address(this)) != startingDebtBalance) {
+            revert LiquidationRepayMismatch();
+        }
+        uint256 borrowerDebtAfter = params.debtMarket.borrowBalanceCurrent(params.borrower);
+        if (borrowerDebtAfter != startingBorrowerDebt - params.repayAmount) {
             revert LiquidationRepayMismatch();
         }
 
