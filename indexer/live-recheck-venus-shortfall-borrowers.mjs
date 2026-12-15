@@ -245,9 +245,19 @@ for (const borrower of BORROWERS) {
         const redeemCashSufficient = collateralCashRaw >= collateralUnderlyingOut;
         const protocolEligible = allowedCode === 0n && seizeError === 0n;
         const pairSupported = !debt.nativeAsset && !asset.nativeAsset;
+        const effectiveIncentiveAvailable = Boolean(incentiveRaw);
+        const collateralSeizurePositive = callerSeize > 0n && collateralUnderlyingOut > 0n;
+        const debtListed = debtMarketConfig?.isListed === true;
+        const collateralListed = collateralMarketConfig?.isListed === true;
+        const flashLoanNotPaused = report.flashLoan?.paused === false;
         const executableChecks = {
           protocolNotPaused: report.protocolPaused === false,
+          flashLoanNotPaused,
+          debtMarketListed: debtListed,
+          collateralMarketListed: collateralListed,
           liquidationPolicyAllowed: protocolEligible,
+          effectiveIncentiveAvailable,
+          collateralSeizurePositive,
           debtFlashLoanEnabled: debtFlashEnabled,
           flashLoanCashSufficient: flashCashSufficient,
           collateralRedeemCashSufficient: redeemCashSufficient,
@@ -255,6 +265,7 @@ for (const borrower of BORROWERS) {
           noVAIdebt: vaiDebt === 0n,
           standardErc20Markets: pairSupported
         };
+        const protocolCandidate = Object.values(executableChecks).every(Boolean);
         pairs.push({
           debtMarket: debt.market,
           debtUnderlying: debt.underlying,
@@ -279,8 +290,15 @@ for (const borrower of BORROWERS) {
           treasuryPercentMantissa: treasuryPercentMantissa.toString(),
           effectiveLiquidationIncentiveMantissa: incentiveRaw || null,
           protocolEligible,
+          effectiveIncentiveAvailable,
+          collateralSeizurePositive,
+          executorAuthorization: "pending_custom_executor_not_deployed",
+          executorOperatorAccess: "unknown_until_deployment_and_allowlist_check",
+          tokenAllowlist: "pending_manual_owner_review",
           executableChecks,
-          status: Object.values(executableChecks).every(Boolean) ? "protocol_candidate_pre_dex_and_gas" : "blocked_or_unverified"
+          status: protocolCandidate
+            ? "protocol_candidate_pre_dex_gas_and_executor_authorization"
+            : "blocked_or_unverified"
         });
       } catch (error) {
         pairs.push({
@@ -322,7 +340,7 @@ const summary = results.map(result => ({
   borrowerRestricted: result.borrowerRestricted,
   debtMarkets: result.debtPositionCount,
   collateralMarkets: result.collateralPositionCount,
-  protocolCandidatePairs: result.pairs.filter(pair => pair.status === "protocol_candidate_pre_dex_and_gas").length,
+  protocolCandidatePairs: result.pairs.filter(pair => pair.status === "protocol_candidate_pre_dex_gas_and_executor_authorization").length,
   pairChecks: result.pairs.length
 }));
 console.log(JSON.stringify({
