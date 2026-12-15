@@ -1,0 +1,96 @@
+name: Venus batched log-filter preflight (read-only)
+
+on:
+  pull_request:
+    branches:
+      - "engineering/indexer-hardening"
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/scan-candidate-health.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Optional prior run ID containing the saved preflight checkpoint"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+# Serialize preflights. A newer PR update must not cancel an active RPC scan.
+# Keep the RPC preflight deliberately small until provider limits are confirmed.
+concurrency:
+  group: venus-batched-log-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the verified 51-market deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          run-id: 49325532101
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+
+      - name: Restore checkpoint from a previous preflight run
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-batched-log-preflight
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+
+      - name: Run historical backfill and candidate health unit tests
+        run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs indexer/scan-candidate-health.test.mjs
+
+      - name: Validate batched eth_getLogs filter over a 100-block finalized smoke range
+        timeout-minutes: 15
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+        run: |
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --recent-blocks 100 \
+            --chunk-blocks 5 \
+            --checkpoint artifacts/venus-batched-log-checkpoint.json \
+            --output artifacts/venus-batched-log-preflight.json
+
+      - name: Inspect event-derived candidates at the exact finalized block
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          test -s artifacts/venus-batched-log-preflight.json
+          BLOCK=$(node -e "const r=require('./artifacts/venus-batched-log-preflight.json'); if (!Number.isSafeInteger(r.safeBlock)) process.exit(2); process.stdout.write(String(r.safeBlock))")
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates artifacts/venus-batched-log-preflight.json \
+            --block "$BLOCK" \
+            --borrower-events-only \
+            --concurrency 1 > artifacts/venus-candidate-health.json
+
+      - name: Upload read-only preflight report and resumable checkpoint
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-batched-log-preflight
+          path: |
+            artifacts/venus-batched-log-preflight.json
+            artifacts/venus-batched-log-checkpoint.json
+            artifacts/venus-candidate-health.json
+          if-no-files-found: ignore
+          retention-days: 14

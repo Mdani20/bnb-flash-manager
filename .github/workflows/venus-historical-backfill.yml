@@ -1,0 +1,93 @@
+name: Venus historical borrower event backfill (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN_FULL_READONLY_BACKFILL to authorize the long read-only scan
+        required: true
+        type: string
+      chunk_blocks:
+        description: Initial block window per batch; adaptive splitting applies if provider limits the range
+        required: true
+        default: "1000000"
+        type: string
+      resume_run_id:
+        description: Optional previous workflow run ID containing a saved checkpoint
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  backfill:
+    if: ${{ inputs.confirm == 'RUN_FULL_READONLY_BACKFILL' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download verified 51-market deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          run-id: 49325532101
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+      - name: Download checkpoint from a previous run (optional)
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-checkpoint
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/resume
+      - name: Restore checkpoint file
+        if: ${{ inputs.resume_run_id != '' }}
+        run: |
+          test -s artifacts/resume/venus-historical-backfill.checkpoint.json
+          cp artifacts/resume/venus-historical-backfill.checkpoint.json artifacts/venus-historical-backfill.checkpoint.json
+      - name: Read-only preflight across all 51 markets
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+        run: |
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --recent-blocks 1000 \
+            --chunk-blocks 1000 \
+            --output artifacts/venus-batched-log-preflight.json
+      - name: Run resumable batched historical log backfill
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "600"
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
+        run: |
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --checkpoint artifacts/venus-historical-backfill.checkpoint.json \
+            --chunk-blocks "$CHUNK_BLOCKS" \
+            --output artifacts/venus-historical-backfill.json
+      - name: Upload resumable checkpoint (including after a timeout)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-historical-backfill-checkpoint
+          path: artifacts/venus-historical-backfill.checkpoint.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload completed backfill report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-historical-backfill-report
+          path: |
+            artifacts/venus-batched-log-preflight.json
+            artifacts/venus-historical-backfill.json
+          if-no-files-found: error
+          retention-days: 30

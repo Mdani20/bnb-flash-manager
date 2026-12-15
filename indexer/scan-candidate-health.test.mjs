@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
+import { extractBorrowerCandidateAddresses, extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
 
 const a = "0x1111111111111111111111111111111111111111";
 const b = "0x2222222222222222222222222222222222222222";
@@ -11,6 +11,26 @@ const emptyAssets = "0x" + word(32) + word(0);
 test("extracts and deduplicates addresses from historical backfill chunks", () => {
   const input = { markets: [{ chunks: [{ candidates: [a, b, a] }, { candidates: [b] }] }] };
   assert.deepEqual(extractCandidateAddresses(input), [a, b]);
+});
+
+test("extracts addresses from the actual historical preflight report accounts field", () => {
+  const report = { accounts: [{ address: a }, { address: b }, { address: a }] };
+  assert.deepEqual(extractCandidateAddresses(report), [a, b]);
+});
+
+
+test("borrower-event selection excludes Transfer-only accounts and keeps Borrow or RepayBorrow participants", () => {
+  const report = { accounts: [
+    { address: a, markets: { "0xmarket": { eventTypes: { Transfer: 8, Mint: 1 } } } },
+    { address: b, markets: { "0xmarket": { eventTypes: { RepayBorrow: 1, Transfer: 2 } } } },
+    { address: a, markets: { "0xmarket2": { eventTypes: { Borrow: 1 } } } }
+  ] };
+  assert.deepEqual(extractBorrowerCandidateAddresses(report), [a, b]);
+});
+
+test("borrower-event selection rejects inputs without event-account detail", () => {
+  assert.deepEqual(extractBorrowerCandidateAddresses({ accounts: [{ address: a }] }), []);
+  assert.throws(() => extractBorrowerCandidateAddresses({ candidates: [a] }), /requires a historical backfill report/);
 });
 
 test("rejects invalid candidate data and unsupported input shapes", () => {

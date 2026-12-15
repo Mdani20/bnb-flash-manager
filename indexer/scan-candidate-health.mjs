@@ -6,10 +6,30 @@ const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 
+export function extractBorrowerCandidateAddresses(input) {
+  if (!input || !Array.isArray(input.accounts)) {
+    throw new Error("Borrower-event selection requires a historical backfill report with accounts");
+  }
+  const borrowerEvents = new Set(["Borrow", "RepayBorrow"]);
+  const addresses = [];
+  for (const account of input.accounts) {
+    const eventTypes = Object.values(account?.markets || {}).flatMap(market =>
+      Object.entries(market?.eventTypes || {})
+        .filter(([eventName, count]) => borrowerEvents.has(eventName) && Number(count) > 0)
+        .map(([eventName]) => eventName)
+    );
+    if (eventTypes.length) addresses.push(account?.address);
+  }
+  return extractCandidateAddresses(addresses);
+}
+
 export function extractCandidateAddresses(input) {
   const candidates = [];
   if (Array.isArray(input)) candidates.push(...input);
   else if (Array.isArray(input?.candidates)) candidates.push(...input.candidates);
+  else if (Array.isArray(input?.accounts)) {
+    for (const account of input.accounts) candidates.push(account?.address);
+  }
   else if (Array.isArray(input?.markets)) {
     for (const market of input.markets) {
       for (const chunk of market.chunks || []) candidates.push(...(chunk.candidates || []));
@@ -128,6 +148,7 @@ async function main() {
   const args = process.argv.slice(2);
   const value = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const inputPath = value("--candidates");
+  const borrowerEventsOnly = args.includes("--borrower-events-only");
   const blockNumber = Number(value("--block"));
   const concurrency = Number(value("--concurrency") || 2);
   const rpcUrl = process.env.BSC_RPC_URL;
@@ -137,12 +158,15 @@ async function main() {
   const chainId = await jsonRpc(rpcUrl, "eth_chainId", []);
   if (BigInt(chainId) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const input = JSON.parse(await readFile(resolve(inputPath), "utf8"));
-  const candidates = extractCandidateAddresses(input);
+  const candidates = borrowerEventsOnly
+    ? extractBorrowerCandidateAddresses(input)
+    : extractCandidateAddresses(input);
   let nativeMarkets = {};
   const nativePath = value("--native-markets");
   if (nativePath) nativeMarkets = JSON.parse(await readFile(resolve(nativePath), "utf8"));
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   const report = await scanCandidatesAtBlock({ rpc, candidates, blockNumber, nativeMarkets, concurrency });
+  report.candidateSelection = borrowerEventsOnly ? "Borrow and RepayBorrow event participants only" : "all event-derived participants";
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
