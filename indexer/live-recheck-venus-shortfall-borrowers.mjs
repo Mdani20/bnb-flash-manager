@@ -557,7 +557,9 @@ const summary = results.map(result => ({
   borrowerRestricted: result.borrowerRestricted,
   debtMarkets: result.debtPositionCount,
   collateralMarkets: result.collateralPositionCount,
-  protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_dex_gas_and_executor_authorization").length,
+  protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_gas_and_executor_authorization").length,
+  dexQuotedPairs: (result.pairs || []).filter(pair => pair.dexQuote !== null && pair.dexQuote !== undefined).length,
+  positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => pair.grossProfitBeforeGasRaw !== null && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
   pairChecks: (result.pairs || []).length
 }));
 console.log(JSON.stringify({
