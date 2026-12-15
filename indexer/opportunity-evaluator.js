@@ -49,9 +49,9 @@ async function pinnedCall(rpc, to, data, blockTag, label) {
  */
 export async function readCoreBorrowerPolicy({
   rpc, comptroller, borrower, borrowedMarket, collateralMarket,
-  repayAmountRaw, liquidatorSnapshot, blockTag
+  liquidatorAccount, repayAmountRaw, liquidatorSnapshot, blockTag
 }) {
-  for (const address of [comptroller, borrower, borrowedMarket, collateralMarket]) {
+  for (const address of [comptroller, borrower, borrowedMarket, collateralMarket, liquidatorAccount]) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(address || "")) throw new Error("Invalid borrower-policy address");
   }
   if (typeof rpc !== "function" || !BLOCK.test(blockTag || "")) throw new Error("RPC and fixed blockTag are required");
@@ -66,8 +66,8 @@ export async function readCoreBorrowerPolicy({
   }
   const restriction = liquidatorSnapshot.borrowerRestriction;
   if (!restriction || restriction.borrower?.toLowerCase() !== borrower.toLowerCase() ||
-      restriction.liquidator?.toLowerCase() !== proxy.toLowerCase()) {
-    throw new Error("Liquidator restriction/allowlist check was not performed for this borrower and proxy");
+      restriction.liquidator?.toLowerCase() !== liquidatorAccount.toLowerCase()) {
+    throw new Error("Liquidator restriction/allowlist check was not performed for this borrower and actual Liquidator caller");
   }
   const policyCode = await pinnedCall(rpc, comptroller,
       selector("liquidateBorrowAllowed(address,address,address,address,uint256)") +
@@ -91,6 +91,7 @@ export async function readCoreBorrowerPolicy({
     blockTag,
     borrower: borrower.toLowerCase(),
     liquidator: proxy.toLowerCase(),
+    liquidatorAccount: liquidatorAccount.toLowerCase(),
     shortfallDetected: healthWords[2] > 0n,
     shortfallRaw: healthWords[2].toString(),
     liquidationRestricted: restriction.restricted === true,
@@ -144,7 +145,11 @@ export function screenVerifiedCoreOpportunity({
     if (!ADDRESS.test(executor || "") || executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase()) reject("Executor authorization does not match the configured executor");
     if (positions.comptroller?.toLowerCase() !== marketSnapshot.unitroller?.toLowerCase() || prices.comptroller?.toLowerCase() !== marketSnapshot.unitroller?.toLowerCase()) reject("Position/oracle snapshots do not match the verified Comptroller");
     if (liquidatorSnapshot.proxy?.toLowerCase() !== marketSnapshot.liquidatorContract?.toLowerCase()) reject("Liquidator configuration does not match the market snapshot");
-    if (borrowerPolicy.borrower?.toLowerCase() !== borrower.toLowerCase() || borrowerPolicy.liquidator?.toLowerCase() !== liquidatorSnapshot.proxy?.toLowerCase()) reject("Borrower policy identity does not match the candidate and Liquidator proxy");
+    if (borrowerPolicy.borrower?.toLowerCase() !== borrower.toLowerCase() ||
+        borrowerPolicy.liquidator?.toLowerCase() !== liquidatorSnapshot.proxy?.toLowerCase() ||
+        borrowerPolicy.liquidatorAccount?.toLowerCase() !== executor.toLowerCase()) {
+      reject("Borrower policy identity does not match the candidate, Liquidator proxy and actual executor caller");
+    }
     if (positions.accountingMode !== "accrued via pinned-block eth_call; no state changes persisted") {
       reject("Accrued position accounting is not confirmed");
     }
