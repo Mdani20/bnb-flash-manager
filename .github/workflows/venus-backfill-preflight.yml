@@ -1,6 +1,13 @@
 name: Venus batched log-filter preflight (read-only)
 
 on:
+  push:
+    branches:
+      - "fix/archive-rpc-diagnostics"
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
   pull_request:
     branches:
       - "engineering/indexer-hardening"
