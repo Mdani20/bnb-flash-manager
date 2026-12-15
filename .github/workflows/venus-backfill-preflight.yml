@@ -45,6 +45,18 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
 
+      - name: Build verified native-market metadata
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          const nativeMarkets = manifest.markets.filter(m => m.symbol === "vBNB");
+          if (nativeMarkets.length !== 1) throw new Error("Expected exactly one verified vBNB native market");
+          const mapping = { [nativeMarkets[0].address.toLowerCase()]: 18 };
+          writeFileSync("artifacts/venus-native-markets.json", JSON.stringify(mapping, null, 2) + "\n");
+          process.stdout.write("Verified native vBNB market metadata: " + Object.keys(mapping)[0] + " (18 decimals).\n");
+          NODE
+
       - name: Restore the last verified resumable checkpoint
         if: ${{ always() }}
         uses: actions/download-artifact@v4
@@ -152,6 +164,7 @@ jobs:
             --candidates artifacts/venus-batched-log-preflight.json \
             --block "$BLOCK" \
             --borrower-events-only \
+            --native-markets artifacts/venus-native-markets.json \
             --concurrency 1 > artifacts/venus-candidate-health.json
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
