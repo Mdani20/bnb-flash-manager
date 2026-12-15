@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { screenVerifiedCoreOpportunity } from "./opportunity-evaluator.js";
+import { readCoreBorrowerPolicy, screenVerifiedCoreOpportunity } from "./opportunity-evaluator.js";
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 const blockTag = "0x1234";
 const borrower = "0x1111111111111111111111111111111111111111";
@@ -133,4 +134,67 @@ test("rejects native underlying until a verified wrapped-native swap path exists
   f.positions.positions[1].underlying = "native";
   const result = screenVerifiedCoreOpportunity(f);
   assert.match(result.rejections.join(" "), /Native-asset swap routing/);
+});
+
+
+test("reads borrower shortfall, VAI debt, restriction and liquidation policy at one pinned block", async () => {
+ const comptroller="0x8888888888888888888888888888888888888888";
+ const proxy="0x6666666666666666666666666666666666666666";
+ const vaiController="0x7777777777777777777777777777777777777777";
+ const repay=50n*WAD;
+ const calls=[];
+ const liquidatorSnapshot={
+  status:"verified_liquidator_configuration",chainId:"56",blockTag,proxy,
+  configuration:{vaiController},
+  borrowerRestriction:{borrower,liquidator:proxy,restricted:false,allowlisted:true,allowedByThisCheck:true}
+ };
+ const rpc=async(method,params)=>{
+  assert.equal(method,"eth_call");
+  assert.equal(params[1],blockTag);
+  const {to,data}=params[0];
+  calls.push({to,data});
+  const sel=data.slice(0,10);
+  if(to===comptroller && sel===selector("getAccountLiquidity(address)")) return "0x"+[0n,0n,123n].map(n=>n.toString(16).padStart(64,"0")).join("");
+  if(to===comptroller && sel===selector("liquidateBorrowAllowed(address,address,address,address,uint256)")) return "0x"+0n.toString(16).padStart(64,"0");
+  if(to===vaiController && sel===selector("getVAIRepayAmount(address)")) return "0x"+0n.toString(16).padStart(64,"0");
+  throw new Error("Unexpected RPC call "+to+" "+sel);
+ };
+ const result=await readCoreBorrowerPolicy({
+  rpc,comptroller,borrower,borrowedMarket:borrow,collateralMarket:collateral,
+  repayAmountRaw:repay.toString(),liquidatorSnapshot,blockTag
+ });
+ assert.equal(result.status,"verified");
+ assert.equal(result.shortfallDetected,true);
+ assert.equal(result.shortfallRaw,"123");
+ assert.equal(result.vaiDebtClear,true);
+ assert.equal(result.allowedByThisCheck,true);
+ assert.equal(result.liquidateBorrowAllowed,true);
+ assert.equal(calls.length,3);
+});
+
+test("non-zero VAI debt is explicitly surfaced and cannot pass the opportunity screen", async () => {
+ const comptroller="0x8888888888888888888888888888888888888888";
+ const proxy="0x6666666666666666666666666666666666666666";
+ const vaiController="0x7777777777777777777777777777777777777777";
+ const liquidatorSnapshot={
+  status:"verified_liquidator_configuration",chainId:"56",blockTag,proxy,
+  configuration:{vaiController},
+  borrowerRestriction:{borrower,liquidator:proxy,restricted:false,allowlisted:true,allowedByThisCheck:true}
+ };
+ const rpc=async(_method,params)=>{
+  const {to,data}=params[0];
+  const sel=data.slice(0,10);
+  if(to===comptroller && sel===selector("getAccountLiquidity(address)")) return "0x"+[0n,0n,123n].map(n=>n.toString(16).padStart(64,"0")).join("");
+  if(to===comptroller && sel===selector("liquidateBorrowAllowed(address,address,address,address,uint256)")) return "0x"+0n.toString(16).padStart(64,"0");
+  if(to===vaiController && sel===selector("getVAIRepayAmount(address)")) return "0x"+5n.toString(16).padStart(64,"0");
+  throw new Error("Unexpected RPC");
+ };
+ const policy=await readCoreBorrowerPolicy({
+  rpc,comptroller,borrower,borrowedMarket:borrow,collateralMarket:collateral,
+  repayAmountRaw:(50n*WAD).toString(),liquidatorSnapshot,blockTag
+ });
+ assert.equal(policy.vaiDebtClear,false);
+ assert.equal(policy.vaiDebtRaw,"5");
+ const f=fixture({borrowerPolicy:policy});
+ assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "),/VAI debt/);
 });
