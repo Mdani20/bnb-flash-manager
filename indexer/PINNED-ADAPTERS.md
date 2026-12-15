@@ -18,7 +18,7 @@ If the RPC rejects historical/block-pinned gas estimation, the adapter fails clo
 
 - Configure and independently review the exact approved BNB DEX router address(es); bytecode presence is not source verification.
 - Provide an exact transaction payload for the actual custom executor path before estimating gas.
-- Verify native-asset price source, decimals, and that the priced asset is the actual fee asset.
+- Verify the native BNB price source and decimals. The orchestrator uses the vBNB underlying oracle price to value native BNB gas; it labels the fee asset as native BNB, not WBNB.
 - Normalize token USD prices using verified underlying decimals. Raw Venus oracle mantissas must not be treated as USD-WAD without the correct decimal conversion.
 - Wire these adapters into a read-only candidate orchestrator and pass outputs to the evaluator.
 - Fork-simulate the complete Liquidator + flash-loan + collateral redemption + swap path, with transaction-time revalidation, before any candidate is marked transaction-verified.
