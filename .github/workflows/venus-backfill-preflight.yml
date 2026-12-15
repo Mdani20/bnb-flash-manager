@@ -109,9 +109,9 @@ jobs:
           const oneK=results.find(r=>r.probe==="all-markets-1000-block")?.ok;
           const chunkBlocks=tenK?10000:(oneK?1000:0);
           const report={chainId:56,marketCount:markets.length,safeBlock:safe,eventTypes:["Borrow","RepayBorrow"],selectedChunkBlocks:chunkBlocks,results};
-          writeFileSync("artifacts/venus-rpc-log-probe.json",JSON.stringify(report,null,2)+"\\n");
-          appendFileSync(process.env.GITHUB_OUTPUT,"chunk_blocks="+chunkBlocks+"\\n");
-          process.stdout.write(JSON.stringify(report,null,2)+"\\n");
+          writeFileSync("artifacts/venus-rpc-log-probe.json",JSON.stringify(report,null,2)+"\n");
+          appendFileSync(process.env.GITHUB_OUTPUT,"chunk_blocks="+chunkBlocks+"\n");
+          process.stdout.write(JSON.stringify(report,null,2)+"\n");
           NODE
 
       - name: Explain RPC plan limit and stop before wasting scan time
@@ -128,12 +128,12 @@ jobs:
           RPC_MIN_INTERVAL_MS: "200"
         run: |
           test -s artifacts/venus-market-deployment-manifest.json
-          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \\
-            --manifest artifacts/venus-market-deployment-manifest.json \\
-            --recent-blocks 100000 \\
-            --chunk-blocks "${{ steps.probe.outputs.chunk_blocks }}" \\
-            --event-types Borrow,RepayBorrow \\
-            --checkpoint artifacts/venus-batched-log-checkpoint.json \\
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --recent-blocks 100000 \
+            --chunk-blocks "${{ steps.probe.outputs.chunk_blocks }}" \
+            --event-types Borrow,RepayBorrow \
+            --checkpoint artifacts/venus-batched-log-checkpoint.json \
             --output artifacts/venus-batched-log-preflight.json
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
@@ -144,7 +144,7 @@ jobs:
             const expected=r.safeBlock-r.startBlock+1;
             const covered=r.chunks.reduce((sum,c)=>sum+c.toBlock-c.fromBlock+1,0);
             if(covered!==expected) throw new Error("Checkpoint chunks do not cover the full requested block range");
-            process.stdout.write("Coverage complete: "+covered+" blocks; "+r.totalLogs+" logs; "+r.candidateCount+" candidate accounts.\\n");
+            process.stdout.write("Coverage complete: "+covered+" blocks; "+r.totalLogs+" logs; "+r.candidateCount+" candidate accounts.\n");
           ' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Inspect Borrow and RepayBorrow candidates at the exact finalized block
@@ -154,16 +154,16 @@ jobs:
         run: |
           test -s artifacts/venus-batched-log-preflight.json
           BLOCK=$(node -e "const r=require('./artifacts/venus-batched-log-preflight.json'); if (!Number.isSafeInteger(r.safeBlock)) process.exit(2); process.stdout.write(String(r.safeBlock))")
-          node --experimental-default-type=module indexer/scan-candidate-health.mjs \\
-            --candidates artifacts/venus-batched-log-preflight.json \\
-            --block "$BLOCK" \\
-            --borrower-events-only \\
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates artifacts/venus-batched-log-preflight.json \
+            --block "$BLOCK" \
+            --borrower-events-only \
             --concurrency 1 > artifacts/venus-candidate-health.json
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             const r=JSON.parse(readFileSync("artifacts/venus-candidate-health.json","utf8"));
             if(r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Candidate health accounting is inconsistent");
-            process.stdout.write("Borrower candidates: "+r.uniqueCandidateCount+"; scanned: "+r.scanned+"; errors: "+r.errors+"; debt: "+r.accountsWithDebt+"; collateral: "+r.accountsWithCollateral+"; shortfall: "+r.shortfallAccounts+"\\n");
+            process.stdout.write("Borrower candidates: "+r.uniqueCandidateCount+"; scanned: "+r.scanned+"; errors: "+r.errors+"; debt: "+r.accountsWithDebt+"; collateral: "+r.accountsWithCollateral+"; shortfall: "+r.shortfallAccounts+"\n");
           ' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload read-only preflight report and resumable checkpoint
@@ -173,6 +173,8 @@ jobs:
           name: venus-batched-log-preflight
           path: |
             artifacts/venus-rpc-log-probe.json
+            artifacts/venus-batched-log-preflight.json
             artifacts/venus-batched-log-checkpoint.json
+            artifacts/venus-candidate-health.json
           if-no-files-found: ignore
           retention-days: 14
