@@ -33,6 +33,8 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
           node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/venus-market-inspector.js
+          node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
+          node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
           node --experimental-default-type=module --check indexer/market-start-blocks.js
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
       - name: Unit tests
@@ -43,3 +45,5 @@ jobs:
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
       - name: Read-only BNB Core market and oracle verification
         run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
+      - name: Read-only BNB BStockLiquidator compatibility verification
+        run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
