@@ -1,0 +1,240 @@
+import {
+  readAccruedAccountPositions,
+  calculateCoreLiquidationPair
+} from "./liquidation-engine.js";
+import {
+  inspectVenusCoreMarkets,
+  verifyCoreFlashLoanExecutor
+} from "./venus-market-inspector.js";
+import {
+  verifyVenusLiquidator,
+  VENUS_LIQUIDATOR_ADDRESSES
+} from "./venus-liquidator-verifier.js";
+import {
+  readCoreBorrowerPolicy,
+  screenVerifiedCoreOpportunity
+} from "./opportunity-evaluator.js";
+import {
+  quoteV2ExactInputAtBlock,
+  estimateTransactionGasAtBlock
+} from "./pinned-dex-gas-adapters.js";
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const WAD = 10n ** 18n;
+const DEFAULT_READERS = {
+  readAccruedAccountPositions,
+  calculateCoreLiquidationPair,
+  inspectVenusCoreMarkets,
+  verifyCoreFlashLoanExecutor,
+  verifyVenusLiquidator,
+  readCoreBorrowerPolicy,
+  screenVerifiedCoreOpportunity,
+  quoteV2ExactInputAtBlock,
+  estimateTransactionGasAtBlock
+};
+const reject = (reason, blockTag) => ({
+  status: "rejected",
+  verified: false,
+  alertEligible: false,
+  blockTag,
+  rejections: [String(reason).slice(0, 400)]
+});
+
+/**
+ * Compose the existing pinned-block readers into one read-only candidate screen.
+ *
+ * The caller must provide a reviewed DEX router allowlist and path, plus a
+ * transactionBuilder that returns the exact custom-executor calldata. There is
+ * intentionally no default executor ABI or transaction construction.
+ *
+ * The returned evaluator result remains unverified/non-alertable. This module
+ * never signs, sends, stores, or schedules transactions.
+ */
+export async function screenBnbCoreCandidate({
+  rpc,
+  blockTag,
+  borrower,
+  borrowedMarket,
+  collateralMarket,
+  executor,
+  router,
+  allowedRouters,
+  swapPath,
+  nativeGasMarket = VENUS_LIQUIDATOR_ADDRESSES.vBnb,
+  nativeMarkets = {},
+  minimumProfitUsdWad = "0",
+  slippageBps = 100,
+  maxFeePerGasWei,
+  gasBufferBps = 12_000,
+  transactionBuilder,
+  readers = DEFAULT_READERS
+}) {
+  try {
+    if (typeof rpc !== "function" || !/^0x[0-9a-fA-F]+$/.test(blockTag || "")) {
+      throw new Error("RPC and an explicit fixed blockTag are required");
+    }
+    for (const [label, address] of Object.entries({
+      borrower, borrowedMarket, collateralMarket, executor, router, nativeGasMarket
+    })) {
+      if (!ADDRESS.test(address || "")) throw new Error(label + " address is invalid");
+    }
+    if (borrowedMarket.toLowerCase() === collateralMarket.toLowerCase()) {
+      throw new Error("Borrow and collateral markets must be different");
+    }
+    if (!Array.isArray(swapPath) || swapPath.length < 2 ||
+        swapPath.some(token => !ADDRESS.test(token || ""))) {
+      throw new Error("An explicit reviewed DEX token path is required");
+    }
+    if (typeof transactionBuilder !== "function") {
+      throw new Error("Exact custom-executor transactionBuilder is required; no guessed calldata is permitted");
+    }
+
+    const comptroller = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
+    const positions = await readers.readAccruedAccountPositions({
+      rpc, comptroller, account: borrower, blockTag, nativeMarkets
+    });
+    if (positions.blockTag !== blockTag ||
+        positions.account?.toLowerCase() !== borrower.toLowerCase() ||
+        positions.comptroller?.toLowerCase() !== comptroller.toLowerCase()) {
+      throw new Error("Accrued position reader returned mismatched identity or block");
+    }
+    const debtPosition = positions.positions?.find(p =>
+      p.market?.toLowerCase() === borrowedMarket.toLowerCase());
+    const collateralPosition = positions.positions?.find(p =>
+      p.market?.toLowerCase() === collateralMarket.toLowerCase());
+    if (!debtPosition || !collateralPosition) {
+      throw new Error("Borrower lacks one of the requested entered markets");
+    }
+    if (debtPosition.underlying === "native" || collateralPosition.underlying === "native") {
+      throw new Error("Native-asset debt/collateral swap paths are not supported by this screening adapter");
+    }
+    if (swapPath[0].toLowerCase() !== collateralPosition.underlying.toLowerCase() ||
+        swapPath.at(-1).toLowerCase() !== debtPosition.underlying.toLowerCase()) {
+      throw new Error("DEX path endpoints do not match collateral and debt underlyings");
+    }
+
+    const liquidatorSnapshot = await readers.verifyVenusLiquidator({
+      rpc, blockTag, borrower,
+      liquidatorAccount: executor
+    });
+    if (liquidatorSnapshot.blockTag !== blockTag ||
+        liquidatorSnapshot.borrowerRestriction?.borrower?.toLowerCase() !== borrower.toLowerCase() ||
+        liquidatorSnapshot.borrowerRestriction?.liquidator?.toLowerCase() !== executor.toLowerCase()) {
+      throw new Error("Liquidator borrower restriction snapshot is not bound to this borrower/proxy");
+    }
+
+    const marketAddresses = [...new Set([
+      borrowedMarket.toLowerCase(), collateralMarket.toLowerCase(), nativeGasMarket.toLowerCase()
+    ])];
+    const marketSnapshot = await readers.inspectVenusCoreMarkets({
+      rpc, marketAddresses, blockTag, borrower, unitroller: comptroller
+    });
+    if (marketSnapshot.blockTag !== blockTag || marketSnapshot.unitroller?.toLowerCase() !== comptroller.toLowerCase()) {
+      throw new Error("Market snapshot identity or block mismatch");
+    }
+
+    const executorAuthorization = await readers.verifyCoreFlashLoanExecutor({
+      rpc, executor, blockTag, unitroller: comptroller
+    });
+    if (executorAuthorization.blockTag !== blockTag ||
+        executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase()) {
+      throw new Error("Custom executor authorization is not bound to the configured executor/block");
+    }
+
+    const borrowKey = borrowedMarket.toLowerCase();
+    const collateralKey = collateralMarket.toLowerCase();
+    const forced = marketSnapshot.forcedLiquidation?.[collateralKey];
+    if (typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
+      throw new Error("Market-wide and borrower-specific forced-liquidation flags are not both verified");
+    }
+    const incentive = marketSnapshot.effectiveLiquidationIncentives?.[collateralKey];
+    if (!incentive) throw new Error("Borrower-specific effective liquidation incentive is unavailable");
+    const pair = await readers.calculateCoreLiquidationPair({
+      rpc, comptroller, borrower, borrowedMarket, collateralMarket,
+      debtRaw: debtPosition.borrowBalanceRaw,
+      closeFactorMantissa: marketSnapshot.closeFactorMantissa,
+      collateralVTokenBalanceRaw: collateralPosition.vTokenBalanceRaw,
+      effectiveLiquidationIncentiveMantissa: incentive,
+      treasuryPercentMantissa: liquidatorSnapshot.configuration?.treasuryPercentMantissa,
+      forcedLiquidationEnabled: forced.marketWide || forced.forUser,
+      blockTag
+    });
+    if (pair.blockTag !== blockTag || pair.borrower?.toLowerCase() !== borrower.toLowerCase()) {
+      throw new Error("Liquidation-pair reader returned mismatched borrower/block");
+    }
+
+    const borrowerPolicy = await readers.readCoreBorrowerPolicy({
+      rpc, comptroller, borrower, borrowedMarket, collateralMarket,
+      liquidatorAccount: executor,
+      repayAmountRaw: pair.executableRepayRaw,
+      liquidatorSnapshot, blockTag
+    });
+
+    const seizedVTokens = BigInt(pair.liquidatorSeizeTokensRaw);
+    const exchangeRate = BigInt(collateralPosition.exchangeRateMantissa);
+    const collateralUnderlyingRaw = seizedVTokens * exchangeRate / WAD;
+    if (collateralUnderlyingRaw <= 0n) throw new Error("Liquidator receives no positive collateral underlying amount");
+
+    const swapQuote = await readers.quoteV2ExactInputAtBlock({
+      rpc, router, allowedRouters, path: swapPath,
+      amountInRaw: collateralUnderlyingRaw.toString(), blockTag, slippageBps
+    });
+    if (swapQuote.blockTag !== blockTag ||
+        swapQuote.amountInRaw !== collateralUnderlyingRaw.toString()) {
+      throw new Error("DEX adapter returned a quote for a different input amount or block");
+    }
+
+    const transaction = await transactionBuilder({
+      blockTag, borrower, borrowedMarket, collateralMarket, executor,
+      pair, positions, marketSnapshot, liquidatorSnapshot,
+      executorAuthorization, borrowerPolicy, swapQuote
+    });
+    if (!transaction || transaction.to?.toLowerCase() !== executor.toLowerCase()) {
+      throw new Error("Transaction builder must return calldata targeting the configured custom executor");
+    }
+    const nativePrice = marketSnapshot.oraclePrices?.[nativeGasMarket.toLowerCase()];
+    if (nativePrice?.status !== "ok" || !nativePrice.raw || BigInt(nativePrice.raw) <= 0n) {
+      throw new Error("Pinned BNB native-asset oracle price is unavailable");
+    }
+    const gasQuote = await readers.estimateTransactionGasAtBlock({
+      rpc, transaction, blockTag, maxFeePerGasWei, gasBufferBps,
+      nativePriceSnapshot: {
+        status: "verified", chainId: 56, blockTag,
+        asset: "native:BNB",
+        priceUsdWad: nativePrice.raw
+      }
+    });
+    if (gasQuote.blockTag !== blockTag) throw new Error("Gas estimate block mismatch");
+
+    const prices = {
+      status: "verified",
+      chainId: 56,
+      comptroller,
+      blockTag,
+      prices: {
+        [borrowKey]: marketSnapshot.oraclePrices?.[borrowKey]?.raw,
+        [collateralKey]: marketSnapshot.oraclePrices?.[collateralKey]?.raw
+      }
+    };
+    if (!prices.prices[borrowKey] || !prices.prices[collateralKey]) {
+      throw new Error("Pinned oracle prices are missing for the debt/collateral markets");
+    }
+
+    const result = readers.screenVerifiedCoreOpportunity({
+      blockTag, borrower, borrowedMarket, collateralMarket, executor,
+      positions, pair, marketSnapshot, liquidatorSnapshot, prices,
+      borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
+      minimumProfitUsdWad
+    });
+    return {
+      ...result,
+      verified: false,
+      alertEligible: false,
+      orchestration: "read-only fixed-block candidate pipeline",
+      transactionBuiltForGasEstimationOnly: true,
+      transactionSubmitted: false
+    };
+  } catch (error) {
+    return reject(error?.message || error, blockTag);
+  }
+}
