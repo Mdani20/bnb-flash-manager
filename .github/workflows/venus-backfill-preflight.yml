@@ -57,7 +57,7 @@ jobs:
       - name: Run historical backfill and candidate health unit tests
         run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs indexer/scan-candidate-health.test.mjs
 
-      - name: Validate batched eth_getLogs filter over a 1000-block finalized range
+      - name: Scan Borrow and RepayBorrow events over a 100,000-block finalized range
         timeout-minutes: 30
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
@@ -66,8 +66,9 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 1000 \
-            --chunk-blocks 10 \
+            --recent-blocks 100000 \
+            --chunk-blocks 1000 \
+            --event-types Borrow,RepayBorrow \
             --checkpoint artifacts/venus-batched-log-checkpoint.json \
             --output artifacts/venus-batched-log-preflight.json
           node --input-type=module -e '
@@ -77,21 +78,22 @@ jobs:
                 r.indexedThrough !== r.safeBlock || r.startBlock > r.safeBlock ||
                 !Array.isArray(r.chunks) || r.chunks.length === 0 ||
                 r.chunks.some(c => c.complete !== true)) {
-              throw new Error("1000-block preflight coverage validation failed");
+              throw new Error("100,000-block borrower-event preflight coverage validation failed");
             }
             const expected = r.safeBlock - r.startBlock + 1;
             const covered = r.chunks.reduce((sum, c) => sum + c.toBlock - c.fromBlock + 1, 0);
             if (covered !== expected) throw new Error("Checkpoint chunks do not cover the full requested block range");
             process.stdout.write([
-              "## 1000-block read-only preflight",
+              "## 100,000-block borrower-event preflight",
               "",
               "- Chain ID: " + r.chainId,
               "- Markets: " + r.marketCount,
               "- Range: " + r.startBlock + "–" + r.safeBlock,
+              "- Event types: " + r.eventTypes.join(", "),
               "- Blocks covered: " + covered,
               "- Complete chunks: " + r.chunks.length,
               "- Logs: " + r.totalLogs,
-              "- Event-derived accounts: " + r.candidateCount,
+              "- Borrow/RepayBorrow event-derived accounts: " + r.candidateCount,
               "- RPC log requests: " + r.rpcLogRequests,
               "- Range splits: " + r.rangeSplits,
               "- Address splits: " + r.addressSplits,
