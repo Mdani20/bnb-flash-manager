@@ -9,11 +9,15 @@ const borrow = "0x2222222222222222222222222222222222222222";
 const collateral = "0x3333333333333333333333333333333333333333";
 const debtToken = "0x4444444444444444444444444444444444444444";
 const collateralToken = "0x5555555555555555555555555555555555555555";
+const unitroller = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const proxy = "0x6666666666666666666666666666666666666666";
+const executor = "0x8888888888888888888888888888888888888888";
 const WAD = 10n ** 18n;
 
 function fixture(overrides = {}) {
   const positions = {
     account: borrower,
+    comptroller: unitroller,
     blockTag,
     accountingMode: "accrued via pinned-block eth_call; no state changes persisted",
     positions: [
@@ -29,7 +33,7 @@ function fixture(overrides = {}) {
     treasuryPercentMantissa: "500000000000000000", effectiveLiquidationIncentiveMantissa: "1100000000000000000"
   };
   const marketSnapshot = {
-    status: "verified_market_reads", chainId: "56", blockTag, protocolPaused: false,
+    status: "verified_market_reads", chainId: "56", blockTag, unitroller, liquidatorContract: proxy, protocolPaused: false,
     flashLoan: { paused: false },
     marketConfigs: {
       [borrow]: { isListed: true }, [collateral]: { isListed: true }
@@ -44,13 +48,13 @@ function fixture(overrides = {}) {
       [collateral]: { cashRaw: (1000n*WAD).toString() }
     }
   };
-  const liquidatorSnapshot = { status: "verified_liquidator_configuration", chainId: "56", blockTag, proxy: "0x6666666666666666666666666666666666666666", configuration: { vaiController: "0x7777777777777777777777777777777777777777", treasuryPercentMantissa: "500000000000000000" } };
-  const prices = { chainId: 56, blockTag, prices: { [borrow]: WAD.toString(), [collateral]: (2n*WAD).toString() } };
+  const liquidatorSnapshot = { status: "verified_liquidator_configuration", chainId: "56", blockTag, proxy, configuration: { vaiController: "0x7777777777777777777777777777777777777777", treasuryPercentMantissa: "500000000000000000" } };
+  const prices = { chainId: 56, blockTag, comptroller: unitroller, prices: { [borrow]: WAD.toString(), [collateral]: (2n*WAD).toString() } };
   const borrowerPolicy = {
-    status: "verified", blockTag, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false,
+    status: "verified", blockTag, borrower, liquidator: proxy, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false,
     allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: true, liquidateBorrowAllowed: true
   };
-  const executorAuthorization = { status: "verified", blockTag, authorized: true };
+  const executorAuthorization = { status: "verified", blockTag, executor, authorized: true, flashLoanPaused: false, executeFlashLoanRouteAvailable: true };
   const swapQuote = {
     status: "verified", blockTag, tokenIn: collateralToken, tokenOut: debtToken,
     amountInRaw: (120n*WAD).toString(), amountOutMinRaw: (130n*WAD).toString(),
@@ -61,7 +65,7 @@ function fixture(overrides = {}) {
     nativePriceUsdWad: (600n*WAD).toString()
   };
   return {
-    blockTag, borrower, borrowedMarket: borrow, collateralMarket: collateral,
+    blockTag, borrower, borrowedMarket: borrow, collateralMarket: collateral, executor,
     positions, pair, marketSnapshot, liquidatorSnapshot, prices,
     borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
     minimumProfitUsdWad: "0",
@@ -90,7 +94,7 @@ test("rejects incomplete or mismatched block snapshots", () => {
 });
 
 test("rejects shortfall/policy and executor authorization gaps", () => {
-  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
+  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, borrower, liquidator: proxy, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /VAI debt/);
   f = fixture({ executorAuthorization: { status: "verified", blockTag, authorized: false } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /executor authorization/);
