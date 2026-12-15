@@ -35,6 +35,9 @@ interface IComptrollerCoreExecutor {
 
 /// @notice Venus Core pool-wide Liquidator gate.
 interface ILiquidatorCoreExecutor {
+    function liquidationRestricted(address borrower) external view returns (bool);
+    function allowedLiquidatorsByAccount(address borrower, address liquidator) external view returns (bool);
+
     function liquidateBorrow(
         address vToken,
         address borrower,
@@ -249,6 +252,11 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             collateralToken.code.length == 0
         ) revert UnsupportedAsset();
         if (!isTokenAllowed[debtToken] || !isTokenAllowed[collateralToken]) revert UnsupportedAsset();
+
+        if (
+            liquidator.liquidationRestricted(params.borrower) &&
+            !liquidator.allowedLiquidatorsByAccount(params.borrower, address(this))
+        ) revert Unauthorized();
 
         if (!params.debtMarket.isFlashLoanEnabled()) revert FlashLoanNotEnabled();
         if (!isRouter[params.router] || params.router.code.length == 0) revert RouterNotAllowed();
