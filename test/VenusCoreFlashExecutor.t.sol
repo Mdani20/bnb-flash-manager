@@ -138,7 +138,12 @@ contract MockComptroller {
 }
 
 contract MockLiquidator {
+    address public comptroller;
     uint256 public repayReductionBps = 10_000;
+
+    constructor(address comptroller_) {
+        comptroller = comptroller_;
+    }
     mapping(address => bool) public liquidationRestricted;
     mapping(address => mapping(address => bool)) public allowedLiquidatorsByAccount;
 
@@ -166,8 +171,10 @@ contract MockLiquidator {
         );
         MockVToken debtMarket = MockVToken(vToken);
         MockToken debtToken = MockToken(debtMarket.underlying());
-        require(debtToken.transferFrom(msg.sender, address(this), repayAmount), "liquidator repay");
         uint256 borrowerDebt = debtMarket.borrowBalanceCurrent(borrower);
+        uint256 maxRepay = (borrowerDebt * MockComptroller(comptroller).closeFactorMantissa()) / 1e18;
+        require(repayAmount <= maxRepay, "close factor");
+        require(debtToken.transferFrom(msg.sender, address(this), repayAmount), "liquidator repay");
         uint256 actualDebtReduction = (repayAmount * repayReductionBps) / 10_000;
         debtMarket.setBorrowBalance(borrower, borrowerDebt - actualDebtReduction);
         MockVToken(address(vTokenCollateral)).mintVToken(msg.sender, 100);
@@ -214,7 +221,7 @@ contract VenusCoreFlashExecutorTest {
         comptroller = new MockComptroller();
         debtMarket = new MockVToken(address(debtToken), address(comptroller));
         collateralMarket = new MockVToken(address(collateralToken), address(comptroller));
-        liquidator = new MockLiquidator();
+        liquidator = new MockLiquidator(address(comptroller));
         router = new MockV2Router();
 
         comptroller.setLiquidator(address(liquidator));
