@@ -1,0 +1,196 @@
+// Conservative, read-only BNB Core opportunity screening.
+// This module deliberately does not mark a candidate transaction-verified or
+// Telegram-alertable. A fork simulation and executor authorization are still
+// required before a signal may use status="profitable", verified=true.
+const WAD = 10n ** 18n;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const BLOCK = /^0x[0-9a-fA-F]+$/;
+
+function uint(value, label) {
+  if (value === undefined || value === null || value === "") throw new Error(label + " is missing");
+  let n;
+  try { n = BigInt(value); } catch { throw new Error(label + " is invalid"); }
+  if (n < 0n) throw new Error(label + " cannot be negative");
+  return n;
+}
+function sameBlock(blockTag, ...snapshots) {
+  if (!BLOCK.test(blockTag || "")) throw new Error("A fixed blockTag is required");
+  for (const [label, snapshot] of snapshots) {
+    if (!snapshot || snapshot.blockTag !== blockTag) {
+      throw new Error(label + " is missing or not pinned to the evaluation block");
+    }
+  }
+}
+function requireTrue(value, label) {
+  if (value !== true) throw new Error(label + " is not positively verified");
+}
+function priceToUsdWad(amountRaw, priceMantissa) {
+  return amountRaw * priceMantissa / WAD;
+}
+
+/**
+ * Screen one borrower/borrow-market/collateral-market pair.
+ *
+ * Inputs are outputs of the existing pinned-block readers/verifiers:
+ * - positions: readAccruedAccountPositions()
+ * - pair: calculateCoreLiquidationPair()
+ * - marketSnapshot: inspectVenusCoreMarkets()
+ * - liquidatorSnapshot: verifyVenusLiquidator()
+ * - prices: readCoreMarketPrices()
+ *
+ * swapQuote.amountOutMinRaw must be a same-block quote denominated in the
+ * borrowed underlying asset. amountInRaw must equal the exact redeemable
+ * underlying collateral amount after the liquidator's treasury share.
+ * Fees and slippage must already be reflected in amountOutMinRaw.
+ */
+export function screenVerifiedCoreOpportunity({
+  blockTag, borrower, borrowedMarket, collateralMarket,
+  positions, pair, marketSnapshot, liquidatorSnapshot, prices,
+  borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
+  minimumProfitUsdWad = "0"
+}) {
+  const rejections = [];
+  const reject = message => rejections.push(message);
+  try {
+    if (!ADDRESS.test(borrower || "") || !ADDRESS.test(borrowedMarket || "") ||
+        !ADDRESS.test(collateralMarket || "")) throw new Error("Borrower or market address is invalid");
+    sameBlock(blockTag,
+      ["accrued positions", positions], ["liquidation pair", pair],
+      ["market snapshot", marketSnapshot], ["liquidator snapshot", liquidatorSnapshot],
+      ["oracle prices", prices], ["borrower policy", borrowerPolicy],
+      ["executor authorization", executorAuthorization],
+      ["DEX quote", swapQuote], ["gas quote", gasQuote]);
+
+    if (positions.account?.toLowerCase() !== borrower.toLowerCase()) reject("Positions do not belong to borrower");
+    if (positions.accountingMode !== "accrued via pinned-block eth_call; no state changes persisted") {
+      reject("Accrued position accounting is not confirmed");
+    }
+    if (pair.borrower?.toLowerCase() !== borrower.toLowerCase() ||
+        pair.borrowedMarket?.toLowerCase() !== borrowedMarket.toLowerCase() ||
+        pair.collateralMarket?.toLowerCase() !== collateralMarket.toLowerCase()) {
+      reject("Liquidation pair identity does not match the requested candidate");
+    }
+    if (pair.eligibleForFurtherChecks !== true) reject("Liquidation pair is not executable");
+    if (marketSnapshot.status !== "verified_market_reads" || marketSnapshot.chainId !== "56") {
+      reject("BNB Core market snapshot is not verified for chain 56");
+    }
+    if (liquidatorSnapshot.status !== "verified_liquidator_configuration") {
+      reject("Liquidator configuration is not verified");
+    }
+    if (marketSnapshot.protocolPaused !== false) reject("Protocol pause state is not explicitly false");
+    if (marketSnapshot.flashLoan?.paused !== false) reject("Flash-loan pause state is not explicitly false");
+
+    const borrowKey = borrowedMarket.toLowerCase();
+    const collateralKey = collateralMarket.toLowerCase();
+    const borrowConfig = marketSnapshot.marketConfigs?.[borrowKey];
+    const collateralConfig = marketSnapshot.marketConfigs?.[collateralKey];
+    if (borrowConfig?.isListed !== true) reject("Borrow market is not verified as listed");
+    if (collateralConfig?.isListed !== true) reject("Collateral market is not verified as listed");
+    if (marketSnapshot.liquidationPause?.[borrowKey] !== false) reject("Borrow-market liquidation pause is unknown or enabled");
+    if (marketSnapshot.seizePause?.[collateralKey] !== false) reject("Collateral-market seize pause is unknown or enabled");
+
+    const forced = marketSnapshot.forcedLiquidation?.[collateralKey];
+    if (typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
+      reject("Forced-liquidation flags are incomplete");
+    }
+    const forcedLiquidationEnabled = forced?.marketWide === true || forced?.forUser === true;
+    if (pair.forcedLiquidationEnabled !== forcedLiquidationEnabled) {
+      reject("Liquidation pair forced-liquidation mode does not match the live market snapshot");
+    }
+
+    if (borrowerPolicy.status !== "verified" || borrowerPolicy.blockTag !== blockTag) {
+      reject("Borrower liquidation policy is not verified at this block");
+    }
+    requireTrue(borrowerPolicy.liquidationRestricted === false, "Borrower restriction check");
+    requireTrue(borrowerPolicy.allowedLiquidator === true, "Liquidator allowlist check");
+    requireTrue(borrowerPolicy.vaiDebtClear === true, "VAI debt/eligibility check");
+    requireTrue(borrowerPolicy.liquidateBorrowAllowed === true, "Comptroller liquidation policy hook");
+
+    if (executorAuthorization.status !== "verified" || executorAuthorization.blockTag !== blockTag) {
+      reject("Custom flash-loan executor authorization is not verified");
+    }
+    requireTrue(executorAuthorization.authorized === true, "Custom executor authorization");
+
+    const flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
+    if (flash?.enabled !== true) reject("Flash loan is not explicitly enabled for the debt market");
+    const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
+    const flashCash = uint(flash?.cashRaw, "Flash-loan market cash");
+    const repayRaw = uint(pair.executableRepayRaw, "Executable repay amount");
+    if (flashCash < repayRaw) reject("Flash-loan market cash is below the repay amount");
+
+    const borrowPosition = positions.positions?.find(p => p.market?.toLowerCase() === borrowKey);
+    const collateralPosition = positions.positions?.find(p => p.market?.toLowerCase() === collateralKey);
+    if (!borrowPosition || !collateralPosition) reject("Borrow or collateral position is missing from accrued positions");
+    if (borrowPosition.borrowBalanceRaw !== pair.debtRaw) {
+      // The pair is expected to be sized from this exact accrued debt.
+      reject("Liquidation pair debt does not match the accrued borrower debt");
+    }
+    if (collateralPosition.vTokenBalanceRaw !== pair.collateralAvailableRaw) {
+      reject("Liquidation pair collateral does not match the accrued vToken balance");
+    }
+
+    const borrowedPrice = uint(prices.prices?.[borrowKey], "Borrow-asset oracle price");
+    const collateralExchangeRate = uint(collateralPosition.exchangeRateMantissa, "Collateral exchange rate");
+    if (borrowedPrice === 0n || collateralExchangeRate === 0n) reject("Borrow price or collateral exchange rate is zero");
+
+    const seizedVTokens = uint(pair.liquidatorSeizeTokensRaw, "Liquidator seized vToken amount");
+    const collateralUnderlyingRaw = seizedVTokens * collateralExchangeRate / WAD;
+    if (collateralUnderlyingRaw === 0n) reject("Liquidator receives no redeemable collateral");
+    if (collateralPosition.underlying === "native") reject("Native-asset swap routing is not supported by this evaluator");
+    if (swapQuote.status !== "verified" || swapQuote.blockTag !== blockTag) reject("DEX quote is not verified at the pinned block");
+    if (swapQuote.tokenIn?.toLowerCase() !== collateralPosition.underlying.toLowerCase()) reject("DEX quote input token does not match collateral underlying");
+    if (swapQuote.tokenOut?.toLowerCase() !== borrowPosition.underlying.toLowerCase()) reject("DEX quote output token does not match borrowed underlying");
+    if (uint(swapQuote.amountInRaw, "DEX quote input amount") !== collateralUnderlyingRaw) reject("DEX quote input amount does not match seized collateral");
+    const amountOutMin = uint(swapQuote.amountOutMinRaw, "DEX minimum output amount");
+    requireTrue(swapQuote.feesIncluded === true, "DEX fee inclusion");
+    requireTrue(swapQuote.slippageIncluded === true, "DEX slippage protection");
+    if (amountOutMin === 0n) reject("DEX minimum output is zero");
+
+    if (gasQuote.status !== "verified" || gasQuote.blockTag !== blockTag) reject("Gas estimate is not verified at the pinned block");
+    const gasLimit = uint(gasQuote.gasLimit, "Gas limit");
+    const maxFeePerGas = uint(gasQuote.maxFeePerGasWei, "Maximum fee per gas");
+    const nativePrice = uint(gasQuote.nativePriceUsdWad, "Native-asset USD price");
+    if (gasLimit === 0n || maxFeePerGas === 0n || nativePrice === 0n) reject("Gas limit, gas price and native price must be positive");
+
+    const minimumProfit = uint(minimumProfitUsdWad, "Minimum profit");
+    if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
+
+    const flashFeeRaw = repayRaw * feeMantissa / WAD;
+    const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
+    const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
+    const flashFeeUsdWad = priceToUsdWad(flashFeeRaw, borrowedPrice);
+    const gasCostWei = gasLimit * maxFeePerGas;
+    const gasCostUsdWad = priceToUsdWad(gasCostWei, nativePrice);
+    const netProfitUsdWad = outputUsdWad - repayUsdWad - flashFeeUsdWad - gasCostUsdWad;
+
+    return {
+      status: netProfitUsdWad > 0n && netProfitUsdWad >= minimumProfit ? "screened_profitable" : "screened_not_profitable",
+      verified: false,
+      chainId: 56,
+      blockTag,
+      borrower: borrower.toLowerCase(),
+      borrowedMarket: borrowKey,
+      collateralMarket: collateralKey,
+      repayRaw: repayRaw.toString(),
+      seizedVTokensRaw: seizedVTokens.toString(),
+      collateralUnderlyingRaw: collateralUnderlyingRaw.toString(),
+      swapMinimumOutputRaw: amountOutMin.toString(),
+      flashFeeRaw: flashFeeRaw.toString(),
+      outputUsdWad: outputUsdWad.toString(),
+      repayUsdWad: repayUsdWad.toString(),
+      flashFeeUsdWad: flashFeeUsdWad.toString(),
+      gasCostUsdWad: gasCostUsdWad.toString(),
+      netProfitUsdWad: netProfitUsdWad.toString(),
+      minimumProfitUsdWad: minimumProfit.toString(),
+      alertEligible: false,
+      limitations: [
+        "This is a conservative screening result, not a transaction-level profitability proof.",
+        "A fork simulation of the exact Liquidator/flash-loan/swap path is still required.",
+        "The custom executor must remain independently authorized at execution time.",
+        "DEX minimum output must include all swap fees and the stated slippage protection."
+      ]
+    };
+  } catch (error) {
+    return { status: "rejected", verified: false, blockTag, rejections: [String(error.message || error)] };
+  }
+}
