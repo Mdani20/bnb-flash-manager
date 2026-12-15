@@ -239,6 +239,40 @@ async function readForcedFlags(borrower, markets, blockTag) {
   return results;
 }
 
+const PANCAKE_V2_ROUTER = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
+const WBNB = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+const BTCB = "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c";
+function encodeGetAmountsOut(amountIn, path) {
+  return "0xd06ca61f" + encodeUint(amountIn) + encodeUint(64) +
+    encodeUint(path.length) + path.map(encodeAddress).join("");
+}
+async function readPancakeV2Quote(tokenOut, amountIn, blockTag) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(tokenOut || "")) throw new Error("Invalid DEX output token");
+  const routerCode = await rpc("eth_getCode", [PANCAKE_V2_ROUTER, blockTag]);
+  if (routerCode === "0x") throw new Error("PancakeSwap V2 router has no code at pinned block");
+  const path = [BTCB, WBNB, tokenOut.toLowerCase()];
+  for (const token of path) {
+    const code = await rpc("eth_getCode", [token, blockTag]);
+    if (code === "0x") throw new Error("DEX path token has no code at pinned block: " + token);
+  }
+  const raw = await rpc("eth_call", [{ to: PANCAKE_V2_ROUTER, data: encodeGetAmountsOut(amountIn, path) }, blockTag]);
+  const words = decodeWords(raw, 4);
+  const offsetWords = Number(words[0] / 32n);
+  if (!Number.isSafeInteger(offsetWords) || offsetWords < 1 || offsetWords >= words.length) throw new Error("Malformed PancakeSwap getAmountsOut offset");
+  const length = Number(words[offsetWords]);
+  if (length !== path.length || offsetWords + 1 + length > words.length) throw new Error("PancakeSwap returned an unexpected route length");
+  const amounts = words.slice(offsetWords + 1, offsetWords + 1 + length);
+  if (amounts[0] !== BigInt(amountIn) || amounts.some(value => value <= 0n)) throw new Error("PancakeSwap returned zero or mismatched route amounts");
+  const quotedOutput = amounts.at(-1);
+  return {
+    router: PANCAKE_V2_ROUTER, path,
+    amountInRaw: BigInt(amountIn).toString(),
+    quotedOutputRaw: quotedOutput.toString(),
+    minOutputRawAt100Bps: (quotedOutput * 9900n / 10000n).toString(),
+    slippageBps: 100, feesIncludedInQuote: true, blockTag
+  };
+}
+
 const chainId = await rpc("eth_chainId", []);
 if (chainId !== "0x38") throw new Error("Expected BNB Chain 56, received " + chainId);
 const commonHead = await selectCommonRecentRpcEndpoints();
@@ -396,6 +430,19 @@ for (const borrower of BORROWERS) {
           standardErc20Markets: pairSupported
         };
         const protocolCandidate = Object.values(executableChecks).every(Boolean);
+                let dexQuote = null;
+        let grossProfitRaw = null;
+        let minimumGrossProfitRaw = null;
+        let dexQuoteError = null;
+        if (protocolCandidate && asset.underlying.toLowerCase() === BTCB) {
+          try {
+            dexQuote = await readPancakeV2Quote(debt.underlying, collateralUnderlyingOut, blockTag);
+            grossProfitRaw = (BigInt(dexQuote.quotedOutputRaw) - repayAmount - fee.totalFee).toString();
+            minimumGrossProfitRaw = (BigInt(dexQuote.minOutputRawAt100Bps) - repayAmount - fee.totalFee).toString();
+          } catch (error) {
+            dexQuoteError = String(error).slice(0, 300);
+          }
+        }
         pairs.push({
           debtMarket: debt.market,
           debtUnderlying: debt.underlying,
@@ -413,6 +460,10 @@ for (const borrower of BORROWERS) {
           treasurySeizeVTokensRaw: treasurySeize.toString(),
           executorSeizeVTokensRaw: callerSeize.toString(),
           collateralUnderlyingOutRaw: collateralUnderlyingOut.toString(),
+          dexQuote,
+          dexQuoteError,
+          grossProfitBeforeGasRaw: grossProfitRaw,
+          minimumGrossProfitBeforeGasRaw: minimumGrossProfitRaw,
           totalSeizeUnderlyingRaw: totalSeizeUnderlying.toString(),
           collateralCashRaw: collateralCashRaw.toString(),
           collateralRedeemCashSufficient: redeemCashSufficient,
