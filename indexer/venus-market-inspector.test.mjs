@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectVenusCoreMarkets, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -147,4 +147,28 @@ test("rejects invalid market and borrower inputs",async()=>{
  const {rpc}=makeRpc();
  await assert.rejects(inspectVenusCoreMarkets({rpc,marketAddresses:[],blockTag:BLOCK}),/Provide 1-200/);
  await assert.rejects(inspectVenusCoreMarkets({rpc,marketAddresses:[MARKET],blockTag:BLOCK,borrower:"bad"}),/Invalid address/);
+});
+
+
+test("verifies custom executor allowlist independently from the Liquidator proxy", async () => {
+ const executor="0x6666666666666666666666666666666666666666";
+ const mappingSlot=venusKeccak256Hex("0x"+addressWord(executor)+word(56n));
+ const rpc=async(method,params)=>{
+  if(method==="eth_chainId") return "0x38";
+  if(method==="eth_getCode") return "0x6000";
+  if(method==="eth_call") {
+   const {to,data}=params[0];
+   if(to===UNITROLLER && data.slice(0,10)===S.facetAddress) return words(BigInt(FACET));
+  }
+  if(method==="eth_getStorageAt") {
+   if(params[1]===mappingSlot) return words(1n);
+   if(params[1]==="0x"+"0".repeat(62)+"39") return words(0n);
+  }
+  throw new Error("Unexpected RPC "+method+" "+JSON.stringify(params));
+ };
+ const result=await verifyCoreFlashLoanExecutor({rpc,executor,blockTag:BLOCK});
+ assert.equal(result.status,"verified");
+ assert.equal(result.authorized,true);
+ assert.equal(result.flashLoanPaused,false);
+ assert.equal(result.actionable,true);
 });
