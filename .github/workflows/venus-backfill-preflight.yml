@@ -20,6 +20,7 @@ permissions:
   contents: read
 
 # Serialize preflights. A newer PR update must not cancel an active RPC scan.
+# Keep the RPC preflight deliberately small until provider limits are confirmed.
 concurrency:
   group: venus-batched-log-preflight
   cancel-in-progress: false
