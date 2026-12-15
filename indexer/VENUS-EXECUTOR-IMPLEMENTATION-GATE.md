@@ -69,6 +69,29 @@ Official reference: https://github.com/VenusProtocol/venus-protocol-documentatio
 9. **Fork tests:** test success and revert cases against a fork at a pinned block, including stale state, unauthorized executor, restricted borrower, paused markets, insufficient cash, VAI debt, bad router, slippage, fee rounding, partial repayment, and reentrancy.
 10. **Deployment gate:** no mainnet deployment, authorization request, secret wiring, Worker/Cron/Telegram connection, D1 mutation or transaction submission until tests and explicit user approval are complete.
 
+
+## Newly discovered Venus BStockLiquidator — not a general replacement
+
+The current Venus technical reference documents a deployed BNB Chain `BStockLiquidator`:
+- Proxy: `0x5974Badab6911a78Ba15229045514C2C1bD42343`
+- Documented implementation: `0x122E8f16a6cab6549075fa0b102c01E1b2dD63B6`
+- Documented deployment read block: `130265265`
+
+The contract is explicitly described by Venus as a backstop liquidator for bStock collateral (tokenized stocks such as vTSLAB, vNVDAB and vSPCXB), not as a permissionless public liquidation service. Its `liquidate` and `flashLiquidate` entry points are restricted to the owner or allowlisted operators. Flash mode also requires the contract itself to be authorized in Core `authorizedFlashLoan`, and the configured router(s) must be allowlisted. The documented BNB owner is the Hub Operator multisig, which can sweep assets and change operators/routes.
+
+It has a valuable on-chain loss floor: in FLASH mode, proceeds from the swap itself must cover principal plus premium; existing token inventory cannot silently backfill a loss. But that does not make the contract available to this project or prove a profitable liquidation.
+
+**Decision:** do not integrate this Venus-owned contract as the project's general executor. It is bStock-specific in its documented purpose, operator-gated, and controlled by Venus. The project still needs its own separately reviewed executor for ordinary ERC-20 Core collateral markets, unless a live verified deployment and explicit authorization path proves otherwise.
+
+A read-only compatibility verifier was added:
+- `indexer/bstock-liquidator-verifier.js`
+- `indexer/live-verify-bstock-liquidator.mjs`
+- `indexer/bstock-liquidator-verifier.test.mjs`
+
+It resolves the live EIP-1967 implementation, records proxy/implementation code hashes, reads owner and Core immutable configuration, checks the Core flash-loan authorization mapping, and reports whether the live implementation matches the documentation's candidate address. It does not infer operator access, router allowlisting, source equivalence, or profitability.
+
+Official reference: https://docs-v4.venus.io/technical-reference/reference-core-pool/bstock-liquidator
+
 ## Current decision
 
 Do not write or deploy the Executor contract yet. First add a live compatibility verifier that records the active facet address/code hash, source verification result, vToken implementation/code hashes, and the 51-versus-50 market discrepancy. Only then implement against the proven ABI. All current screening and Telegram outputs remain non-verified and non-alertable.
