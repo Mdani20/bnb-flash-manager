@@ -177,6 +177,7 @@ test("reads borrower shortfall, VAI debt, restriction and liquidation policy at 
  assert.equal(result.vaiDebtClear,true);
  assert.equal(result.allowedByThisCheck,true);
  assert.equal(result.liquidateBorrowAllowed,true);
+ assert.equal(result.liquidatorAccount,executor);
  assert.equal(calls.length,3);
 });
 
@@ -213,4 +214,13 @@ test("rejects collateral redemption when market cash is insufficient", () => {
  f.marketSnapshot.flashLoanMarkets[collateral].cashRaw = "1";
  const result=screenVerifiedCoreOpportunity(f);
  assert.match(result.rejections.join(" "), /cash is insufficient to redeem/);
+});
+
+
+test("rejects a borrower restriction proof bound to the Liquidator proxy instead of the actual executor caller", () => {
+ const f=fixture();
+ f.borrowerPolicy.liquidatorAccount=proxy;
+ const result=screenVerifiedCoreOpportunity(f);
+ assert.equal(result.status,"rejected");
+ assert.match(result.rejections.join(" "),/actual executor caller/);
 });
