@@ -13,6 +13,11 @@ test("extracts and deduplicates addresses from historical backfill chunks", () =
   assert.deepEqual(extractCandidateAddresses(input), [a, b]);
 });
 
+test("extracts addresses from the actual historical preflight report accounts field", () => {
+  const report = { accounts: [{ address: a }, { address: b }, { address: a }] };
+  assert.deepEqual(extractCandidateAddresses(report), [a, b]);
+});
+
 test("rejects invalid candidate data and unsupported input shapes", () => {
   assert.throws(() => extractCandidateAddresses(["not-an-address"]), /invalid address/);
   assert.throws(() => extractCandidateAddresses({ rows: [] }), /must be an address array/);
