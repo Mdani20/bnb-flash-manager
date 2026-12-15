@@ -36,8 +36,9 @@ let rpcEndpointIndex = 0;
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
-  /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable/i.test(String(error));
-const unavailableEndpoint = error => /RPC HTTP (401|402|403|404) from /i.test(String(error));
+  /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
+const unavailableEndpoint = error =>
+  /RPC HTTP (401|402|403|404) from |missing trie node|historical state unavailable/i.test(String(error));
 
 async function rpc(method, params) {
   let lastError;
@@ -61,8 +62,8 @@ async function rpc(method, params) {
       return payload.result;
     } catch (error) {
       lastError = error;
-      // Authentication, payment, and missing-route failures are endpoint-specific.
-      // Disable that endpoint for this process and immediately try another provider.
+      // Authentication, payment, missing-route, and unavailable historical-state failures are endpoint-specific.
+      // Disable this provider for this RPC call and immediately fail over instead of retrying stale state.
       if (unavailableEndpoint(error)) {
         disabledEndpoints.add(endpoint);
         continue;
