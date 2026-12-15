@@ -7,6 +7,8 @@ on:
     paths:
       - "indexer/historical-backfill-batched.mjs"
       - "indexer/historical-backfill-batched.test.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/scan-candidate-health.test.mjs"
       - ".github/workflows/venus-backfill-preflight.yml"
   workflow_dispatch:
     inputs:
@@ -78,6 +80,7 @@ jobs:
           node --experimental-default-type=module indexer/scan-candidate-health.mjs \
             --candidates artifacts/venus-batched-log-preflight.json \
             --block "$BLOCK" \
+            --borrower-events-only \
             --concurrency 1 > artifacts/venus-candidate-health.json
 
       - name: Upload read-only preflight report and resumable checkpoint
