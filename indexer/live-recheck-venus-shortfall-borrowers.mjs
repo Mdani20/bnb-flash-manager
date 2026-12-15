@@ -38,7 +38,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
   /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
 const unavailableEndpoint = error =>
-  /RPC HTTP (401|402|403|404) from |missing trie node|historical state unavailable/i.test(String(error));
+  /RPC HTTP (401|402|403|404|429) from |daily limit|daily quota|quota exceeded|usage limit|rate.?limit exceeded|missing trie node|historical state unavailable/i.test(String(error));
 
 async function rpc(method, params) {
   let lastError;
