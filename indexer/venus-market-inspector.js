@@ -327,3 +327,41 @@ export async function inspectVenusCoreMarkets({
 }
 
 export const VENUS_CORE_MARKET_SELECTORS=SIG;
+
+
+/**
+ * Verify the custom executor's authorizedFlashLoan mapping entry at one fixed block.
+ * This is separate from the Liquidator proxy's authorization; the executor that
+ * calls executeFlashLoan must itself be allowlisted.
+ */
+export async function verifyCoreFlashLoanExecutor({rpc,executor,blockTag,unitroller=UNITROLLER}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  addr(executor);
+  addr(unitroller);
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  await codeAt(rpc,unitroller,blockTag);
+  await codeAt(rpc,executor,blockTag);
+  const routeFacet=await route(rpc,unitroller,SIG.executeFlashLoan,blockTag);
+  if(!routeFacet) throw new Error("executeFlashLoan selector is not routed");
+  const mappingSlot=venusKeccak256Hex("0x"+encodeAddress(executor)+encodeUint(56n));
+  const [authorizationWord,pauseWord]=await Promise.all([
+    rpcCall(rpc,"eth_getStorageAt",[unitroller,mappingSlot,blockTag]),
+    rpcCall(rpc,"eth_getStorageAt",[unitroller,"0x"+"0".repeat(62)+"39",blockTag])
+  ]);
+  const authorized=decodeBool(decodeWords(authorizationWord)[0],"authorizedFlashLoan executor mapping");
+  const flashLoanPaused=decodeBool(decodeWords(pauseWord)[0]&0xffn,"flashLoanPaused");
+  return {
+    status:"verified",
+    chainId:"56",
+    blockTag,
+    executor:addr(executor),
+    authorized,
+    flashLoanPaused,
+    executeFlashLoanRouteAvailable:true,
+    actionable:authorized && !flashLoanPaused
+  };
+}
