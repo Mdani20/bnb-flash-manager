@@ -68,10 +68,6 @@ jobs:
           if (!url) throw new Error("BSC_ARCHIVE_RPC_URL is not configured");
           const markets = manifest.markets;
           if (!Array.isArray(markets) || markets.length !== 51) throw new Error("Expected the verified 51-market manifest");
-          const topics = [
-            "0x13ed6866d4e1ee6da46f845c46d7e6f4f8f6f4d5d9f4d8f4f8f4d5d9f4d8f4d5",
-            "0x4c209b5fc8ad50757f2a2a3a9f8e5d1f2b3c4d5e6f708192a3b4c5d6e7f8091a"
-          ];
           // Resolve canonical event topics from the checked-in ABI constants.
           const { EVENT_TOPICS } = await import("../../indexer/vtoken-events.js").catch(async () => {
             const mod = await import("./indexer/vtoken-events.js");
@@ -128,8 +124,7 @@ jobs:
         with:
           name: venus-batched-log-preflight
           path: |
-            artifacts/venus-batched-log-preflight.json
+            artifacts/venus-rpc-log-probe.json
             artifacts/venus-batched-log-checkpoint.json
-            artifacts/venus-candidate-health.json
           if-no-files-found: ignore
           retention-days: 14
