@@ -194,6 +194,7 @@ export async function inspectVenusCoreMarkets({
   const marketConfigs={};
   const liquidationPause={};
   const seizePause={};
+  const redeemPause={};
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
@@ -222,13 +223,18 @@ export async function inspectVenusCoreMarkets({
         const seizePaused=decodeWords(await call(rpc,unitroller,
           SIG.actionPaused+encodeAddress(market)+encodeUint(4n),blockTag))[0];
         seizePause[market]=decodeBool(seizePaused,"actionPaused(SEIZE)");
+        const redeemPaused=decodeWords(await call(rpc,unitroller,
+          SIG.actionPaused+encodeAddress(market)+encodeUint(1n),blockTag))[0];
+        redeemPause[market]=decodeBool(redeemPaused,"actionPaused(REDEEM)");
       } catch(error) {
         liquidationPause[market]={status:"read_error",error:String(error).slice(0,240)};
         seizePause[market]={status:"read_error",error:String(error).slice(0,240)};
+        redeemPause[market]={status:"read_error",error:String(error).slice(0,240)};
       }
     } else {
       liquidationPause[market]={status:"selector_unavailable"};
       seizePause[market]={status:"selector_unavailable"};
+      redeemPause[market]={status:"selector_unavailable"};
     }
   }
 
@@ -308,6 +314,7 @@ export async function inspectVenusCoreMarkets({
     oraclePrices,
     liquidationPause,
     seizePause,
+    redeemPause,
     marketConfigs,
     accountLiquidity,
     protocolPaused,
