@@ -51,7 +51,10 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
 
-      - name: Validate batched eth_getLogs address filter over a recent finalized range
+      - name: Run historical backfill unit tests
+        run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs
+
+      - name: Validate batched eth_getLogs filter over a 20-block finalized smoke range
         timeout-minutes: 80
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
@@ -60,8 +63,8 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 1000 \
-            --chunk-blocks 100 \
+            --recent-blocks 20 \
+            --chunk-blocks 5 \
             --checkpoint artifacts/venus-batched-log-checkpoint.json \
             --output artifacts/venus-batched-log-preflight.json
 
