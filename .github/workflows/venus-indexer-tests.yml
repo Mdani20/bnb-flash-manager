@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - "engineering/indexer-hardening"
+      - "feature/verified-opportunity-screen"
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
