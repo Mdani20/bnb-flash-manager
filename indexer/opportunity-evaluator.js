@@ -173,6 +173,7 @@ export function screenVerifiedCoreOpportunity({
     if (collateralConfig?.isListed !== true) reject("Collateral market is not verified as listed");
     if (marketSnapshot.liquidationPause?.[borrowKey] !== false) reject("Borrow-market liquidation pause is unknown or enabled");
     if (marketSnapshot.seizePause?.[collateralKey] !== false) reject("Collateral-market seize pause is unknown or enabled");
+    if (marketSnapshot.redeemPause?.[collateralKey] !== false) reject("Collateral-market redemption pause is unknown or enabled");
 
     const forced = marketSnapshot.forcedLiquidation?.[collateralKey];
     if (typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
@@ -224,6 +225,8 @@ export function screenVerifiedCoreOpportunity({
     const seizedVTokens = uint(pair.liquidatorSeizeTokensRaw, "Liquidator seized vToken amount");
     const collateralUnderlyingRaw = seizedVTokens * collateralExchangeRate / WAD;
     if (collateralUnderlyingRaw === 0n) reject("Liquidator receives no redeemable collateral");
+    const collateralCash = uint(marketSnapshot.flashLoanMarkets?.[collateralKey]?.cashRaw, "Collateral-market redemption cash");
+    if (collateralCash < collateralUnderlyingRaw) reject("Collateral market cash is insufficient to redeem the seized vTokens");
     if (collateralPosition.underlying === "native") reject("Native-asset swap routing is not supported by this evaluator");
     if (swapQuote.status !== "verified" || swapQuote.blockTag !== blockTag) reject("DEX quote is not verified at the pinned block");
     if (swapQuote.tokenIn?.toLowerCase() !== collateralPosition.underlying.toLowerCase()) reject("DEX quote input token does not match collateral underlying");
