@@ -10,6 +10,9 @@ export function extractCandidateAddresses(input) {
   const candidates = [];
   if (Array.isArray(input)) candidates.push(...input);
   else if (Array.isArray(input?.candidates)) candidates.push(...input.candidates);
+  else if (Array.isArray(input?.accounts)) {
+    for (const account of input.accounts) candidates.push(account?.address);
+  }
   else if (Array.isArray(input?.markets)) {
     for (const market of input.markets) {
       for (const chunk of market.chunks || []) candidates.push(...(chunk.candidates || []));
