@@ -24,6 +24,10 @@ const BORROWERS = [
 ];
 
 const DEFAULT_RPC_URLS = [
+  // Public archive-capable BNB endpoints are tried before pruned public dataseeds.
+  "https://bsc-mainnet.public.blastapi.io",
+  "https://bnb.api.onfinality.io/public",
+  "https://bsc-rpc.blockreq.com/v1/rpc/public",
   "https://bsc-dataseed.binance.org",
   "https://bsc-dataseed1.binance.org",
   "https://bsc-dataseed2.binance.org",
@@ -202,7 +206,8 @@ async function readPosition(market, borrower, blockTag) {
   const suppliedRaw = (vTokenBalanceRaw * exchangeRateMantissa) / WAD;
   return {
     market: vToken,
-    underlying,    nativeAsset: isNative,
+    underlying,
+    nativeAsset: isNative,
     underlyingDecimals,
     vTokenDecimals,
     borrowRaw: borrowRaw.toString(),
@@ -401,7 +406,8 @@ for (const borrower of BORROWERS) {
             seizeCalculationError: seizeResult.error || null,
             flashLoanFeeError: feeResult.error || null
           });
-          continue;        }
+          continue;
+        }
         const allowedCode = allowedResult.value;
         const seize = seizeResult.value;
         const fee = feeResult.value;
@@ -562,7 +568,7 @@ const summary = results.map(result => ({
   collateralMarkets: result.collateralPositionCount,
   protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_gas_and_executor_authorization").length,
   dexQuotedPairs: (result.pairs || []).filter(pair => pair.dexQuote !== null && pair.dexQuote !== undefined).length,
-  positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => typeof pair.grossProfitBeforeGasRaw === "string" && /^-?\\d+$/.test(pair.grossProfitBeforeGasRaw) && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
+  positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => typeof pair.grossProfitBeforeGasRaw === "string" && /^-?\d+$/.test(pair.grossProfitBeforeGasRaw) && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
   pairChecks: (result.pairs || []).length
 }));
 console.log(JSON.stringify({
