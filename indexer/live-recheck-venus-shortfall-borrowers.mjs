@@ -1,0 +1,352 @@
+import {
+  inspectVenusCoreMarkets,
+  VENUS_CORE_MARKET_SELECTORS
+} from "./venus-market-inspector.js";
+import {
+  venusLiquidatorSelector as selector,
+  VENUS_LIQUIDATOR_ADDRESSES
+} from "./venus-liquidator-verifier.js";
+
+const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
+const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
+const VBNB = VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase();
+const VUSDT_ANCHOR = "0xfd5840cd36d94d7229439859c0112a4185bc0255";
+const WAD = 10n ** 18n;
+const SOURCE_BLOCK = "139323868";
+const BORROWERS = [
+  "0x3aa33f92778c3dd95252869dc84e9d36cbe9de2f",
+  "0x42e3da8e7c1dbff7f9fe544fff5c4531ecd6f8a4",
+  "0x4e06d458674ab85287261c166c1e66becf06bdb6",
+  "0x734ac110a7644e3e7675c001400473d763ca640f",
+  "0x9a0e5ae6f26fc68bdb9ad6373940eb11cfb381ab",
+  "0xd15a9a3a1b833552d57b5e11e963bdf1ecabe084"
+];
+
+const DEFAULT_RPC_URLS = [
+  "https://bsc-dataseed.binance.org",
+  "https://bsc-dataseed1.binance.org",
+  "https://bsc-dataseed2.binance.org",
+  "https://bsc-dataseed3.binance.org"
+];
+const configuredRpcUrls = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
+  .split(",").map(value => value.trim()).filter(Boolean);
+const RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
+let rpcEndpointIndex = 0;
+let requestId = 0;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const transient = error =>
+  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
+
+async function rpc(method, params) {
+  let lastError;
+  const attempts = Math.max(4, RPC_URLS.length * 2);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const endpoint = RPC_URLS[rpcEndpointIndex++ % RPC_URLS.length];
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error("RPC HTTP " + response.status + " from " + new URL(endpoint).host);
+      const payload = await response.json();
+      if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
+      if (!("result" in payload)) throw new Error(method + " returned no result");
+      return payload.result;
+    } catch (error) {
+      lastError = error;
+      if (!transient(error) || attempt === attempts - 1) break;
+      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+    }
+  }
+  throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
+}
+
+const encodeUint = value => BigInt(value).toString(16).padStart(64, "0");
+const encodeAddress = value => {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(value || "")) throw new Error("Invalid address");
+  return value.slice(2).toLowerCase().padStart(64, "0");
+};
+function decodeWords(data, minimum = 1) {
+  if (typeof data !== "string" || !/^0x[0-9a-fA-F]+$/.test(data)) throw new Error("Malformed ABI data");
+  const body = data.slice(2);
+  if (body.length % 64 !== 0 || body.length / 64 < minimum) throw new Error("Truncated ABI data");
+  return body.match(/.{64}/g).map(word => BigInt("0x" + word));
+}
+async function callWords(to, signature, args, blockTag, minimum = 1) {
+  const data = selector(signature) + args.map(encodeAddress).join("");
+  return decodeWords(await rpc("eth_call", [{ to, data }, blockTag]), minimum);
+}
+async function callUint(to, signature, args, blockTag) {
+  return callWords(to, signature, args, blockTag, 1).then(words => words[0]);
+}
+function formatUnits(raw, decimals) {
+  const base = 10n ** BigInt(decimals);
+  const whole = raw / base;
+  const fraction = (raw % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? whole.toString() + "." + fraction : whole.toString();
+}
+async function tokenDecimals(token, blockTag) {
+  const word = await callUint(token, "decimals()", [], blockTag);
+  if (word > 36n) throw new Error("Unsupported token decimals at " + token);
+  return Number(word);
+}
+async function readPosition(market, borrower, blockTag) {
+  const vToken = market.toLowerCase();
+  const isNative = vToken === VBNB;
+  const underlying = isNative
+    ? "native:BNB"
+    : "0x" + (await callUint(vToken, "underlying()", [], blockTag)).toString(16).padStart(40, "0");
+  const [vTokenDecimals, borrowRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
+    tokenDecimals(vToken, blockTag),
+    callUint(vToken, "borrowBalanceCurrent(address)", [borrower], blockTag),
+    callUint(vToken, "balanceOf(address)", [borrower], blockTag),
+    callUint(vToken, "exchangeRateCurrent()", [], blockTag)
+  ]);
+  const underlyingDecimals = isNative ? 18 : await tokenDecimals(underlying, blockTag);
+  const suppliedRaw = (vTokenBalanceRaw * exchangeRateMantissa) / WAD;
+  return {
+    market: vToken,
+    underlying,
+    nativeAsset: isNative,
+    underlyingDecimals,
+    vTokenDecimals,
+    borrowRaw: borrowRaw.toString(),
+    borrow: formatUnits(borrowRaw, underlyingDecimals),
+    vTokenBalanceRaw: vTokenBalanceRaw.toString(),
+    suppliedUnderlyingRaw: suppliedRaw.toString(),
+    suppliedUnderlying: formatUnits(suppliedRaw, underlyingDecimals),
+    exchangeRateMantissa: exchangeRateMantissa.toString()
+  };
+}
+async function readLiquidatorBorrowerRestriction(borrower, blockTag) {
+  const restricted = await callUint(LIQUIDATOR, "liquidationRestricted(address)", [borrower], blockTag);
+  if (restricted !== 0n && restricted !== 1n) throw new Error("Malformed Liquidator restriction flag");
+  return restricted === 1n;
+}
+async function readVaiDebt(borrower, blockTag) {
+  return callUint(VENUS_LIQUIDATOR_ADDRESSES.vaiController, "getVAIRepayAmount(address)", [borrower], blockTag);
+}
+async function readTreasuryPercent(blockTag) {
+  return callUint(LIQUIDATOR, "treasuryPercentMantissa()", [], blockTag);
+}
+async function readLiquidationAllowed(debtMarket, collateralMarket, borrower, repayAmount, blockTag) {
+  const data = VENUS_CORE_MARKET_SELECTORS.liquidateBorrowAllowed +
+    encodeAddress(debtMarket) +
+    encodeAddress(collateralMarket) +
+    encodeAddress(LIQUIDATOR) +
+    encodeAddress(borrower) +
+    encodeUint(repayAmount);
+  const words = decodeWords(await rpc("eth_call", [{ to: UNITROLLER, data }, blockTag]));
+  return words[0];
+}
+async function readSeizeTokens(borrower, collateralMarket, repayAmount, blockTag) {
+  // Venus Liquidator passes itself as the second argument to the borrower-aware seize calculator.
+  const data = VENUS_CORE_MARKET_SELECTORS.liquidateCalculateSeizeTokensBorrower +
+    encodeAddress(borrower) +
+    encodeAddress(LIQUIDATOR) +
+    encodeAddress(collateralMarket) +
+    encodeUint(repayAmount);
+  const words = decodeWords(await rpc("eth_call", [{ to: UNITROLLER, data }, blockTag]), 2);
+  return { errorCode: words[0], seizeTokens: words[1] };
+}
+async function readFlashFee(market, repayAmount, blockTag) {
+  const data = selector("calculateFlashLoanFee(uint256)") + encodeUint(repayAmount);
+  const words = decodeWords(await rpc("eth_call", [{ to: market, data }, blockTag]), 2);
+  return { totalFee: words[0], protocolFee: words[1] };
+}
+
+const chainId = await rpc("eth_chainId", []);
+if (chainId !== "0x38") throw new Error("Expected BNB Chain 56, received " + chainId);
+const latestBlock = BigInt(await rpc("eth_blockNumber", []));
+const confirmationOffset = 15n;
+if (latestBlock <= confirmationOffset) throw new Error("Insufficient block height");
+const blockTag = "0x" + (latestBlock - confirmationOffset).toString(16);
+const [treasuryPercentMantissa, unitrollerCode, liquidatorCode] = await Promise.all([
+  readTreasuryPercent(blockTag),
+  rpc("eth_getCode", [UNITROLLER, blockTag]),
+  rpc("eth_getCode", [LIQUIDATOR, blockTag])
+]);
+if (unitrollerCode === "0x" || liquidatorCode === "0x") throw new Error("Missing BNB Core protocol code");
+if (treasuryPercentMantissa > WAD) throw new Error("Invalid treasury percentage");
+
+const results = [];
+for (const borrower of BORROWERS) {
+  const base = await inspectVenusCoreMarkets({
+    rpc, unitroller: UNITROLLER, marketAddresses: [VUSDT_ANCHOR], borrower, blockTag
+  });
+  const enteredMarkets = base.enteredMarkets || [];
+  const report = enteredMarkets.length
+    ? await inspectVenusCoreMarkets({ rpc, unitroller: UNITROLLER, marketAddresses: enteredMarkets, borrower, blockTag })
+    : base;
+
+  const vaiDebt = await readVaiDebt(borrower, blockTag);
+  const restricted = await readLiquidatorBorrowerRestriction(borrower, blockTag);
+  const positions = [];
+  const positionErrors = [];
+  for (const market of enteredMarkets) {
+    try {
+      positions.push(await readPosition(market, borrower, blockTag));
+    } catch (error) {
+      positionErrors.push({ market, error: String(error).slice(0, 240) });
+    }
+  }
+  const debts = positions.filter(position => BigInt(position.borrowRaw) > 0n);
+  const collateral = positions.filter(position => BigInt(position.vTokenBalanceRaw) > 0n);
+  const closeFactor = BigInt(report.closeFactorMantissa);
+  const pairs = [];
+
+  for (const debt of debts) {
+    for (const asset of collateral) {
+      if (debt.market === asset.market) continue;
+      if (debt.nativeAsset || asset.nativeAsset) {
+        pairs.push({
+          debtMarket: debt.market,
+          collateralMarket: asset.market,
+          status: "unsupported_native_BNB",
+          reason: "The current Executor deliberately excludes vBNB/native BNB."
+        });
+        continue;
+      }
+
+      const debtRaw = BigInt(debt.borrowRaw);
+      const repayAmount = (debtRaw * closeFactor) / WAD;
+      if (repayAmount === 0n) continue;
+
+      try {
+        const [allowedCode, seize, fee] = await Promise.all([
+          readLiquidationAllowed(debt.market, asset.market, borrower, repayAmount, blockTag),
+          readSeizeTokens(borrower, asset.market, repayAmount, blockTag),
+          readFlashFee(debt.market, repayAmount, blockTag)
+        ]);
+        const debtMarketConfig = report.marketConfigs[debt.market];
+        const collateralMarketConfig = report.marketConfigs[asset.market];
+        const debtFlash = report.flashLoanMarkets[debt.market];
+        const collateralCash = report.flashLoanMarkets[asset.market]?.cashRaw;
+        const incentiveRaw = report.effectiveLiquidationIncentives?.[asset.market];
+        const seizeError = seize.errorCode;
+        let callerSeize = 0n;
+        let treasurySeize = 0n;
+        let collateralUnderlyingOut = 0n;
+        if (seizeError === 0n && incentiveRaw) {
+          const incentive = BigInt(incentiveRaw);
+          if (incentive >= WAD) {
+            const bonusAmount = (seize.seizeTokens * (incentive - WAD)) / incentive;
+            treasurySeize = (bonusAmount * treasuryPercentMantissa) / WAD;
+            callerSeize = seize.seizeTokens - treasurySeize;
+            collateralUnderlyingOut = (callerSeize * BigInt(asset.exchangeRateMantissa)) / WAD;
+          }
+        }
+        const debtCash = debtFlash && typeof debtFlash.cashRaw === "string" ? BigInt(debtFlash.cashRaw) : 0n;
+        const collateralCashRaw = typeof collateralCash === "string" ? BigInt(collateralCash) : 0n;
+        const debtFlashEnabled = debtFlash?.enabled === true;
+        const flashCashSufficient = debtCash >= repayAmount;
+        const redeemCashSufficient = collateralCashRaw >= collateralUnderlyingOut;
+        const protocolEligible = allowedCode === 0n && seizeError === 0n;
+        const pairSupported = !debt.nativeAsset && !asset.nativeAsset;
+        const executableChecks = {
+          protocolNotPaused: report.protocolPaused === false,
+          liquidationPolicyAllowed: protocolEligible,
+          debtFlashLoanEnabled: debtFlashEnabled,
+          flashLoanCashSufficient: flashCashSufficient,
+          collateralRedeemCashSufficient: redeemCashSufficient,
+          borrowerNotRestricted: !restricted,
+          noVAIdebt: vaiDebt === 0n,
+          standardErc20Markets: pairSupported
+        };
+        pairs.push({
+          debtMarket: debt.market,
+          debtUnderlying: debt.underlying,
+          repayAmountRaw: repayAmount.toString(),
+          flashLoanFeeRaw: fee.totalFee.toString(),
+          flashLoanProtocolFeeRaw: fee.protocolFee.toString(),
+          debtFlashLoanEnabled: debtFlashEnabled,
+          flashLoanCashRaw: debtCash.toString(),
+          flashLoanCashSufficient,
+          collateralMarket: asset.market,
+          collateralUnderlying: asset.underlying,
+          liquidationAllowedErrorCode: allowedCode.toString(),
+          seizeCalculationErrorCode: seizeError.toString(),
+          totalSeizeVTokensRaw: seize.seizeTokens.toString(),
+          treasurySeizeVTokensRaw: treasurySeize.toString(),
+          executorSeizeVTokensRaw: callerSeize.toString(),
+          collateralUnderlyingOutRaw: collateralUnderlyingOut.toString(),
+          collateralCashRaw: collateralCashRaw.toString(),
+          collateralRedeemCashSufficient: redeemCashSufficient,
+          borrowerRestricted: restricted,
+          vaiDebtRaw: vaiDebt.toString(),
+          treasuryPercentMantissa: treasuryPercentMantissa.toString(),
+          effectiveLiquidationIncentiveMantissa: incentiveRaw || null,
+          protocolEligible,
+          executableChecks,
+          status: Object.values(executableChecks).every(Boolean) ? "protocol_candidate_pre_dex_and_gas" : "blocked_or_unverified"
+        });
+      } catch (error) {
+        pairs.push({
+          debtMarket: debt.market,
+          collateralMarket: asset.market,
+          status: "pair_read_error",
+          error: String(error).slice(0, 300)
+        });
+      }
+    }
+  }
+
+  results.push({
+    borrower,
+    historicalShortfallBlock: SOURCE_BLOCK,
+    currentBlock: BigInt(blockTag).toString(),
+    accountLiquidity: report.accountLiquidity,
+    enteredMarkets,
+    debtPositionCount: debts.length,
+    collateralPositionCount: collateral.length,
+    debtPositions: debts,
+    collateralPositions: collateral,
+    positionErrors,
+    vaiDebtRaw: vaiDebt.toString(),
+    borrowerRestricted: restricted,
+    protocolPaused: report.protocolPaused,
+    flashLoanPaused: report.flashLoan?.paused,
+    closeFactorMantissa: report.closeFactorMantissa,
+    forcedLiquidation: report.forcedLiquidation,
+    pairs
+  });
+}
+
+const summary = results.map(result => ({
+  borrower: result.borrower,
+  shortfallRaw: result.accountLiquidity?.shortfallRaw ?? null,
+  shortfallDetected: result.accountLiquidity?.shortfallDetected ?? null,
+  vaiDebtRaw: result.vaiDebtRaw,
+  borrowerRestricted: result.borrowerRestricted,
+  debtMarkets: result.debtPositionCount,
+  collateralMarkets: result.collateralPositionCount,
+  protocolCandidatePairs: result.pairs.filter(pair => pair.status === "protocol_candidate_pre_dex_and_gas").length,
+  pairChecks: result.pairs.length
+}));
+console.log(JSON.stringify({
+  status: "read_only_historical_shortfall_recheck",
+  chainId: "56",
+  latestBlock: latestBlock.toString(),
+  blockTag,
+  confirmationOffset: confirmationOffset.toString(),
+  sourceBlock: SOURCE_BLOCK,
+  borrowerCount: BORROWERS.length,
+  treasuryPercentMantissa: treasuryPercentMantissa.toString(),
+  customExecutorAuthorization: "not_deployed_and_not_checked",
+  dexQuote: "not_checked",
+  gasEstimate: "not_checked",
+  profitability: "not_verified",
+  summary,
+  results,
+  limitations: [
+    "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
+    "All state reads use eth_call or eth_getStorageAt at the same block; no state changes are persisted.",
+    "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
+    "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
+    "The output does not include a DEX quote, slippage execution, transaction gas estimate, exact calldata simulation, or net profitability.",
+    "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
+    "No transaction is signed or submitted."
+  ]
+}, null, 2));
