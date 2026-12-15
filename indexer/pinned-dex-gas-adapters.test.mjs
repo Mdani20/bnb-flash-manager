@@ -92,3 +92,21 @@ test("fails closed when RPC rejects block-pinned gas estimate or native price is
     ...input, nativePriceSnapshot: {...input.nativePriceSnapshot, blockTag: "0x123"}
   }), /same block/);
 });
+
+
+test("accepts native BNB as the gas asset without mislabeling it as WBNB", async () => {
+  const rpc = async method => {
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_estimateGas") return "0x5208";
+    throw new Error("unexpected RPC method " + method);
+  };
+  const result = await estimateTransactionGasAtBlock({
+    rpc, transaction: {from, to, data: "0x"},
+    blockTag, maxFeePerGasWei: "1000000000",
+    nativePriceSnapshot: {
+      status: "verified", chainId: 56, blockTag,
+      asset: "native:BNB", priceUsdWad: "600000000000000000000"
+    }
+  });
+  assert.equal(result.nativeAsset, "native:BNB");
+});
