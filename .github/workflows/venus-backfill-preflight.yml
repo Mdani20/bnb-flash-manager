@@ -55,8 +55,8 @@ jobs:
       - name: Run historical backfill unit tests
         run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs
 
-      - name: Validate batched eth_getLogs filter over a 20-block finalized smoke range
-        timeout-minutes: 80
+      - name: Validate batched eth_getLogs filter over a 100-block finalized smoke range
+        timeout-minutes: 15
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           RPC_MIN_INTERVAL_MS: "600"
@@ -64,7 +64,7 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 20 \
+            --recent-blocks 100 \
             --chunk-blocks 5 \
             --checkpoint artifacts/venus-batched-log-checkpoint.json \
             --output artifacts/venus-batched-log-preflight.json
