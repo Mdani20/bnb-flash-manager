@@ -1,0 +1,74 @@
+# Venus Core flash-loan executor implementation gate
+
+Status: **BLOCKED — source/ABI compatibility and executor authorization are not yet proven.**
+
+This note records the read-only evidence collected before implementing a custom Solidity receiver/executor. It deliberately does not add executable contract code.
+
+## Live BNB Core observations
+
+GitHub Actions run `49629517288` completed successfully on 2026-12-15. Its read-only market check pinned state at block tag `0x851503f` (decimal block 139,546,687) and reported latest block 139,546,699. The separate Liquidator check pinned block 139,546,685. These are close, but not a single common block; a transaction candidate must be re-read at one exact common block.
+
+Observed Unitroller:
+- Unitroller: `0xfd36e2c2a6789db23113685031d7f16329158384`
+- `executeFlashLoan(address,address,address[],uint256[],bytes)` selector `0x5544ed9c` was routed at the check to facet `0xac54a4d148690b7fda22b1d29c4439acbf668fb2`.
+- Liquidator proxy configured in Comptroller: `0x0870793286aada55d39ce7f82fb2766e8004cf43`.
+- Liquidator implementation resolved at the separate check: `0xc8c6f55debb47f724761920b79dc3ab5399dbc62`.
+- Liquidator configuration included treasury share `0.5e18` (50%), ProtocolShareReserve `0xca01d5a9a248a830e9d93231e791b1affed7c446`, and `forceVAILiquidate=false`.
+- System flash-loan pause was false.
+- The Liquidator proxy itself was not authorized in `authorizedFlashLoan`. This does **not** answer whether a future custom executor will be authorized; that executor must be checked independently after deployment.
+- 50 market flash-loan records were returned: 41 enabled and 9 disabled. The 50 returned fee and protocol-share mantissas were zero in this snapshot. These values must be re-verified against the active vToken implementations and their source/ABI before relying on them. A zero fee must not be hard-coded.
+- The read-only market check confirmed 51 discovered Core markets were listed on-chain, but the flash-loan detail map returned 50 market records. The missing record must be explained before asserting full market coverage.
+
+These checks establish selector routing and selected state reads at their respective blocks. They do **not** establish runtime-bytecode/source equivalence, a custom executor's authorization, or transaction profitability.
+
+## Critical callback ABI correction
+
+The older executor sketch in project notes is not safe to implement as-is.
+
+The current Venus technical reference documents the receiver callback as:
+
+```solidity
+function executeOperation(
+    VToken[] calldata vTokens,
+    uint256[] calldata amounts,
+    uint256[] calldata premiums,
+    address initiator,
+    address onBehalf,
+    bytes calldata param
+) external returns (bool success, uint256[] memory repayAmounts);
+```
+
+The callback returns numeric repayment amounts, one per asset, and must approve the corresponding vToken to pull each amount. The current reference also documents that a short repayment can be converted into ordinary debt for `onBehalf`; therefore a liquidation executor must reject partial repayment and require full principal-plus-premium repayment for every asset. It must not rely on transaction atomicity as a substitute for checking the final settlement.
+
+Official reference: https://docs-v4.venus.io/technical-reference/reference-technical-articles/flashloan-core-pool
+
+The reference warns that its deployment artifacts are candidate evidence, not proof of current routing or configuration. At transaction time, resolve the Unitroller selector route, active facet code, active vToken implementation/delegate code, market listing, flash-loan enablement, fee/share values, cash and pause state. Verify initiator authorization and delegation at the same block.
+
+## Liquidator integration constraints
+
+The Core Liquidator interface is `liquidateBorrow(vToken, borrower, repayAmount, vTokenCollateral)`. The contract checks borrower-specific restrictions against the actual external caller (`msg.sender`), so the custom Executor address—not the Liquidator proxy—must be checked against the borrower's allowlist.
+
+The Liquidator splits seized collateral between:
+- the liquidator caller, which receives the caller's vToken share; and
+- the ProtocolShareReserve, which receives the treasury share (or a pending redemption if immediate redemption cannot complete).
+
+With the currently observed treasury share of 50% of the liquidation bonus, the executor cannot model all seized vTokens as its proceeds. It must redeem only the vTokens actually transferred to it and must use the exact same-block configured split. It must also check redemption cash/pause behavior and token balances after redemption.
+
+Official reference: https://github.com/VenusProtocol/venus-protocol-documentation/blob/main/technical-reference/reference-core-pool/liquidator.md
+
+## Implementation gates — all required
+
+1. **Pin source and deployed runtime:** obtain the exact active FlashLoanFacet, vToken delegate/implementation and Liquidator implementation source versions; match runtime bytecode (or independently verified compiler artifacts) at one fixed block. The routed facet address alone is insufficient.
+2. **Confirm callback and settlement ABI:** compile against the exact deployed interface; test callback caller, initiator, onBehalf, token ordering, amounts, premiums, numeric repayAmounts and actual received repayment.
+3. **Confirm authorization:** verify the custom Executor's `authorizedFlashLoan` entry and each borrower's Liquidator allowlist/restriction state at the same block. Do not infer Executor authorization from the Liquidator proxy.
+4. **Liquidation math:** fork-test close factor, actual repay amount, borrower-specific effective incentive, treasury split, vToken seizure rounding, and Liquidator transfer behavior.
+5. **Collateral realization:** fork-test vToken redemption, cash limits, pause flags, redemption return codes, and actual underlying balance received.
+6. **Swap:** use only a reviewed router and explicit path; enforce min output on-chain; reject unsupported/native paths until their exact flow is implemented and tested.
+7. **Full repayment:** require balance and allowance for principal plus premium; require actual repayment received by vToken to cover the full principal and premium; explicitly prevent the optional debt-conversion path.
+8. **Profit invariant:** after settlement, require the executor's ending debt-token balance to exceed its starting balance by the configured minimum profit, after all flash-loan fees, DEX fees/slippage and gas. Use transaction-time checks, not only off-chain estimates.
+9. **Fork tests:** test success and revert cases against a fork at a pinned block, including stale state, unauthorized executor, restricted borrower, paused markets, insufficient cash, VAI debt, bad router, slippage, fee rounding, partial repayment, and reentrancy.
+10. **Deployment gate:** no mainnet deployment, authorization request, secret wiring, Worker/Cron/Telegram connection, D1 mutation or transaction submission until tests and explicit user approval are complete.
+
+## Current decision
+
+Do not write or deploy the Executor contract yet. First add a live compatibility verifier that records the active facet address/code hash, source verification result, vToken implementation/code hashes, and the 51-versus-50 market discrepancy. Only then implement against the proven ABI. All current screening and Telegram outputs remain non-verified and non-alertable.
