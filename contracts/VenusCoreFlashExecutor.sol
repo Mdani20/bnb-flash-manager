@@ -29,12 +29,11 @@ interface IComptrollerCoreExecutor {
     ) external;
 
     function markets(address market) external view returns (bool, uint256, bool);
-    function closeFactorMantissa() external view returns (uint256);
-    function liquidatorContract() external view returns (address);
 }
 
 /// @notice Venus Core pool-wide Liquidator gate.
 interface ILiquidatorCoreExecutor {
+    function comptroller() external view returns (address);
     function liquidationRestricted(address borrower) external view returns (bool);
     function allowedLiquidatorsByAccount(address borrower, address liquidator) external view returns (bool);
 
@@ -75,7 +74,6 @@ interface IFlashLoanReceiverCoreExecutor {
 ///      RFQ-only bStocks, and non-V2 routers. It is not deployable for use until the
 ///      executor address is authorized by Venus Core and its borrower/router policies pass.
 contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
-    uint256 private constant WAD = 1e18;
     uint256 private constant MAX_PATH_LENGTH = 5;
     uint256 private constant MAX_DEADLINE_DELAY = 5 minutes;
 
@@ -181,7 +179,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
 
         comptroller = IComptrollerCoreExecutor(unitroller);
         liquidator = ILiquidatorCoreExecutor(liquidatorAddress);
-        if (comptroller.liquidatorContract() != liquidatorAddress) revert InvalidAddress();
+        if (ILiquidatorCoreExecutor(liquidatorAddress).comptroller() != unitroller) revert InvalidAddress();
 
         owner = msg.sender;
         emit OwnershipTransferred(address(0), msg.sender);
@@ -219,7 +217,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         LiquidationParams calldata params
     ) external onlyOperator nonReentrant {
         if (flashActive) revert Reentrancy();
-        if (comptroller.liquidatorContract() != address(liquidator)) revert InvalidAddress();
+        if (liquidator.comptroller() != address(comptroller)) revert InvalidAddress();
         if (
             params.borrower == address(0) ||
             params.borrower == address(this) ||
@@ -282,12 +280,10 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         // Accrue the borrow market before applying the live close-factor cap.
         uint256 borrowerDebt = params.debtMarket.borrowBalanceCurrent(params.borrower);
         if (borrowerDebt == 0) revert BorrowerHasNoDebt();
-        uint256 closeFactor = comptroller.closeFactorMantissa();
-        if (closeFactor == 0 || closeFactor > WAD) revert InvalidRepayAmount();
-        uint256 maxRepay = (borrowerDebt * closeFactor) / WAD;
-        if (params.repayAmount > maxRepay || params.repayAmount > borrowerDebt) {
-            revert InvalidRepayAmount();
-        }
+        // The live Diamond does not route the closeFactorMantissa getter on BNB Core.
+        // The actual vToken -> Comptroller liquidateBorrowAllowed gate enforces close factor
+        // in this same transaction; exact post-liquidation debt reduction is checked below.
+        if (params.repayAmount > borrowerDebt) revert InvalidRepayAmount();
 
         // This contract must never carry an existing Venus debt position. This also makes
         // the optional partial-repayment debt conversion in FlashLoanFacet fail closed.
