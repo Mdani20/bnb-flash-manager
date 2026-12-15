@@ -148,8 +148,13 @@ async function rpc(method, params) {
       await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
     }
   }
+  const unavailableHosts = [...unavailableRpcEndpoints].map(url => {
+    try { return new URL(url).host; } catch { return "invalid-rpc-url"; }
+  });
   throw new Error(method + " failed across available RPC endpoints: " +
-    (endpointErrors.join(" | ") || String(lastError)));
+    (endpointErrors.join(" | ") || (unavailableHosts.length
+      ? "all endpoints unavailable: " + unavailableHosts.join(", ")
+      : lastError ? String(lastError).slice(0, 220) : "no endpoint was attempted")));
 }
 
 const encodeUint = value => BigInt(value).toString(16).padStart(64, "0");
@@ -197,8 +202,7 @@ async function readPosition(market, borrower, blockTag) {
   const suppliedRaw = (vTokenBalanceRaw * exchangeRateMantissa) / WAD;
   return {
     market: vToken,
-    underlying,
-    nativeAsset: isNative,
+    underlying,    nativeAsset: isNative,
     underlyingDecimals,
     vTokenDecimals,
     borrowRaw: borrowRaw.toString(),
@@ -397,8 +401,7 @@ for (const borrower of BORROWERS) {
             seizeCalculationError: seizeResult.error || null,
             flashLoanFeeError: feeResult.error || null
           });
-          continue;
-        }
+          continue;        }
         const allowedCode = allowedResult.value;
         const seize = seizeResult.value;
         const fee = feeResult.value;
@@ -559,7 +562,7 @@ const summary = results.map(result => ({
   collateralMarkets: result.collateralPositionCount,
   protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_gas_and_executor_authorization").length,
   dexQuotedPairs: (result.pairs || []).filter(pair => pair.dexQuote !== null && pair.dexQuote !== undefined).length,
-  positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => pair.grossProfitBeforeGasRaw !== null && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
+  positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => typeof pair.grossProfitBeforeGasRaw === "string" && /^-?\\d+$/.test(pair.grossProfitBeforeGasRaw) && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
   pairChecks: (result.pairs || []).length
 }));
 console.log(JSON.stringify({
