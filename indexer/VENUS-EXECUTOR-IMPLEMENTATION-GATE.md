@@ -19,6 +19,8 @@ Observed Unitroller:
 - 50 market flash-loan records were returned: 41 enabled and 9 disabled. The 50 returned fee and protocol-share mantissas were zero in this snapshot. These values must be re-verified against the active vToken implementations and their source/ABI before relying on them. A zero fee must not be hard-coded.
 - The read-only market check confirmed 51 discovered Core markets were listed on-chain, but the flash-loan detail map returned 50 market records. The missing record must be explained before asserting full market coverage.
 
+The live BNB Core Diamond does not route the `closeFactorMantissa()` or `liquidatorContract()` public getter selectors; the inspector reads their storage slots (5 and 37) off-chain. A deployed Executor must not assume these getters are callable. The custom Executor draft therefore relies on the VToken-to-Comptroller `liquidateBorrowAllowed` call to enforce the live close factor and liquidator proxy policy, and checks the Liquidator proxy's own `comptroller()` getter for pool identity.
+
 These checks establish selector routing and selected state reads at their respective blocks. They do **not** establish runtime-bytecode/source equivalence, a custom executor's authorization, or transaction profitability.
 
 ## Critical callback ABI correction
@@ -94,7 +96,7 @@ The current Venus technical reference documents a deployed BNB Chain `BStockLiqu
 
 The contract is explicitly described by Venus as a backstop liquidator for bStock collateral (tokenized stocks such as vTSLAB, vNVDAB and vSPCXB), not as a permissionless public liquidation service. Its `liquidate` and `flashLiquidate` entry points are restricted to the owner or allowlisted operators. Flash mode also requires the contract itself to be authorized in Core `authorizedFlashLoan`, and the configured router(s) must be allowlisted. The documented BNB owner is the Hub Operator multisig, which can sweep assets and change operators/routes.
 
-The latest read-only Venus API discovery in the same project workflow lists three bStock Core markets among the 51 Core markets: `vNVDAB`, `vSPCXB`, and `vTSLAB`. Therefore the deployed backstop may be relevant to those collateral markets if its live owner/operator and router settings permit use. It is not a substitute for the generic ERC-20 collateral executor needed across the remaining markets. The current workflow must still establish its live implementation and Core flash-loan authorization; it does not yet establish this project's operator access.
+The latest read-only Venus API discovery in the same project workflow lists three bStock Core markets among the 51 Core markets: `vNVDAB`, `vSPCXB`, and `vTSLAB`. Therefore the deployed backstop may be relevant to those collateral markets if its live owner/operator and router settings permit use. It is not a substitute for the generic ERC-20 collateral executor needed across the remaining markets. The live check has established its implementation address and Core flash-loan authorization, but it does not establish this project's operator access.
 
 It has a valuable on-chain loss floor: in FLASH mode, proceeds from the swap itself must cover principal plus premium; existing token inventory cannot silently backfill a loss. But that does not make the contract available to this project or prove a profitable liquidation.
 
@@ -111,4 +113,6 @@ Official reference: https://docs-v4.venus.io/technical-reference/reference-core-
 
 ## Current decision
 
-Do not write or deploy the Executor contract yet. First add a live compatibility verifier that records the active facet address/code hash, source verification result, vToken implementation/code hashes, and the 51-versus-50 market discrepancy. Only then implement against the proven ABI. All current screening and Telegram outputs remain non-verified and non-alertable.
+The live BStockLiquidator compatibility verifier is implemented and passed on BNB Core. A separate generic ERC-20 Executor draft now exists in PR #17, with nine passing local mock-based Foundry tests. The draft includes the exact Venus callback ABI, actual-executor borrower restriction checks, owner-managed token/router allowlists, exact borrower debt-reduction checks, measured collateral redemption, swap-proceeds-only repayment protection, and post-settlement zero-debt verification.
+
+**Do not deploy or authorize it yet.** The nine tests are not a substitute for a pinned BNB fork simulation against a currently eligible borrower and an exact live DEX route. Source/runtime equivalence for all active Venus implementations is also still pending. The current recheck of six historical Shortfall accounts is being added as a separate read-only workflow; until its results and a fork simulation are complete, no opportunity can be called verified or profitable. No Worker deployment, D1 mutation, Telegram alert, signing, or transaction submission has been performed.
