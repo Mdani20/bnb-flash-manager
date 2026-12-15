@@ -36,10 +36,12 @@ function fixture(overrides = {}) {
     },
     liquidationPause: { [borrow]: false },
     seizePause: { [collateral]: false },
+    redeemPause: { [collateral]: false },
     forcedLiquidation: { [collateral]: { marketWide: false, forUser: false } },
     effectiveLiquidationIncentives: { [collateral]: "1100000000000000000" },
     flashLoanMarkets: {
-      [borrow]: { enabled: true, feeMantissa: "900000000000000", cashRaw: (1000n*WAD).toString() }
+      [borrow]: { enabled: true, feeMantissa: "900000000000000", cashRaw: (1000n*WAD).toString() },
+      [collateral]: { cashRaw: (1000n*WAD).toString() }
     }
   };
   const liquidatorSnapshot = { status: "verified_liquidator_configuration", chainId: "56", blockTag, proxy: "0x6666666666666666666666666666666666666666", configuration: { vaiController: "0x7777777777777777777777777777777777777777", treasuryPercentMantissa: "500000000000000000" } };
@@ -97,11 +99,13 @@ test("rejects shortfall/policy and executor authorization gaps", () => {
 test("rejects disabled markets, pauses, missing forced-liquidation flags and unavailable flash loans", () => {
   const f = fixture();
   f.marketSnapshot.seizePause[collateral] = true;
+  f.marketSnapshot.redeemPause[collateral] = true;
   f.marketSnapshot.forcedLiquidation[collateral].forUser = undefined;
   f.marketSnapshot.flashLoanMarkets[borrow].enabled = false;
   const result = screenVerifiedCoreOpportunity(f);
   assert.equal(result.status, "rejected");
   assert.match(result.rejections.join(" "), /seize pause/);
+  assert.match(result.rejections.join(" "), /redemption pause/);
   assert.match(result.rejections.join(" "), /Forced-liquidation flags/);
   assert.match(result.rejections.join(" "), /Flash loan is not explicitly enabled/);
 });
@@ -197,4 +201,12 @@ test("non-zero VAI debt is explicitly surfaced and cannot pass the opportunity s
  assert.equal(policy.vaiDebtRaw,"5");
  const f=fixture({borrowerPolicy:policy});
  assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "),/VAI debt/);
+});
+
+
+test("rejects collateral redemption when market cash is insufficient", () => {
+ const f=fixture();
+ f.marketSnapshot.flashLoanMarkets[collateral].cashRaw = "1";
+ const result=screenVerifiedCoreOpportunity(f);
+ assert.match(result.rejections.join(" "), /cash is insufficient to redeem/);
 });
