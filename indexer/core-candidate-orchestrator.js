@@ -115,11 +115,11 @@ export async function screenBnbCoreCandidate({
 
     const liquidatorSnapshot = await readers.verifyVenusLiquidator({
       rpc, blockTag, borrower,
-      liquidatorAccount: VENUS_LIQUIDATOR_ADDRESSES.liquidator
+      liquidatorAccount: executor
     });
     if (liquidatorSnapshot.blockTag !== blockTag ||
         liquidatorSnapshot.borrowerRestriction?.borrower?.toLowerCase() !== borrower.toLowerCase() ||
-        liquidatorSnapshot.borrowerRestriction?.liquidator?.toLowerCase() !== liquidatorSnapshot.proxy?.toLowerCase()) {
+        liquidatorSnapshot.borrowerRestriction?.liquidator?.toLowerCase() !== executor.toLowerCase()) {
       throw new Error("Liquidator borrower restriction snapshot is not bound to this borrower/proxy");
     }
 
@@ -165,6 +165,7 @@ export async function screenBnbCoreCandidate({
 
     const borrowerPolicy = await readers.readCoreBorrowerPolicy({
       rpc, comptroller, borrower, borrowedMarket, collateralMarket,
+      liquidatorAccount: executor,
       repayAmountRaw: pair.executableRepayRaw,
       liquidatorSnapshot, blockTag
     });
