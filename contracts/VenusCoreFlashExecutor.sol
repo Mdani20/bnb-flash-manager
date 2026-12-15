@@ -94,6 +94,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
 
     mapping(address => bool) public isOperator;
     mapping(address => bool) public isRouter;
+    mapping(address => bool) public isTokenAllowed;
 
     bool private entered;
     bool private flashActive;
@@ -135,6 +136,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
 
     event OperatorUpdated(address indexed operator, bool allowed);
     event RouterUpdated(address indexed router, bool allowed);
+    event TokenUpdated(address indexed token, bool allowed);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event FlashLiquidationCompleted(
         address indexed borrower,
@@ -200,6 +202,13 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         emit RouterUpdated(router, allowed);
     }
 
+    /// @notice Explicitly allow a reviewed standard ERC-20 token for debt, collateral or route use.
+    function setTokenAllowed(address token, bool allowed) external onlyOwner {
+        if (token == address(0) || (allowed && token.code.length == 0)) revert InvalidAddress();
+        isTokenAllowed[token] = allowed;
+        emit TokenUpdated(token, allowed);
+    }
+
     /// @notice Start one ERC-20 Core liquidation. The caller must be owner or an operator.
     /// @dev minProfit is denominated in the debt token and must include the off-chain gas
     ///      allowance selected by the operator. The on-chain profit invariant excludes gas.
@@ -239,6 +248,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             debtToken.code.length == 0 ||
             collateralToken.code.length == 0
         ) revert UnsupportedAsset();
+        if (!isTokenAllowed[debtToken] || !isTokenAllowed[collateralToken]) revert UnsupportedAsset();
 
         if (!params.debtMarket.isFlashLoanEnabled()) revert FlashLoanNotEnabled();
         if (!isRouter[params.router] || params.router.code.length == 0) revert RouterNotAllowed();
@@ -249,7 +259,11 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             params.path[params.path.length - 1] != debtToken
         ) revert InvalidSwapPath();
         for (uint256 i; i < params.path.length; ++i) {
-            if (params.path[i] == address(0) || params.path[i].code.length == 0) revert InvalidSwapPath();
+            if (
+                params.path[i] == address(0) ||
+                params.path[i].code.length == 0 ||
+                !isTokenAllowed[params.path[i]]
+            ) revert InvalidSwapPath();
         }
         if (
             params.deadline <= block.timestamp ||
