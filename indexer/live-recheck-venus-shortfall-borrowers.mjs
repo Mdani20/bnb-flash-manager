@@ -23,7 +23,6 @@ const BORROWERS = [
 ];
 
 const DEFAULT_RPC_URLS = [
-  "https://rpc.solidrpc.io",
   "https://bsc-dataseed.binance.org",
   "https://bsc-dataseed1.binance.org",
   "https://bsc-dataseed2.binance.org",
@@ -36,7 +35,7 @@ let rpcEndpointIndex = 0;
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable/i.test(String(error));
+  /HTTP (404|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable/i.test(String(error));
 
 async function rpc(method, params) {
   let lastError;
