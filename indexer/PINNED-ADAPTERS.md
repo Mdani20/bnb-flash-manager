@@ -25,3 +25,24 @@ If the RPC rejects historical/block-pinned gas estimation, the adapter fails clo
 - Do not connect screening output to Telegram; current screening results remain non-verified and non-alertable.
 
 All tests are deterministic mocks. No D1 migration, Worker deployment, secret change, Telegram message, signing, or transaction submission is performed.
+
+
+## Read-only BNB Core candidate orchestration
+
+`core-candidate-orchestrator.js` composes the existing readers into one pinned-block path:
+
+1. accrued account positions and exact debt/collateral markets;
+2. Liquidator implementation/configuration and borrower restriction checks;
+3. Unitroller market, pause, forced-liquidation, flash-loan and oracle snapshots;
+4. custom executor authorization;
+5. borrower-aware liquidation sizing using live close factor, effective incentive and treasury share;
+6. Comptroller borrower policy and VAI debt checks;
+7. exact-input DEX quote for the Liquidator's post-treasury collateral amount;
+8. gas estimate for the exact custom-executor transaction payload;
+9. conservative opportunity screen.
+
+The caller must supply a reviewed DEX route and an explicit `transactionBuilder`. The builder must return the actual `from`, `to`, calldata and value for the deployed custom executor. The orchestrator does not guess an executor ABI or fabricate calldata. The transaction is used only as input to `eth_estimateGas`; it is never signed or submitted.
+
+The gas-price native-asset USD price is sourced from the same-block BNB Core vBNB oracle price. The evaluator's screening result is forcibly kept `verified:false` and `alertEligible:false`.
+
+This is integration plumbing, not a live operational scanner: it still requires a deployed custom executor, verified source/ABI and router allowlist, reliable pinned-block RPC support, and a full fork simulation of the complete transaction path. It is not connected to Worker, Cron, D1, or Telegram.
