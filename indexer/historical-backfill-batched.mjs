@@ -72,10 +72,10 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
     return logs;
   } catch (error) {
     const message = String(error?.message || error);
-    // A 413 can be caused by a dense multi-address result, not only by block span.
-    // Reduce the address set first; split block ranges only after reaching one market.
-    if ((ADDRESS_LIMIT.test(message) || RANGE_LIMIT.test(message)) &&
-        marketList.length > 1 && depth < 32) {
+    // Split addresses only when the provider explicitly rejects the address filter.
+    // A generic 413/range/result-limit error is more likely to be relieved by
+    // narrowing the block interval; keep the multi-address filter intact first.
+    if (ADDRESS_LIMIT.test(message) && marketList.length > 1 && depth < 32) {
       stats.addressSplits++;
       const middle = Math.floor(marketList.length / 2);
       const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, depth + 1);
@@ -87,6 +87,16 @@ async function getLogsAdaptive(rpc, markets, fromBlock, toBlock, stats, depth = 
       const middle = Math.floor((fromBlock + toBlock) / 2);
       const left = await getLogsAdaptive(rpc, marketList, fromBlock, middle, stats, depth + 1);
       const right = await getLogsAdaptive(rpc, marketList, middle + 1, toBlock, stats, depth + 1);
+      return left.concat(right);
+    }
+    // If even a one-block query is rejected as a range/result limit while
+    // multiple addresses remain, isolate the addresses as a final fallback.
+    if (RANGE_LIMIT.test(message) && fromBlock === toBlock &&
+        marketList.length > 1 && depth < 32) {
+      stats.addressSplits++;
+      const middle = Math.floor(marketList.length / 2);
+      const left = await getLogsAdaptive(rpc, marketList.slice(0, middle), fromBlock, toBlock, stats, depth + 1);
+      const right = await getLogsAdaptive(rpc, marketList.slice(middle), fromBlock, toBlock, stats, depth + 1);
       return left.concat(right);
     }
     throw error;
