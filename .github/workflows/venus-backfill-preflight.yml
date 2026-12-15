@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 # Serialize preflights. A newer PR update must not cancel an active RPC scan.
-# Keep the RPC preflight deliberately small until provider limits are confirmed.
+# Keep the scan read-only and checkpoint every completed chunk.
 concurrency:
   group: venus-batched-log-preflight
   cancel-in-progress: false
@@ -57,8 +57,8 @@ jobs:
       - name: Run historical backfill and candidate health unit tests
         run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs indexer/scan-candidate-health.test.mjs
 
-      - name: Validate batched eth_getLogs filter over a 100-block finalized smoke range
-        timeout-minutes: 15
+      - name: Validate batched eth_getLogs filter over a 1000-block finalized range
+        timeout-minutes: 30
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           RPC_MIN_INTERVAL_MS: "600"
@@ -66,12 +66,41 @@ jobs:
           test -s artifacts/venus-market-deployment-manifest.json
           node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 100 \
-            --chunk-blocks 5 \
+            --recent-blocks 1000 \
+            --chunk-blocks 10 \
             --checkpoint artifacts/venus-batched-log-checkpoint.json \
             --output artifacts/venus-batched-log-preflight.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r = JSON.parse(readFileSync("artifacts/venus-batched-log-preflight.json", "utf8"));
+            if (r.chainId !== 56 || r.marketCount !== 51 || r.coverageComplete !== true ||
+                r.indexedThrough !== r.safeBlock || r.startBlock > r.safeBlock ||
+                !Array.isArray(r.chunks) || r.chunks.length === 0 ||
+                r.chunks.some(c => c.complete !== true)) {
+              throw new Error("1000-block preflight coverage validation failed");
+            }
+            const expected = r.safeBlock - r.startBlock + 1;
+            const covered = r.chunks.reduce((sum, c) => sum + c.toBlock - c.fromBlock + 1, 0);
+            if (covered !== expected) throw new Error("Checkpoint chunks do not cover the full requested block range");
+            process.stdout.write([
+              "## 1000-block read-only preflight",
+              "",
+              "- Chain ID: " + r.chainId,
+              "- Markets: " + r.marketCount,
+              "- Range: " + r.startBlock + "–" + r.safeBlock,
+              "- Blocks covered: " + covered,
+              "- Complete chunks: " + r.chunks.length,
+              "- Logs: " + r.totalLogs,
+              "- Event-derived accounts: " + r.candidateCount,
+              "- RPC log requests: " + r.rpcLogRequests,
+              "- Range splits: " + r.rangeSplits,
+              "- Address splits: " + r.addressSplits,
+              "",
+              "Read-only: no D1 writes and no transactions submitted."
+            ].join("\\n") + "\\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Inspect event-derived candidates at the exact finalized block
+      - name: Inspect Borrow and RepayBorrow candidates at the exact finalized block
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
         run: |
@@ -82,6 +111,25 @@ jobs:
             --block "$BLOCK" \
             --borrower-events-only \
             --concurrency 1 > artifacts/venus-candidate-health.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r = JSON.parse(readFileSync("artifacts/venus-candidate-health.json", "utf8"));
+            if (r.scanned + r.errors !== r.uniqueCandidateCount) {
+              throw new Error("Candidate health accounting is inconsistent");
+            }
+            process.stdout.write([
+              "## Borrower health screening",
+              "",
+              "- Borrower-event candidates: " + r.uniqueCandidateCount,
+              "- Scanned: " + r.scanned,
+              "- Scan errors: " + r.errors,
+              "- Accounts with debt: " + r.accountsWithDebt,
+              "- Accounts with collateral: " + r.accountsWithCollateral,
+              "- Shortfall accounts: " + r.shortfallAccounts,
+              "",
+              "A zero-candidate result is reported as no qualifying Borrow/RepayBorrow events in this range; it is not interpreted as zero risk."
+            ].join("\\n") + "\\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload read-only preflight report and resumable checkpoint
         if: ${{ always() }}
