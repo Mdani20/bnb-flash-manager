@@ -77,6 +77,12 @@ export function screenVerifiedCoreOpportunity({
     if (liquidatorSnapshot.status !== "verified_liquidator_configuration") {
       reject("Liquidator configuration is not verified");
     }
+    if (pair.treasuryPercentMantissa !== liquidatorSnapshot.treasuryPercentMantissa) {
+      reject("Liquidation pair treasury share does not match the live Liquidator configuration");
+    }
+    if (pair.effectiveLiquidationIncentiveMantissa !== marketSnapshot.effectiveLiquidationIncentives?.[collateralMarket.toLowerCase()]) {
+      reject("Liquidation pair incentive does not match the borrower-specific market snapshot");
+    }
     if (marketSnapshot.protocolPaused !== false) reject("Protocol pause state is not explicitly false");
     if (marketSnapshot.flashLoan?.paused !== false) reject("Flash-loan pause state is not explicitly false");
 
@@ -101,6 +107,7 @@ export function screenVerifiedCoreOpportunity({
     if (borrowerPolicy.status !== "verified" || borrowerPolicy.blockTag !== blockTag) {
       reject("Borrower liquidation policy is not verified at this block");
     }
+    requireTrue(borrowerPolicy.shortfallDetected === true && uint(borrowerPolicy.shortfallRaw, "Borrower shortfall") > 0n, "Borrower shortfall check");
     requireTrue(borrowerPolicy.liquidationRestricted === false, "Borrower restriction check");
     requireTrue(borrowerPolicy.allowedLiquidator === true, "Liquidator allowlist check");
     requireTrue(borrowerPolicy.vaiDebtClear === true, "VAI debt/eligibility check");
@@ -129,7 +136,10 @@ export function screenVerifiedCoreOpportunity({
       reject("Liquidation pair collateral does not match the accrued vToken balance");
     }
 
+    if (prices.chainId !== 56) reject("Oracle price snapshot is not verified for BNB Chain");
     const borrowedPrice = uint(prices.prices?.[borrowKey], "Borrow-asset oracle price");
+    const collateralPrice = uint(prices.prices?.[collateralKey], "Collateral oracle price");
+    if (collateralPrice === 0n) reject("Collateral oracle price is zero");
     const collateralExchangeRate = uint(collateralPosition.exchangeRateMantissa, "Collateral exchange rate");
     if (borrowedPrice === 0n || collateralExchangeRate === 0n) reject("Borrow price or collateral exchange rate is zero");
 
