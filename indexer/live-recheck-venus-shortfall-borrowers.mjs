@@ -199,12 +199,13 @@ for (const borrower of BORROWERS) {
   const currentForcedFlags = enteredMarkets.length
     ? await readForcedFlags(borrower, enteredMarkets, blockTag)
     : {};
+  const healthKnown = base.accountLiquidity?.errorCode === "0";
   const currentlyShortfall = base.accountLiquidity?.shortfallDetected === true;
   const currentlyForced = Object.values(currentForcedFlags).some(flags => flags.marketWide || flags.forUser);
   const vaiDebt = await readVaiDebt(borrower, blockTag);
   const restricted = await readLiquidatorBorrowerRestriction(borrower, blockTag);
 
-  if (!currentlyShortfall && !currentlyForced) {
+  if (healthKnown && !currentlyShortfall && !currentlyForced) {
     results.push({
       borrower,
       historicalShortfallBlock: SOURCE_BLOCK,
@@ -388,8 +389,8 @@ const summary = results.map(result => ({
   borrowerRestricted: result.borrowerRestricted,
   debtMarkets: result.debtPositionCount,
   collateralMarkets: result.collateralPositionCount,
-  protocolCandidatePairs: result.pairs.filter(pair => pair.status === "protocol_candidate_pre_dex_gas_and_executor_authorization").length,
-  pairChecks: result.pairs.length
+  protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_dex_gas_and_executor_authorization").length,
+  pairChecks: (result.pairs || []).length
 }));
 console.log(JSON.stringify({
   status: "read_only_historical_shortfall_recheck",
