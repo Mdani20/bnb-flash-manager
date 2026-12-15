@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
+import { venusKeccak256Hex } from "./venus-liquidator-verifier.js";
 
 const market = "0x1111111111111111111111111111111111111111";
 const tx = "0x" + "a".repeat(64);
@@ -111,4 +112,28 @@ test("Transfer mint and burn discover only the non-zero participant", async () =
   };
   assert.deepEqual(decodeVTokenEventAccounts(mint, "Transfer"), ["0x" + account]);
   assert.deepEqual(decodeVTokenEventAccounts(burn, "Transfer"), ["0x" + account]);
+});
+
+
+test("event topic constants match canonical Venus VToken ABI signatures", () => {
+  const signatures = {
+    Mint: "Mint(address,uint256,uint256)",
+    Redeem: "Redeem(address,uint256,uint256)",
+    Borrow: "Borrow(address,uint256,uint256,uint256)",
+    RepayBorrow: "RepayBorrow(address,address,uint256,uint256,uint256)",
+    Transfer: "Transfer(address,address,uint256)"
+  };
+  const toHex = value => "0x" + Array.from(new TextEncoder().encode(value), byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+  const mismatches = [];
+  for (const [name, signature] of Object.entries(signatures)) {
+    const actual = venusKeccak256Hex(toHex(signature));
+    if (actual !== EVENT_TOPICS[name]) mismatches.push({
+      name,
+      expectedInCode: EVENT_TOPICS[name],
+      canonicalFromSignature: actual
+    });
+  }
+  assert.deepEqual(mismatches, [], "VToken event topic mismatches: " + JSON.stringify(mismatches));
 });

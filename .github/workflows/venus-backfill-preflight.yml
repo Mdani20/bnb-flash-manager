@@ -1,0 +1,187 @@
+name: Venus batched log-filter preflight (read-only)
+
+on:
+  pull_request:
+    branches:
+      - "engineering/indexer-hardening"
+    paths:
+      - "indexer/historical-backfill-batched.mjs"
+      - "indexer/historical-backfill-batched.test.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/scan-candidate-health.test.mjs"
+      - ".github/workflows/venus-backfill-preflight.yml"
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Optional prior run ID containing the saved preflight checkpoint"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+# Serialize preflights. A newer PR update must not cancel an active RPC scan.
+# Keep the scan read-only and checkpoint every completed chunk.
+concurrency:
+  group: venus-batched-log-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the verified 51-market deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-market-deployment-manifest
+          run-id: 49325532101
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+
+      - name: Build verified native-market metadata
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          const nativeMarkets = manifest.markets.filter(m => m.symbol === "vBNB");
+          if (nativeMarkets.length !== 1) throw new Error("Expected exactly one verified vBNB native market");
+          const mapping = { [nativeMarkets[0].address.toLowerCase()]: 18 };
+          writeFileSync("artifacts/venus-native-markets.json", JSON.stringify(mapping, null, 2) + "\n");
+          process.stdout.write("Verified native vBNB market metadata: " + Object.keys(mapping)[0] + " (18 decimals).\n");
+          NODE
+
+      - name: Restore the last verified resumable checkpoint
+        if: ${{ always() }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-batched-log-preflight
+          run-id: ${{ inputs.resume_run_id || '49502565476' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+
+      - name: Run historical backfill and candidate health unit tests
+        run: node --experimental-default-type=module --test indexer/historical-backfill-batched.test.mjs indexer/scan-candidate-health.test.mjs
+
+      - name: Probe BSC eth_getLogs provider limits (read-only)
+        id: probe
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          const url = process.env.BSC_RPC_URL;
+          if (!url) throw new Error("BSC_ARCHIVE_RPC_URL is not configured");
+          const markets = manifest.markets;
+          if (!Array.isArray(markets) || markets.length !== 51) throw new Error("Expected the verified 51-market manifest");
+          const eventTopics = [
+            "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",
+            "0x1a2a22cb034d26d1854bdc6666a5b91fe25efbbb5dcad3b0355478d6f5c362a1"
+          ];
+          const safe = Number(BigInt(manifest.pinnedBlock));
+          const probes = [
+            { label:"all-markets-10000-block", addresses:markets.map(m=>m.address), from:safe-9999, to:safe },
+            { label:"all-markets-1000-block", addresses:markets.map(m=>m.address), from:safe-999, to:safe },
+            { label:"all-markets-1-block", addresses:markets.map(m=>m.address), from:safe, to:safe }
+          ];
+          let id = 0;
+          const results = [];
+          for (const probe of probes) {
+            const response = await fetch(url, {
+              method:"POST",
+              headers:{"content-type":"application/json"},
+              body:JSON.stringify({jsonrpc:"2.0",id:++id,method:"eth_getLogs",params:[{
+                address:probe.addresses,
+                fromBlock:"0x"+probe.from.toString(16),
+                toBlock:"0x"+probe.to.toString(16),
+                topics:[eventTopics]
+              }]})
+            });
+            let payload;
+            try { payload=await response.json(); }
+            catch { payload={error:{message:"Non-JSON HTTP response"}}; }
+            const message=payload?.error?.message||(!response.ok?"HTTP "+response.status:null);
+            results.push({
+              probe:probe.label,httpStatus:response.status,
+              ok:response.ok&&!payload?.error,
+              logCount:Array.isArray(payload?.result)?payload.result.length:null,
+              rpcErrorCode:payload?.error?.code??null,
+              errorMessage:message?String(message).slice(0,300):null
+            });
+            await new Promise(resolve=>setTimeout(resolve,600));
+          }
+          const tenK=results.find(r=>r.probe==="all-markets-10000-block")?.ok;
+          const oneK=results.find(r=>r.probe==="all-markets-1000-block")?.ok;
+          const chunkBlocks=tenK?10000:(oneK?1000:0);
+          const report={chainId:56,marketCount:markets.length,safeBlock:safe,eventTypes:["Borrow","RepayBorrow"],selectedChunkBlocks:chunkBlocks,results};
+          writeFileSync("artifacts/venus-rpc-log-probe.json",JSON.stringify(report,null,2)+"\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, ["chunk_blocks", chunkBlocks].join("=") + String.fromCharCode(10));
+          process.stdout.write(JSON.stringify(report,null,2)+"\n");
+          NODE
+
+      - name: Explain RPC plan limit and stop before wasting scan time
+        if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) < 1000 }}
+        run: |
+          echo "Configured RPC endpoint does not support the minimum efficient eth_getLogs range. No historical scan was started." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Configured RPC endpoint does not support the minimum efficient eth_getLogs range. Check provider limits or configure another archive RPC."
+
+      - name: Resume 100,000-block Borrow and RepayBorrow scan
+        if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) >= 1000 }}
+        timeout-minutes: 75
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          RPC_MIN_INTERVAL_MS: "200"
+        run: |
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs --manifest artifacts/venus-market-deployment-manifest.json --recent-blocks 100000 --chunk-blocks "${{ steps.probe.outputs.chunk_blocks }}" --event-types Borrow,RepayBorrow --checkpoint artifacts/venus-batched-log-checkpoint.json --output artifacts/venus-batched-log-preflight.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r=JSON.parse(readFileSync("artifacts/venus-batched-log-preflight.json","utf8"));
+            if(r.chainId!==56||r.marketCount!==51||r.coverageComplete!==true||r.indexedThrough!==r.safeBlock||
+               !Array.isArray(r.chunks)||r.chunks.length===0||r.chunks.some(c=>c.complete!==true))
+              throw new Error("100,000-block borrower-event coverage validation failed");
+            const expected=r.safeBlock-r.startBlock+1;
+            const covered=r.chunks.reduce((sum,c)=>sum+c.toBlock-c.fromBlock+1,0);
+            if(covered!==expected) throw new Error("Checkpoint chunks do not cover the full requested block range");
+            process.stdout.write("Coverage complete: "+covered+" blocks; "+r.totalLogs+" logs; "+r.candidateCount+" candidate accounts.\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Inspect Borrow and RepayBorrow candidates at the exact finalized block
+        if: ${{ steps.probe.outputs.chunk_blocks != '0' && success() }}
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          test -s artifacts/venus-batched-log-preflight.json
+          BLOCK=$(node -e "const r=require('./artifacts/venus-batched-log-preflight.json'); if (!Number.isSafeInteger(r.safeBlock)) process.exit(2); process.stdout.write(String(r.safeBlock))")
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates artifacts/venus-batched-log-preflight.json \
+            --block "$BLOCK" \
+            --borrower-events-only \
+            --native-markets artifacts/venus-native-markets.json \
+            --concurrency 1 > artifacts/venus-candidate-health.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r=JSON.parse(readFileSync("artifacts/venus-candidate-health.json","utf8"));
+            if(r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Candidate health accounting is inconsistent");
+            process.stdout.write("Borrower candidates: "+r.uniqueCandidateCount+"; scanned: "+r.scanned+"; errors: "+r.errors+"; debt: "+r.accountsWithDebt+"; collateral: "+r.accountsWithCollateral+"; shortfall: "+r.shortfallAccounts+"\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload read-only preflight report and resumable checkpoint
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-batched-log-preflight
+          path: |
+            artifacts/venus-rpc-log-probe.json
+            artifacts/venus-batched-log-preflight.json
+            artifacts/venus-batched-log-checkpoint.json
+            artifacts/venus-candidate-health.json
+          if-no-files-found: ignore
+          retention-days: 14
