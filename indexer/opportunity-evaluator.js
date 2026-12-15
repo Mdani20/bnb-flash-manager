@@ -123,7 +123,7 @@ function priceToUsdWad(amountRaw, priceMantissa) {
  * Fees and slippage must already be reflected in amountOutMinRaw.
  */
 export function screenVerifiedCoreOpportunity({
-  blockTag, borrower, borrowedMarket, collateralMarket,
+  blockTag, borrower, borrowedMarket, collateralMarket, executor,
   positions, pair, marketSnapshot, liquidatorSnapshot, prices,
   borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
   minimumProfitUsdWad = "0"
@@ -141,6 +141,10 @@ export function screenVerifiedCoreOpportunity({
       ["DEX quote", swapQuote], ["gas quote", gasQuote]);
 
     if (positions.account?.toLowerCase() !== borrower.toLowerCase()) reject("Positions do not belong to borrower");
+    if (!ADDRESS.test(executor || "") || executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase()) reject("Executor authorization does not match the configured executor");
+    if (positions.comptroller?.toLowerCase() !== marketSnapshot.unitroller?.toLowerCase() || prices.comptroller?.toLowerCase() !== marketSnapshot.unitroller?.toLowerCase()) reject("Position/oracle snapshots do not match the verified Comptroller");
+    if (liquidatorSnapshot.proxy?.toLowerCase() !== marketSnapshot.liquidatorContract?.toLowerCase()) reject("Liquidator configuration does not match the market snapshot");
+    if (borrowerPolicy.borrower?.toLowerCase() !== borrower.toLowerCase() || borrowerPolicy.liquidator?.toLowerCase() !== liquidatorSnapshot.proxy?.toLowerCase()) reject("Borrower policy identity does not match the candidate and Liquidator proxy");
     if (positions.accountingMode !== "accrued via pinned-block eth_call; no state changes persisted") {
       reject("Accrued position accounting is not confirmed");
     }
@@ -196,6 +200,8 @@ export function screenVerifiedCoreOpportunity({
       reject("Custom flash-loan executor authorization is not verified");
     }
     requireTrue(executorAuthorization.authorized === true, "Custom executor authorization");
+    requireTrue(executorAuthorization.flashLoanPaused === false, "Executor flash-loan pause check");
+    requireTrue(executorAuthorization.executeFlashLoanRouteAvailable === true, "Executor flash-loan route check");
 
     const flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
     if (flash?.enabled !== true) reject("Flash loan is not explicitly enabled for the debt market");
