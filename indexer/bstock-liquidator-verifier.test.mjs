@@ -18,7 +18,7 @@ const values = new Map([
   [venusLiquidatorSelector("comptroller()"), "0xfd36e2c2a6789db23113685031d7f16329158384"],
   [venusLiquidatorSelector("vBNB()"), addr(112)],
   [venusLiquidatorSelector("vWBNB()"), addr(113)],
-  [venusLiquidatorSelector("wBNB()"), addr(114)],
+  [venusLiquidatorSelector("wbnb()"), addr(114)],
   [venusLiquidatorSelector("poolRegistry()"), "0x" + "0".repeat(40)]
 ]);
 function makeRpc({ chainId = "0x38", missingCode = false } = {}) {
