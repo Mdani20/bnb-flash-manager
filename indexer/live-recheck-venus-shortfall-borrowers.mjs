@@ -388,6 +388,12 @@ for (const borrower of BORROWERS) {
     accountLiquidity: report.accountLiquidity,
     enteredMarkets,
     currentForcedFlags,
+    marketPauseStates: {
+      liquidation: report.liquidationPause,
+      seize: report.seizePause,
+      redeem: report.redeemPause
+    },
+    marketFlashLoanStates: report.flashLoanMarkets,
     debtPositionCount: debts.length,
     collateralPositionCount: collateral.length,
     debtPositions: debts,
