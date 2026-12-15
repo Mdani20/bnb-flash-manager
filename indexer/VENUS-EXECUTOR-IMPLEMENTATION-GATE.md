@@ -56,6 +56,21 @@ With the currently observed treasury share of 50% of the liquidation bonus, the 
 
 Official reference: https://github.com/VenusProtocol/venus-protocol-documentation/blob/main/technical-reference/reference-core-pool/liquidator.md
 
+
+### Live BStockLiquidator verification — successful read-only run #340
+
+At BNB Core block `139549117` (hex `0x85159bd`), the focused live verifier returned:
+- Proxy code: 2,739 bytes; code hash `0xe5e3693157141608a301682c8c228c0277eac7efc0b98b57f874ca49752b5fd8`.
+- Active implementation: `0x122e8f16a6cab6549075fa0b102c01e1b2dd63b6`, matching the documented implementation address; runtime code 14,067 bytes; code hash `0x64937b6cae1f299a7970ec09238efb3139657ae3ab22455a084ab0151621e4d5`.
+- Owner: `0x83f426233b358a36953f6951161e76fb7c866a7a`.
+- Core Unitroller, vBNB, vWBNB and WBNB getters matched the expected BNB Core addresses.
+- PoolRegistry: `0x372d0ee44993b5c6eb641364bab939311e8e5b4c` (configured).
+- Its own Core `authorizedFlashLoan` entry: true; system flash-loan pause: false; `executeFlashLoan` selector route: available.
+
+This confirms the Venus BStockLiquidator itself is currently authorized for Core flash loans. It does **not** confirm that this project, its wallet, or a future custom executor is an owner/allowlisted operator. No project operator address was queried, and no operator access is inferred. The implementation address matching the documentation is not a bytecode-to-source equivalence proof; the recorded code hashes are identity evidence only.
+
+The same successful workflow discovered 51 listed Core markets, including the three bStock markets `vNVDAB`, `vSPCXB`, and `vTSLAB`. The Venus backstop is therefore relevant to this limited collateral subset, but remains unsuitable as the general executor for the other Core ERC-20 markets.
+
 ## Implementation gates — all required
 
 1. **Pin source and deployed runtime:** obtain the exact active FlashLoanFacet, vToken delegate/implementation and Liquidator implementation source versions; match runtime bytecode (or independently verified compiler artifacts) at one fixed block. The routed facet address alone is insufficient.
