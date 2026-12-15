@@ -288,3 +288,41 @@ Run tests with:
 ```sh
 node --experimental-default-type=module --test indexer/scan-candidate-health.test.mjs
 ```
+
+
+## Conservative BNB Core opportunity screening
+
+`opportunity-evaluator.js` combines existing pinned-block position, liquidation-pair, market, liquidator and oracle snapshots with externally verified borrower-policy, executor-authorization, DEX-quote and gas-estimate inputs. It screens one borrower + debt market + collateral market pair.
+
+The evaluator fails closed unless all snapshots use the exact same block tag. It also requires:
+- positive borrower shortfall and a successful borrower-specific liquidation policy result;
+- no borrower restriction, a verified liquidator allowlist result, and a completed VAI eligibility check;
+- explicit protocol, liquidation and seize pause states; complete market-wide and borrower-specific forced-liquidation flags;
+- a verified custom executor authorization at the same block;
+- enabled flash loans and sufficient cash in the debt market;
+- the exact redeemable collateral amount as the DEX quote input, with the minimum output denominated in the borrowed underlying asset;
+- DEX fees and slippage already reflected in the quote's minimum output;
+- a pinned gas limit, maximum gas price and native-asset USD price.
+
+Example call shape:
+
+```js
+const result = screenVerifiedCoreOpportunity({
+  blockTag,
+  borrower,
+  borrowedMarket,
+  collateralMarket,
+  positions,             // readAccruedAccountPositions(...)
+  pair,                  // calculateCoreLiquidationPair(...)
+  marketSnapshot,        // inspectVenusCoreMarkets(..., borrower)
+  liquidatorSnapshot,    // verifyVenusLiquidator(...)
+  prices,                // readCoreMarketPrices(...)
+  borrowerPolicy,        // same-block borrower restriction, VAI and policy-hook checks
+  executorAuthorization,// same-block authorizedFlashLoan check for the custom executor
+  swapQuote,             // exact-input DEX quote; fees/slippage included in amountOutMinRaw
+  gasQuote,              // conservative gas and BNB USD price
+  minimumProfitUsdWad
+});
+```
+
+The evaluator returns `screened_profitable` or `screened_not_profitable`, but always sets `verified: false` and `alertEligible: false`. It is not connected to the Worker, Cron, Telegram or D1. A fork simulation of the exact Liquidator + flash-loan + redemption + swap path, with transaction-time state revalidation, is required before any candidate can be called transaction-verified or sent as a profitable alert. A missing VAI check, custom executor allowlist proof, DEX quote, gas quote, native-asset route, or other required field prevents a positive screen.
