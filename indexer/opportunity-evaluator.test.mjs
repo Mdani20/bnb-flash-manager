@@ -51,7 +51,7 @@ function fixture(overrides = {}) {
   const liquidatorSnapshot = { status: "verified_liquidator_configuration", chainId: "56", blockTag, proxy, configuration: { vaiController: "0x7777777777777777777777777777777777777777", treasuryPercentMantissa: "500000000000000000" } };
   const prices = { chainId: 56, blockTag, comptroller: unitroller, prices: { [borrow]: WAD.toString(), [collateral]: (2n*WAD).toString() } };
   const borrowerPolicy = {
-    status: "verified", blockTag, borrower, liquidator: proxy, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false,
+    status: "verified", blockTag, borrower, liquidator: proxy, liquidatorAccount: executor, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false,
     allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: true, liquidateBorrowAllowed: true
   };
   const executorAuthorization = { status: "verified", blockTag, executor, authorized: true, flashLoanPaused: false, executeFlashLoanRouteAvailable: true };
@@ -94,7 +94,7 @@ test("rejects incomplete or mismatched block snapshots", () => {
 });
 
 test("rejects shortfall/policy and executor authorization gaps", () => {
-  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, borrower, liquidator: proxy, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
+  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, borrower, liquidator: proxy, liquidatorAccount: executor, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /VAI debt/);
   f = fixture({ executorAuthorization: { status: "verified", blockTag, authorized: false } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /executor authorization/);
@@ -154,7 +154,7 @@ test("reads borrower shortfall, VAI debt, restriction and liquidation policy at 
  const liquidatorSnapshot={
   status:"verified_liquidator_configuration",chainId:"56",blockTag,proxy,
   configuration:{vaiController},
-  borrowerRestriction:{borrower,liquidator:proxy,restricted:false,allowlisted:true,allowedByThisCheck:true}
+  borrowerRestriction:{borrower,liquidator:executor,restricted:false,allowlisted:true,allowedByThisCheck:true}
  };
  const rpc=async(method,params)=>{
   assert.equal(method,"eth_call");
@@ -169,7 +169,7 @@ test("reads borrower shortfall, VAI debt, restriction and liquidation policy at 
  };
  const result=await readCoreBorrowerPolicy({
   rpc,comptroller,borrower,borrowedMarket:borrow,collateralMarket:collateral,
-  repayAmountRaw:repay.toString(),liquidatorSnapshot,blockTag
+  liquidatorAccount:executor,repayAmountRaw:repay.toString(),liquidatorSnapshot,blockTag
  });
  assert.equal(result.status,"verified");
  assert.equal(result.shortfallDetected,true);
@@ -187,7 +187,7 @@ test("non-zero VAI debt is explicitly surfaced and cannot pass the opportunity s
  const liquidatorSnapshot={
   status:"verified_liquidator_configuration",chainId:"56",blockTag,proxy,
   configuration:{vaiController},
-  borrowerRestriction:{borrower,liquidator:proxy,restricted:false,allowlisted:true,allowedByThisCheck:true}
+  borrowerRestriction:{borrower,liquidator:executor,restricted:false,allowlisted:true,allowedByThisCheck:true}
  };
  const rpc=async(_method,params)=>{
   const {to,data}=params[0];
@@ -199,7 +199,7 @@ test("non-zero VAI debt is explicitly surfaced and cannot pass the opportunity s
  };
  const policy=await readCoreBorrowerPolicy({
   rpc,comptroller,borrower,borrowedMarket:borrow,collateralMarket:collateral,
-  repayAmountRaw:(50n*WAD).toString(),liquidatorSnapshot,blockTag
+  liquidatorAccount:executor,repayAmountRaw:(50n*WAD).toString(),liquidatorSnapshot,blockTag
  });
  assert.equal(policy.vaiDebtClear,false);
  assert.equal(policy.vaiDebtRaw,"5");
