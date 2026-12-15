@@ -36,13 +36,17 @@ let rpcEndpointIndex = 0;
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable/i.test(String(error));
+  /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable/i.test(String(error));
+const unavailableEndpoint = error => /RPC HTTP (401|402|403|404) from /i.test(String(error));
 
 async function rpc(method, params) {
   let lastError;
-  const attempts = Math.max(4, RPC_URLS.length * 2);
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    const endpoint = RPC_URLS[rpcEndpointIndex++ % RPC_URLS.length];
+  const disabledEndpoints = new Set();
+  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const available = RPC_URLS.filter(url => !disabledEndpoints.has(url));
+    if (available.length === 0) break;
+    const endpoint = available[rpcEndpointIndex++ % available.length];
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -57,11 +61,17 @@ async function rpc(method, params) {
       return payload.result;
     } catch (error) {
       lastError = error;
-      if (!transient(error) || attempt === attempts - 1) break;
+      // Authentication, payment, and missing-route failures are endpoint-specific.
+      // Disable that endpoint for this process and immediately try another provider.
+      if (unavailableEndpoint(error)) {
+        disabledEndpoints.add(endpoint);
+        continue;
+      }
+      if (!transient(error) || attempt === maxAttempts - 1) break;
       await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
     }
   }
-  throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
+  throw new Error(method + " failed across available RPC endpoints: " + String(lastError));
 }
 
 const encodeUint = value => BigInt(value).toString(16).padStart(64, "0");
