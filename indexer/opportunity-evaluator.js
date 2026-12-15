@@ -1,3 +1,5 @@
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+
 // Conservative, read-only BNB Core opportunity screening.
 // This module deliberately does not mark a candidate transaction-verified or
 // Telegram-alertable. A fork simulation and executor authorization are still
@@ -24,6 +26,83 @@ function sameBlock(blockTag, ...snapshots) {
 function requireTrue(value, label) {
   if (value !== true) throw new Error(label + " is not positively verified");
 }
+function encodeAddress(address) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address || "")) throw new Error("Invalid address");
+  return address.slice(2).toLowerCase().padStart(64, "0");
+}
+function decodeWord(data, label) {
+  if (typeof data !== "string" || !/^0x[0-9a-fA-F]{64,}$/.test(data) || (data.length - 2) % 64 !== 0) {
+    throw new Error("Malformed ABI response for " + label);
+  }
+  return BigInt("0x" + data.slice(2, 66));
+}
+async function pinnedCall(rpc, to, data, blockTag, label) {
+  const result = await rpc("eth_call", [{ to, data }, blockTag]);
+  return decodeWord(result, label);
+}
+
+/**
+ * Read the actual borrower's health and liquidation policy at one block.
+ * The Liquidator verifier must have been run for this borrower and its proxy.
+ * A non-zero VAI debt is deliberately rejected by the opportunity screener;
+ * VAI liquidation is a separate execution path and is not modeled here.
+ */
+export async function readCoreBorrowerPolicy({
+  rpc, comptroller, borrower, borrowedMarket, collateralMarket,
+  repayAmountRaw, liquidatorSnapshot, blockTag
+}) {
+  for (const address of [comptroller, borrower, borrowedMarket, collateralMarket]) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address || "")) throw new Error("Invalid borrower-policy address");
+  }
+  if (typeof rpc !== "function" || !BLOCK.test(blockTag || "")) throw new Error("RPC and fixed blockTag are required");
+  if (liquidatorSnapshot?.status !== "verified_liquidator_configuration" ||
+      liquidatorSnapshot.blockTag !== blockTag ||
+      liquidatorSnapshot.chainId !== "56") throw new Error("Liquidator configuration is not pinned and verified");
+  const proxy = liquidatorSnapshot.proxy;
+  const vaiController = liquidatorSnapshot.configuration?.vaiController;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(proxy || "") ||
+      !/^0x[0-9a-fA-F]{40}$/.test(vaiController || "")) {
+    throw new Error("Verified Liquidator proxy or VAI Controller address is missing");
+  }
+  const restriction = liquidatorSnapshot.borrowerRestriction;
+  if (!restriction || restriction.borrower?.toLowerCase() !== borrower.toLowerCase() ||
+      restriction.liquidator?.toLowerCase() !== proxy.toLowerCase()) {
+    throw new Error("Liquidator restriction/allowlist check was not performed for this borrower and proxy");
+  }
+  const policyCode = await pinnedCall(rpc, comptroller,
+      selector("liquidateBorrowAllowed(address,address,address,address,uint256)") +
+      encodeAddress(borrowedMarket) + encodeAddress(collateralMarket) +
+      encodeAddress(proxy) + encodeAddress(borrower) +
+      uint(repayAmountRaw, "Repay amount").toString(16).padStart(64, "0"),
+      blockTag, "liquidation policy");
+  const healthData = await rpc("eth_call", [{
+    to: comptroller,
+    data: selector("getAccountLiquidity(address)") + encodeAddress(borrower)
+  }, blockTag]);
+  if (typeof healthData !== "string" || !/^0x[0-9a-fA-F]{192,}$/.test(healthData)) {
+    throw new Error("Malformed account liquidity response");
+  }
+  const healthWords = [0,1,2].map(i => BigInt("0x" + healthData.slice(2+i*64,2+(i+1)*64)));
+  const vaiDebtRaw = await pinnedCall(rpc, vaiController,
+    selector("getVAIRepayAmount(address)") + encodeAddress(borrower), blockTag, "VAI repay amount");
+  if (healthWords[0] !== 0n) throw new Error("Comptroller getAccountLiquidity returned error " + healthWords[0]);
+  return {
+    status: "verified",
+    blockTag,
+    borrower: borrower.toLowerCase(),
+    liquidator: proxy.toLowerCase(),
+    shortfallDetected: healthWords[2] > 0n,
+    shortfallRaw: healthWords[2].toString(),
+    liquidationRestricted: restriction.restricted === true,
+    allowedLiquidator: restriction.allowlisted === true,
+    allowedByThisCheck: restriction.allowedByThisCheck === true,
+    vaiDebtRaw: vaiDebtRaw.toString(),
+    vaiDebtClear: vaiDebtRaw === 0n,
+    liquidateBorrowAllowed: policyCode === 0n,
+    liquidateBorrowAllowedCode: policyCode.toString()
+  };
+}
+
 function priceToUsdWad(amountRaw, priceMantissa) {
   return amountRaw * priceMantissa / WAD;
 }
@@ -77,7 +156,7 @@ export function screenVerifiedCoreOpportunity({
     if (liquidatorSnapshot.status !== "verified_liquidator_configuration") {
       reject("Liquidator configuration is not verified");
     }
-    if (pair.treasuryPercentMantissa !== liquidatorSnapshot.treasuryPercentMantissa) {
+    if (pair.treasuryPercentMantissa !== liquidatorSnapshot.configuration?.treasuryPercentMantissa) {
       reject("Liquidation pair treasury share does not match the live Liquidator configuration");
     }
     if (pair.effectiveLiquidationIncentiveMantissa !== marketSnapshot.effectiveLiquidationIncentives?.[collateralMarket.toLowerCase()]) {
@@ -108,8 +187,7 @@ export function screenVerifiedCoreOpportunity({
       reject("Borrower liquidation policy is not verified at this block");
     }
     requireTrue(borrowerPolicy.shortfallDetected === true && uint(borrowerPolicy.shortfallRaw, "Borrower shortfall") > 0n, "Borrower shortfall check");
-    requireTrue(borrowerPolicy.liquidationRestricted === false, "Borrower restriction check");
-    requireTrue(borrowerPolicy.allowedLiquidator === true, "Liquidator allowlist check");
+    requireTrue(borrowerPolicy.allowedByThisCheck === true, "Borrower restriction/allowlist check");
     requireTrue(borrowerPolicy.vaiDebtClear === true, "VAI debt/eligibility check");
     requireTrue(borrowerPolicy.liquidateBorrowAllowed === true, "Comptroller liquidation policy hook");
 
