@@ -46,7 +46,7 @@ jobs:
           path: artifacts
 
       - name: Restore the last verified resumable checkpoint
-        if: ${{ inputs.resume_run_id != '' || github.event_name == 'pull_request' }}
+        if: ${{ always() }}
         uses: actions/download-artifact@v4
         with:
           name: venus-batched-log-preflight
