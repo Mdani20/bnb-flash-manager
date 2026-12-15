@@ -132,7 +132,7 @@ export async function estimateTransactionGasAtBlock({
   if (buffer < BPS || buffer > 20_000n) throw new Error("Gas buffer must be between 10000 and 20000 bps");
   if (!nativePriceSnapshot || nativePriceSnapshot.blockTag !== blockTag ||
       nativePriceSnapshot.chainId !== 56 || nativePriceSnapshot.status !== "verified" ||
-      !ADDRESS.test(nativePriceSnapshot.asset || "") ||
+      !(nativePriceSnapshot.asset === "native:BNB" || ADDRESS.test(nativePriceSnapshot.asset || "")) ||
       uint(nativePriceSnapshot.priceUsdWad, "Native USD price") === 0n) {
     throw new Error("Native-asset USD price must be verified at the same block");
   }
@@ -159,7 +159,7 @@ export async function estimateTransactionGasAtBlock({
     gasLimit: buffered.toString(),
     gasBufferBps: Number(buffer),
     maxFeePerGasWei: feeCap.toString(),
-    nativeAsset: nativePriceSnapshot.asset.toLowerCase(),
+    nativeAsset: nativePriceSnapshot.asset === "native:BNB" ? "native:BNB" : nativePriceSnapshot.asset.toLowerCase(),
     nativePriceUsdWad: uint(nativePriceSnapshot.priceUsdWad, "Native USD price").toString(),
     limitations: [
       "maxFeePerGasWei is a caller-supplied conservative cap, not a gas-price prediction.",
