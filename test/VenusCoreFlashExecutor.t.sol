@@ -134,15 +134,24 @@ contract MockComptroller {
 }
 
 contract MockLiquidator {
+    uint256 public repayReductionBps = 10_000;
+
+    function setRepayReductionBps(uint256 value) external {
+        repayReductionBps = value;
+    }
+
     function liquidateBorrow(
         address vToken,
-        address,
+        address borrower,
         uint256 repayAmount,
         IVTokenCoreExecutor vTokenCollateral
     ) external payable {
         MockVToken debtMarket = MockVToken(vToken);
         MockToken debtToken = MockToken(debtMarket.underlying());
         require(debtToken.transferFrom(msg.sender, address(this), repayAmount), "liquidator repay");
+        uint256 borrowerDebt = debtMarket.borrowBalanceCurrent(borrower);
+        uint256 actualDebtReduction = (repayAmount * repayReductionBps) / 10_000;
+        debtMarket.setBorrowBalance(borrower, borrowerDebt - actualDebtReduction);
         MockVToken(address(vTokenCollateral)).mintVToken(msg.sender, 100);
     }
 }
@@ -238,6 +247,13 @@ contract VenusCoreFlashExecutorTest {
         p.repayAmount = 501;
         (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
         require(!ok, "repay above close factor must revert");
+    }
+
+    function testRejectsLiquidatorThatReducesLessDebtThanRequested() public {
+        liquidator.setRepayReductionBps(9_900);
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!ok, "short liquidation repayment must revert");
     }
 
     function testRejectsWrongFlashLoanInitiator() public {
