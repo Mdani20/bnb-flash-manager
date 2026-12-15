@@ -18,7 +18,6 @@ export const BSTOCK_LIQUIDATOR = Object.freeze({
 
 const ZERO = "0x" + "0".repeat(40);
 const selector = signature => venusLiquidatorSelector(signature);
-const word = value => BigInt(value).toString(16).padStart(64, "0");
 const addressArg = value => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(value || "")) throw new Error("Invalid address argument");
   return value.slice(2).toLowerCase().padStart(64, "0");
@@ -97,7 +96,7 @@ export async function inspectBStockLiquidator({
     readAddress(rpc, normalizedProxy, "comptroller()", blockTag),
     readAddress(rpc, normalizedProxy, "vBNB()", blockTag),
     readAddress(rpc, normalizedProxy, "vWBNB()", blockTag),
-    readAddress(rpc, normalizedProxy, "wBNB()", blockTag),
+    readAddress(rpc, normalizedProxy, "wbnb()", blockTag),
     readAddress(rpc, normalizedProxy, "poolRegistry()", blockTag)
   ]);
   for (const [label, value] of Object.entries({ owner, comptroller, vBnb, vWbnb, wbnb })) {
