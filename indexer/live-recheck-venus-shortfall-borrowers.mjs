@@ -465,7 +465,10 @@ for (const borrower of BORROWERS) {
           standardErc20Markets: pairSupported
         };
         const protocolCandidate = Object.values(executableChecks).every(Boolean);
-                let dexQuote = null;
+        const failedExecutableChecks = Object.entries(executableChecks)
+          .filter(([, passed]) => !passed)
+          .map(([check]) => check);
+        let dexQuote = null;
         let grossProfitRaw = null;
         let minimumGrossProfitRaw = null;
         let dexQuoteError = null;
@@ -482,6 +485,8 @@ for (const borrower of BORROWERS) {
           debtMarket: debt.market,
           debtUnderlying: debt.underlying,
           repayAmountRaw: repayAmount.toString(),
+          repayAmount: formatUnits(repayAmount, debt.underlyingDecimals),
+          debtUnderlyingDecimals: debt.underlyingDecimals,
           flashLoanFeeRaw: fee.totalFee.toString(),
           flashLoanProtocolFeeRaw: fee.protocolFee.toString(),
           debtFlashLoanEnabled: debtFlashEnabled,
@@ -498,7 +503,9 @@ for (const borrower of BORROWERS) {
           dexQuote,
           dexQuoteError,
           grossProfitBeforeGasRaw: grossProfitRaw,
+          grossProfitBeforeGas: grossProfitRaw === null ? null : formatUnits(BigInt(grossProfitRaw), debt.underlyingDecimals),
           minimumGrossProfitBeforeGasRaw: minimumGrossProfitRaw,
+          minimumGrossProfitBeforeGas: minimumGrossProfitRaw === null ? null : formatUnits(BigInt(minimumGrossProfitRaw), debt.underlyingDecimals),
           totalSeizeUnderlyingRaw: totalSeizeUnderlying.toString(),
           collateralCashRaw: collateralCashRaw.toString(),
           collateralRedeemCashSufficient: redeemCashSufficient,
@@ -513,6 +520,7 @@ for (const borrower of BORROWERS) {
           executorOperatorAccess: "unknown_until_deployment_and_allowlist_check",
           tokenAllowlist: "pending_manual_owner_review",
           executableChecks,
+          failedExecutableChecks,
           status: protocolCandidate
             ? "protocol_candidate_pre_gas_and_executor_authorization"
             : "blocked_or_unverified"
