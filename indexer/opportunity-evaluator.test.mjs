@@ -41,11 +41,11 @@ function fixture(overrides = {}) {
       [borrow]: { enabled: true, feeMantissa: "900000000000000", cashRaw: (1000n*WAD).toString() }
     }
   };
-  const liquidatorSnapshot = { status: "verified_liquidator_configuration", blockTag, treasuryPercentMantissa: "500000000000000000" };
+  const liquidatorSnapshot = { status: "verified_liquidator_configuration", chainId: "56", blockTag, proxy: "0x6666666666666666666666666666666666666666", configuration: { vaiController: "0x7777777777777777777777777777777777777777", treasuryPercentMantissa: "500000000000000000" } };
   const prices = { chainId: 56, blockTag, prices: { [borrow]: WAD.toString(), [collateral]: (2n*WAD).toString() } };
   const borrowerPolicy = {
     status: "verified", blockTag, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false,
-    allowedLiquidator: true, vaiDebtClear: true, liquidateBorrowAllowed: true
+    allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: true, liquidateBorrowAllowed: true
   };
   const executorAuthorization = { status: "verified", blockTag, authorized: true };
   const swapQuote = {
@@ -87,7 +87,7 @@ test("rejects incomplete or mismatched block snapshots", () => {
 });
 
 test("rejects shortfall/policy and executor authorization gaps", () => {
-  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
+  let f = fixture({ borrowerPolicy: { status: "verified", blockTag, shortfallDetected: true, shortfallRaw: "1", liquidationRestricted: false, allowedLiquidator: true, allowedByThisCheck: true, vaiDebtClear: false, liquidateBorrowAllowed: true } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /VAI debt/);
   f = fixture({ executorAuthorization: { status: "verified", blockTag, authorized: false } });
   assert.match(screenVerifiedCoreOpportunity(f).rejections.join(" "), /executor authorization/);
