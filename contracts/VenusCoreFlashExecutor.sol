@@ -107,6 +107,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     uint256 private callbackSwapProceeds;
 
     error Unauthorized();
+    error WrongChain();
     error InvalidAddress();
     error InvalidMarket();
     error UnsupportedAsset();
@@ -165,6 +166,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     }
 
     constructor(address unitroller, address liquidatorAddress) {
+        if (block.chainid != 56) revert WrongChain();
         if (
             unitroller == address(0) ||
             liquidatorAddress == address(0) ||
