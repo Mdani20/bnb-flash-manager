@@ -142,11 +142,12 @@ async function readLiquidationAllowed(debtMarket, collateralMarket, borrower, re
   const words = decodeWords(await rpc("eth_call", [{ to: UNITROLLER, data }, blockTag]));
   return words[0];
 }
-async function readSeizeTokens(borrower, collateralMarket, repayAmount, blockTag) {
-  // Venus Liquidator passes itself as the second argument to the borrower-aware seize calculator.
+async function readSeizeTokens(borrower, debtMarket, collateralMarket, repayAmount, blockTag) {
+  // VToken.liquidateBorrowFresh passes borrower, address(this) (the debt vToken),
+  // collateral vToken and actual repay amount to the borrower-aware seize calculator.
   const data = VENUS_CORE_MARKET_SELECTORS.liquidateCalculateSeizeTokensBorrower +
     encodeAddress(borrower) +
-    encodeAddress(LIQUIDATOR) +
+    encodeAddress(debtMarket) +
     encodeAddress(collateralMarket) +
     encodeUint(repayAmount);
   const words = decodeWords(await rpc("eth_call", [{ to: UNITROLLER, data }, blockTag]), 2);
@@ -259,7 +260,7 @@ for (const borrower of BORROWERS) {
       try {
         const [allowedCode, seize, fee] = await Promise.all([
           readLiquidationAllowed(debt.market, asset.market, borrower, repayAmount, blockTag),
-          readSeizeTokens(borrower, asset.market, repayAmount, blockTag),
+          readSeizeTokens(borrower, debt.market, asset.market, repayAmount, blockTag),
           readFlashFee(debt.market, repayAmount, blockTag)
         ]);
         const debtMarketConfig = report.marketConfigs[debt.market];
