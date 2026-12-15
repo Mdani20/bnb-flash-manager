@@ -479,7 +479,7 @@ for (const borrower of BORROWERS) {
           tokenAllowlist: "pending_manual_owner_review",
           executableChecks,
           status: protocolCandidate
-            ? "protocol_candidate_pre_dex_gas_and_executor_authorization"
+            ? "protocol_candidate_pre_gas_and_executor_authorization"
             : "blocked_or_unverified"
         });
       } catch (error) {
@@ -544,9 +544,9 @@ console.log(JSON.stringify({
   borrowerCount: BORROWERS.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   customExecutorAuthorization: "not_deployed_and_not_checked",
-  dexQuote: "not_checked",
+  dexQuote: "PancakeSwap V2 BTCB-to-debt-token quote attempted for protocol candidates",
   gasEstimate: "not_checked",
-  profitability: "not_verified",
+  profitability: "gross_before_gas_only_when_quote_succeeds",
   summary,
   results,
   limitations: [
@@ -554,7 +554,7 @@ console.log(JSON.stringify({
     "All state reads use eth_call or eth_getStorageAt at the same block; no state changes are persisted.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
-    "The output does not include a DEX quote, slippage execution, transaction gas estimate, exact calldata simulation, or net profitability.",
+    "PancakeSwap V2 quotes are read-only fixed-block snapshots with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
     "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
     "No transaction is signed or submitted."
   ]
