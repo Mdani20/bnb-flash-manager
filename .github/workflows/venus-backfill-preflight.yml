@@ -110,31 +110,25 @@ jobs:
           const chunkBlocks=tenK?10000:(oneK?1000:0);
           const report={chainId:56,marketCount:markets.length,safeBlock:safe,eventTypes:["Borrow","RepayBorrow"],selectedChunkBlocks:chunkBlocks,results};
           writeFileSync("artifacts/venus-rpc-log-probe.json",JSON.stringify(report,null,2)+"\n");
-          appendFileSync(process.env.GITHUB_OUTPUT,"chunk_blocks="+chunkBlocks+"\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, ["chunk_blocks", chunkBlocks].join("=") + String.fromCharCode(10));
           process.stdout.write(JSON.stringify(report,null,2)+"\n");
           NODE
 
       - name: Explain RPC plan limit and stop before wasting scan time
-        if: ${{ steps.probe.outputs.chunk_blocks == '0' }}
+        if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) < 1000 }}
         run: |
           echo "QuickNode eth_getLogs range is below 1,000 blocks. Free Trial is limited to 5 blocks; the paid plan raises this to 10,000. No historical scan was started." >> "$GITHUB_STEP_SUMMARY"
           echo "::warning::RPC endpoint does not support the minimum efficient eth_getLogs range. Upgrade the endpoint plan or configure another archive RPC."
 
       - name: Resume 100,000-block Borrow and RepayBorrow scan
-        if: ${{ steps.probe.outputs.chunk_blocks != '0' }}
+        if: ${{ fromJSON(steps.probe.outputs.chunk_blocks) >= 1000 }}
         timeout-minutes: 75
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           RPC_MIN_INTERVAL_MS: "200"
         run: |
           test -s artifacts/venus-market-deployment-manifest.json
-          node --experimental-default-type=module indexer/historical-backfill-batched.mjs \
-            --manifest artifacts/venus-market-deployment-manifest.json \
-            --recent-blocks 100000 \
-            --chunk-blocks "${{ steps.probe.outputs.chunk_blocks }}" \
-            --event-types Borrow,RepayBorrow \
-            --checkpoint artifacts/venus-batched-log-checkpoint.json \
-            --output artifacts/venus-batched-log-preflight.json
+          node --experimental-default-type=module indexer/historical-backfill-batched.mjs --manifest artifacts/venus-market-deployment-manifest.json --recent-blocks 100000 --chunk-blocks "${{ steps.probe.outputs.chunk_blocks }}" --event-types Borrow,RepayBorrow --checkpoint artifacts/venus-batched-log-checkpoint.json --output artifacts/venus-batched-log-preflight.json
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             const r=JSON.parse(readFileSync("artifacts/venus-batched-log-preflight.json","utf8"));
