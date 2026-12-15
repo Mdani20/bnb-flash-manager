@@ -4,6 +4,7 @@ import {
 } from "./venus-market-inspector.js";
 import {
   venusLiquidatorSelector as selector,
+  venusKeccak256Hex,
   VENUS_LIQUIDATOR_ADDRESSES
 } from "./venus-liquidator-verifier.js";
 
@@ -156,6 +157,24 @@ async function readFlashFee(market, repayAmount, blockTag) {
   const words = decodeWords(await rpc("eth_call", [{ to: market, data }, blockTag]), 2);
   return { totalFee: words[0], protocolFee: words[1] };
 }
+async function readForcedFlags(borrower, markets, blockTag) {
+  const mappingSlot = (key, slot) => venusKeccak256Hex("0x" + key + encodeUint(slot));
+  const userBase = mappingSlot(encodeAddress(borrower), 50n);
+  const results = {};
+  for (const market of markets) {
+    const marketSlot = mappingSlot(encodeAddress(market), 45n);
+    const userMarketSlot = venusKeccak256Hex("0x" + encodeAddress(market) + userBase.slice(2));
+    const [marketWord, userWord] = await Promise.all([
+      rpc("eth_getStorageAt", [UNITROLLER, marketSlot, blockTag]),
+      rpc("eth_getStorageAt", [UNITROLLER, userMarketSlot, blockTag])
+    ]);
+    results[market.toLowerCase()] = {
+      marketWide: (decodeWords(marketWord)[0] & 1n) === 1n,
+      forUser: (decodeWords(userWord)[0] & 1n) === 1n
+    };
+  }
+  return results;
+}
 
 const chainId = await rpc("eth_chainId", []);
 if (chainId !== "0x38") throw new Error("Expected BNB Chain 56, received " + chainId);
@@ -177,12 +196,34 @@ for (const borrower of BORROWERS) {
     rpc, unitroller: UNITROLLER, marketAddresses: [VUSDT_ANCHOR], borrower, blockTag
   });
   const enteredMarkets = base.enteredMarkets || [];
+  const currentForcedFlags = enteredMarkets.length
+    ? await readForcedFlags(borrower, enteredMarkets, blockTag)
+    : {};
+  const currentlyShortfall = base.accountLiquidity?.shortfallDetected === true;
+  const currentlyForced = Object.values(currentForcedFlags).some(flags => flags.marketWide || flags.forUser);
+  const vaiDebt = await readVaiDebt(borrower, blockTag);
+  const restricted = await readLiquidatorBorrowerRestriction(borrower, blockTag);
+
+  if (!currentlyShortfall && !currentlyForced) {
+    results.push({
+      borrower,
+      historicalShortfallBlock: SOURCE_BLOCK,
+      currentBlock: BigInt(blockTag).toString(),
+      status: "historical_shortfall_not_currently_detected",
+      accountLiquidity: base.accountLiquidity,
+      enteredMarkets,
+      currentForcedFlags,
+      vaiDebtRaw: vaiDebt.toString(),
+      borrowerRestricted: restricted,
+      detailedPairChecksSkipped: true,
+      reason: "No current account shortfall and no market-wide or borrower-specific forced-liquidation flag on the entered markets."
+    });
+    continue;
+  }
+
   const report = enteredMarkets.length
     ? await inspectVenusCoreMarkets({ rpc, unitroller: UNITROLLER, marketAddresses: enteredMarkets, borrower, blockTag })
     : base;
-
-  const vaiDebt = await readVaiDebt(borrower, blockTag);
-  const restricted = await readLiquidatorBorrowerRestriction(borrower, blockTag);
   const positions = [];
   const positionErrors = [];
   for (const market of enteredMarkets) {
@@ -250,12 +291,16 @@ for (const borrower of BORROWERS) {
         const debtListed = debtMarketConfig?.isListed === true;
         const collateralListed = collateralMarketConfig?.isListed === true;
         const flashLoanNotPaused = report.flashLoan?.paused === false;
+        const debtLiquidationNotPaused = report.liquidationPause?.[debt.market] === false;
+        const collateralRedeemNotPaused = report.redeemPause?.[asset.market] === false;
         const executableChecks = {
           protocolNotPaused: report.protocolPaused === false,
           flashLoanNotPaused,
           debtMarketListed: debtListed,
           collateralMarketListed: collateralListed,
           liquidationPolicyAllowed: protocolEligible,
+          debtLiquidationNotPaused,
+          collateralRedeemNotPaused,
           effectiveIncentiveAvailable,
           collateralSeizurePositive,
           debtFlashLoanEnabled: debtFlashEnabled,
@@ -315,8 +360,10 @@ for (const borrower of BORROWERS) {
     borrower,
     historicalShortfallBlock: SOURCE_BLOCK,
     currentBlock: BigInt(blockTag).toString(),
+    status: "current_shortfall_or_forced_liquidation_recheck",
     accountLiquidity: report.accountLiquidity,
     enteredMarkets,
+    currentForcedFlags,
     debtPositionCount: debts.length,
     collateralPositionCount: collateral.length,
     debtPositions: debts,
@@ -336,6 +383,7 @@ const summary = results.map(result => ({
   borrower: result.borrower,
   shortfallRaw: result.accountLiquidity?.shortfallRaw ?? null,
   shortfallDetected: result.accountLiquidity?.shortfallDetected ?? null,
+  status: result.status,
   vaiDebtRaw: result.vaiDebtRaw,
   borrowerRestricted: result.borrowerRestricted,
   debtMarkets: result.debtPositionCount,
