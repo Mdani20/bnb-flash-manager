@@ -258,11 +258,28 @@ for (const borrower of BORROWERS) {
       if (repayAmount === 0n) continue;
 
       try {
-        const [allowedCode, seize, fee] = await Promise.all([
-          readLiquidationAllowed(debt.market, asset.market, borrower, repayAmount, blockTag),
-          readSeizeTokens(borrower, debt.market, asset.market, repayAmount, blockTag),
+        const [allowedResult, seizeResult, feeResult] = await Promise.all([
+          readLiquidationAllowed(debt.market, asset.market, borrower, repayAmount, blockTag)
+            .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
+          readSeizeTokens(borrower, debt.market, asset.market, repayAmount, blockTag)
+            .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
           readFlashFee(debt.market, repayAmount, blockTag)
+            .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) }))
         ]);
+        if (allowedResult.error || seizeResult.error || feeResult.error) {
+          pairs.push({
+            debtMarket: debt.market,
+            collateralMarket: asset.market,
+            status: "pair_read_error",
+            liquidationAllowedError: allowedResult.error || null,
+            seizeCalculationError: seizeResult.error || null,
+            flashLoanFeeError: feeResult.error || null
+          });
+          continue;
+        }
+        const allowedCode = allowedResult.value;
+        const seize = seizeResult.value;
+        const fee = feeResult.value;
         const debtMarketConfig = report.marketConfigs[debt.market];
         const collateralMarketConfig = report.marketConfigs[asset.market];
         const debtFlash = report.flashLoanMarkets[debt.market];
