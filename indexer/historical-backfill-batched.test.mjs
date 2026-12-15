@@ -36,6 +36,27 @@ const transferLog = (market, from, to, block, suffix) => ({
 });
 const manifest = { chainId: 56, pinnedBlock: 5, markets: [marketA, marketB] };
 
+test("borrower-only scan filters eth_getLogs to Borrow and RepayBorrow topics", async () => {
+  const borrower = "0x7777777777777777777777777777777777777777";
+  const borrowLog = {
+    address: marketA.address,
+    topics: [EVENT_TOPICS.Borrow],
+    data: "0x" + [word(borrower), word("1"), word("2"), word("3")].join(""),
+    transactionHash: tx("c"),
+    blockNumber: "0x2",
+    logIndex: "0x0"
+  };
+  let requestedTopics;
+  const result = await scanMarketsBatchRange(async (_method, params) => {
+    requestedTopics = params[0].topics[0];
+    return [borrowLog];
+  }, [marketA], 2, 5, ["Borrow", "RepayBorrow"]);
+  assert.deepEqual(requestedTopics, [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
+  assert.equal(result.logs, 1);
+  assert.deepEqual(result.candidates.map(item => item.address), [borrower]);
+  assert.deepEqual(Object.keys(result.markets[0].eventCounts), ["Borrow"]);
+});
+
 test("batched range queries all market addresses in one eth_getLogs filter", async () => {
   let requestedAddress;
   const logs = [
