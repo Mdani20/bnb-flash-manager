@@ -101,7 +101,7 @@ async function readPosition(market, borrower, blockTag) {
     : "0x" + (await callUint(vToken, "underlying()", [], blockTag)).toString(16).padStart(40, "0");
   const [vTokenDecimals, borrowRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
     tokenDecimals(vToken, blockTag),
-    callUint(vToken, "borrowBalanceCurrent(address)", [borrower], blockTag),
+    callUint(vToken, "borrowBalanceStored(address)", [borrower], blockTag),
     callUint(vToken, "balanceOf(address)", [borrower], blockTag),
     callUint(vToken, "exchangeRateCurrent()", [], blockTag)
   ]);
@@ -272,6 +272,7 @@ for (const borrower of BORROWERS) {
         let callerSeize = 0n;
         let treasurySeize = 0n;
         let collateralUnderlyingOut = 0n;
+        let totalSeizeUnderlying = 0n;
         if (seizeError === 0n && incentiveRaw) {
           const incentive = BigInt(incentiveRaw);
           if (incentive >= WAD) {
@@ -279,13 +280,16 @@ for (const borrower of BORROWERS) {
             treasurySeize = (bonusAmount * treasuryPercentMantissa) / WAD;
             callerSeize = seize.seizeTokens - treasurySeize;
             collateralUnderlyingOut = (callerSeize * BigInt(asset.exchangeRateMantissa)) / WAD;
+            totalSeizeUnderlying = (seize.seizeTokens * BigInt(asset.exchangeRateMantissa)) / WAD;
           }
         }
         const debtCash = debtFlash && typeof debtFlash.cashRaw === "string" ? BigInt(debtFlash.cashRaw) : 0n;
         const collateralCashRaw = typeof collateralCash === "string" ? BigInt(collateralCash) : 0n;
         const debtFlashEnabled = debtFlash?.enabled === true;
         const flashCashSufficient = debtCash >= repayAmount;
-        const redeemCashSufficient = collateralCashRaw >= collateralUnderlyingOut;
+        // Liquidator may redeem its treasury share before the executor redeems its share;
+        // require enough cash for the full seizure to avoid assuming a queued treasury redemption.
+        const redeemCashSufficient = collateralCashRaw >= totalSeizeUnderlying;
         const protocolEligible = allowedCode === 0n && seizeError === 0n;
         const pairSupported = !debt.nativeAsset && !asset.nativeAsset;
         const effectiveIncentiveAvailable = Boolean(incentiveRaw);
@@ -330,6 +334,7 @@ for (const borrower of BORROWERS) {
           treasurySeizeVTokensRaw: treasurySeize.toString(),
           executorSeizeVTokensRaw: callerSeize.toString(),
           collateralUnderlyingOutRaw: collateralUnderlyingOut.toString(),
+          totalSeizeUnderlyingRaw: totalSeizeUnderlying.toString(),
           collateralCashRaw: collateralCashRaw.toString(),
           collateralRedeemCashSufficient: redeemCashSufficient,
           borrowerRestricted: restricted,
