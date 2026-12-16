@@ -8,6 +8,7 @@ on:
       - ".github/workflows/venus-borrower-history-backfill.yml"
       - "indexer/discover-market-start-blocks.mjs"
       - "indexer/market-start-blocks.js"
+      - "indexer/historical-backfill.mjs"
   workflow_dispatch:
     inputs:
       from_block:
