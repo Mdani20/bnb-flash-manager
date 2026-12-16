@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { inspectVenusCoreMarkets, inspectVenusFlashLoanSources, verifyCoreFlashLoanExecutor, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
 const FACET="0x1111111111111111111111111111111111111111";
 const ORACLE="0x2222222222222222222222222222222222222222";
 const MARKET="0x3333333333333333333333333333333333333333";
+const ALT_MARKET="0x5555555555555555555555555555555555555555";
+const TOKEN="0x7777777777777777777777777777777777777777";
 const BORROWER="0x4444444444444444444444444444444444444444";
 const BLOCK="0xabc";
 const word=n=>BigInt(n).toString(16).padStart(64,"0");
@@ -150,6 +152,39 @@ test("rejects invalid market and borrower inputs",async()=>{
  await assert.rejects(inspectVenusCoreMarkets({rpc,marketAddresses:[MARKET],blockTag:BLOCK,borrower:"bad"}),/Invalid address/);
 });
 
+
+
+test("discovers all Core markets and ranks same-underlying flash sources from pinned on-chain state",async()=>{
+ const base=makeRpc();
+ const rpc=async(method,params)=>{
+  if(method==="eth_call") {
+   const {to,data}=params[0], sel=data.slice(0,10);
+   if(to===UNITROLLER && sel===S.facetAddress && data.slice(10,18)===S.getAllMarkets.slice(2)) return words(BigInt(FACET));
+   if(to===UNITROLLER && sel===S.getAllMarkets) return words(32n,2n,BigInt(MARKET),BigInt(ALT_MARKET));
+   if(to===MARKET || to===ALT_MARKET) {
+    if(sel===S.underlying) return words(BigInt(TOKEN));
+    if(sel===S.isFlashLoanEnabled) return words(1n);
+    if(sel===S.flashLoanFeeMantissa) return words(to===MARKET?1000000000000000n:500000000000000n);
+    if(sel===S.flashLoanProtocolShareMantissa) return words(500000000000000000n);
+    if(sel===S.getCash) return words(to===MARKET?2000n*10n**18n:4000n*10n**18n);
+   }
+   if(to===UNITROLLER && sel===S.markets && data.slice(10,74).toLowerCase()===addressWord(ALT_MARKET)) {
+    return words(1n,8n*10n**17n,1n,85n*10n**16n,11n*10n**17n,0n,1n);
+   }
+  }
+  return base.rpc(method,params);
+ };
+ const result=await inspectVenusFlashLoanSources({rpc,blockTag:BLOCK});
+ assert.equal(result.status,"verified_core_market_discovery");
+ assert.equal(result.marketCount,2);
+ assert.equal(result.flashLoanPaused,false);
+ assert.equal(result.sources.length,2);
+ assert.equal(result.sources[0].underlying,TOKEN);
+ assert.equal(result.sources[1].underlying,TOKEN);
+ assert.equal(result.sources.every(x=>x.status==="verified_flash_source_state"),true);
+ assert.equal(result.sources[1].feeMantissa,"500000000000000");
+ assert.equal(result.sources[1].cashRaw,(4000n*10n**18n).toString());
+});
 
 test("verifies custom executor allowlist independently from the Liquidator proxy", async () => {
  const executor="0x6666666666666666666666666666666666666666";
