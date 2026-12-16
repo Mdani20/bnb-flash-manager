@@ -11,6 +11,8 @@ on:
       - "scripts/telegram-scan-report.test.mjs"
       - "indexer/venus-accrued-borrow-reader.mjs"
       - "indexer/venus-accrued-borrow-reader.test.mjs"
+      - "indexer/venus-recent-borrower-discovery.mjs"
+      - "indexer/venus-recent-borrower-discovery.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
   pull_request:
     paths:
@@ -35,6 +37,10 @@ jobs:
         run: node --test scripts/telegram-scan-report.test.mjs
       - name: Test accrued Venus borrow balance reader
         run: node --test indexer/venus-accrued-borrow-reader.test.mjs
+      - name: Test recent Venus borrower event discovery
+        run: node --test indexer/venus-recent-borrower-discovery.test.mjs
+      - name: Syntax check recent Venus borrower event discovery
+        run: node --check indexer/venus-recent-borrower-discovery.mjs
       - name: Recheck historical Shortfall accounts at a current pinned block
         env:
           BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
