@@ -41,7 +41,6 @@ jobs:
       - name: Discover and verify Core market deployment boundaries
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           FINALITY_BLOCKS: "30"
         run: |
           mkdir -p artifacts
