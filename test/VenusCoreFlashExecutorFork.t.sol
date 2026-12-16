@@ -25,12 +25,12 @@ contract VenusCoreFlashExecutorForkTest {
 
     address private constant UNITROLLER = 0xfD36E2c2a6789Db23113685031d7F16329158384;
     address private constant LIQUIDATOR = 0x0870793286aaDA55D39CE7f82fb2766e8004cF43;
-    address private constant BORROWER = 0x42e3da8e7c1dbff7f9fe544fff5c4531ecd6f8a4;
+    address private constant BORROWER = 0x42e3DA8e7C1DBFf7F9Fe544FFF5c4531ecd6F8A4;
 
-    address private constant VCAKE = 0x1610bc33319e9398de5f57b33a5b184c806ad217;
-    address private constant VCOLLATERAL = 0xeca88125a5adbe82614ffc12d0db554e2e2867c8;
-    address private constant CAKE = 0x7083609fce4d1d8dc0c979aab8c869ea2c873402;
-    address private constant COLLATERAL = 0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d;
+    address private constant VCAKE = 0x1610bc33319e9398de5f57B33a5b184c806aD217;
+    address private constant VCOLLATERAL = 0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8;
+    address private constant CAKE = 0x7083609fCE4d1d8Dc0C979AAb8c869Ea2C873402;
+    address private constant COLLATERAL = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
