@@ -149,3 +149,64 @@ test("checkpoint refuses a changed deployment manifest", async () => {
 test("malformed log aborts the range rather than certifying coverage", async () => {
   await assert.rejects(() => scanMarketRange(async () => [{ ...transferLog(), data: "0x12" }], market, 2, 2), /Malformed/);
 });
+
+
+test("debt-only event mode requests and decodes only Borrow and RepayBorrow", async () => {
+  const borrow = {
+    address, topics: [EVENT_TOPICS.Borrow],
+    data: "0x" + [borrower, "1", "2", "3"].map(word).join(""),
+    transactionHash: tx, blockNumber: "0x2", logIndex: "0x1"
+  };
+  const repay = {
+    address, topics: [EVENT_TOPICS.RepayBorrow],
+    data: "0x" + [payer, to, "1", "2", "3"].map(word).join(""),
+    transactionHash: "0x" + "b".repeat(64), blockNumber: "0x3", logIndex: "0x2"
+  };
+  const result = await scanMarketRange(async (_method, [filter]) => {
+    assert.deepEqual(filter.topics[0], [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
+    return [borrow, repay];
+  }, market, 2, 3, { eventNames: ["Borrow", "RepayBorrow"] });
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.candidates, [borrower, to].sort());
+});
+
+test("bounded historical backfill starts no earlier than the requested block and fingerprints event scope", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-bounded-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const calls = [];
+  try {
+    const rpc = async (method, params) => {
+      calls.push([method, params]);
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") {
+        assert.equal(Number(BigInt(params[0].fromBlock)), 3);
+        assert.deepEqual(params[0].topics[0], [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
+        return [];
+      }
+      throw new Error("unexpected method " + method);
+    };
+    const report = await runHistoricalBackfill({
+      rpc,
+      manifest: { chainId: 56, markets: [market] },
+      checkpointPath,
+      chunkBlocks: 2,
+      safeBlock: 5,
+      fromBlock: 3,
+      eventNames: ["Borrow", "RepayBorrow"]
+    });
+    assert.equal(report.coverageComplete, true);
+    assert.equal(report.markets[0].startBlock, 3);
+    assert.equal(report.markets[0].indexedThrough, 5);
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc,
+      manifest: { chainId: 56, markets: [market] },
+      checkpointPath,
+      chunkBlocks: 2,
+      safeBlock: 6,
+      fromBlock: 3,
+      eventNames: ["Borrow"]
+    }), /manifest fingerprint does not match/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
