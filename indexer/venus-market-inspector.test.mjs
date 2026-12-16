@@ -219,6 +219,7 @@ test("treats vBNB as native BNB and distinguishes unsupported flash-loan methods
    if(to===UNITROLLER && sel===S.facetAddress && data.slice(10,18)===S.getAllMarkets.slice(2)) return words(BigInt(FACET));
    if(to===UNITROLLER && sel===S.getAllMarkets) return words(32n,2n,BigInt(vBNB),BigInt(MARKET));
    if(to===vBNB && sel===S.underlying) throw new Error("execution reverted");
+   if(to===MARKET && sel===S.underlying) return words(BigInt(TOKEN));
    if(to===vBNB && [S.isFlashLoanEnabled,S.flashLoanFeeMantissa,S.flashLoanProtocolShareMantissa].includes(sel)) {
     throw new Error("execution reverted");
    }
