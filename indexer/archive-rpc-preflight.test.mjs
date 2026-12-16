@@ -16,7 +16,8 @@ function mockFetch(results) {
 test("archive preflight verifies BNB chain and historical Unitroller code", async () => {
   const { fetchImpl, calls } = mockFetch([
     { jsonrpc: "2.0", id: 1, result: "0x38" },
-    { jsonrpc: "2.0", id: 2, result: "0x60016000" }
+    { jsonrpc: "2.0", id: 2, result: "0x60016000" },
+    { jsonrpc: "2.0", id: 3, result: [] }
   ]);
   const result = await probeArchiveRpc({
     rpcUrl: "https://example.invalid/secret-token/",
@@ -26,7 +27,7 @@ test("archive preflight verifies BNB chain and historical Unitroller code", asyn
   assert.equal(result.status, "archive_state_verified");
   assert.equal(result.host, "example.invalid");
   assert.equal(result.codeBytes, 4);
-  assert.deepEqual(calls.map(call => call.method), ["eth_chainId", "eth_getCode"]);
+  assert.deepEqual(calls.map(call => call.method), ["eth_chainId", "eth_getCode", "eth_getLogs"]);
   assert.equal(calls[1].params[1], "0x84de9dc");
 });
 
@@ -77,7 +78,9 @@ test("archive preflight skips a throttled endpoint and verifies a fallback archi
       status: 200,
       json: async () => body.method === "eth_chainId"
         ? { jsonrpc: "2.0", id: body.id, result: "0x38" }
-        : { jsonrpc: "2.0", id: body.id, result: "0x60016000" }
+            : body.method === "eth_getCode"
+          ? { jsonrpc: "2.0", id: body.id, result: "0x60016000" }
+          : { jsonrpc: "2.0", id: body.id, result: [] }
     };
   };
   const result = await probeArchiveRpc({
@@ -90,6 +93,7 @@ test("archive preflight skips a throttled endpoint and verifies a fallback archi
   assert.deepEqual(result.verifiedRpcUrls, ["https://archive.example/public"]);
   assert.deepEqual(calls.map(call => call.url), [
     "https://quicknode.example/secret-token",
+    "https://archive.example/public",
     "https://archive.example/public",
     "https://archive.example/public"
   ]);
