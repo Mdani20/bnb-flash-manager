@@ -319,6 +319,11 @@ const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
+if (flashSourceDiscovery.discoveryComplete !== true) {
+  const incomplete = (flashSourceDiscovery.incompleteMarketAddresses || []).join(",");
+  throw new Error("Incomplete pinned-block flash-source discovery; refusing to score liquidation candidates. " +
+    "Markets with unreadable underlying/listing/enablement/fee/protocol-share/cash state: " + incomplete);
+}
 const [treasuryPercentMantissa, unitrollerCode, liquidatorCode] = await Promise.all([
   readTreasuryPercent(blockTag),
   rpc("eth_getCode", [UNITROLLER, blockTag]),
