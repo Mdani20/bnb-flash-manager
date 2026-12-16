@@ -56,6 +56,18 @@ export async function probeArchiveRpc({ rpcUrl, blockNumber = DEFAULT_BLOCK, fet
       if (/^0x0*$/i.test(code)) {
         throw new Error(host + " returned empty Unitroller code at block " + blockNumber + "; historical state is not verified");
       }
+      // Historical state access alone is insufficient: the borrower indexer
+      // depends on eth_getLogs, which some public RPCs throttle independently.
+      // Require a successful historical log query at the same block before
+      // allowing this endpoint into the scan pool. An empty array is valid.
+      const logs = await request("eth_getLogs", [{
+        address: UNITROLLER,
+        fromBlock: blockTag,
+        toBlock: blockTag
+      }]);
+      if (!Array.isArray(logs)) {
+        throw new Error(host + " returned malformed eth_getLogs data at block " + blockNumber);
+      }
       verified.push({ url: endpoint, host, codeBytes: (code.length - 2) / 2 });
     } catch (error) {
       failures.push(String(error?.message || error));
