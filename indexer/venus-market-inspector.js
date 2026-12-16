@@ -18,6 +18,8 @@ const SIG = Object.freeze({
   getCash: selector("getCash()"),
   getAccountLiquidity: selector("getAccountLiquidity(address)"),
   getAssetsIn: selector("getAssetsIn(address)"),
+  getAllMarkets: selector("getAllMarkets()"),
+  underlying: selector("underlying()"),
   closeFactorMantissa: selector("closeFactorMantissa()"),
   oracle: selector("oracle()"),
   getEffectiveLiquidationIncentive: selector("getEffectiveLiquidationIncentive(address,address)"),
@@ -330,6 +332,99 @@ export async function inspectVenusCoreMarkets({
     enteredMarkets,
     effectiveLiquidationIncentives:effectiveIncentives,
     limitations
+  };
+}
+
+/**
+ * Discover every BNB Core market from the live Unitroller and inspect its
+ * flash-loan configuration at one pinned block. This is intentionally separate
+ * from getAssetsIn(account), which only returns markets entered by that account.
+ */
+export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNITROLLER}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  addr(unitroller);
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  await codeAt(rpc,unitroller,blockTag);
+  const getAllFacet=await route(rpc,unitroller,SIG.getAllMarkets,blockTag);
+  if(!getAllFacet) throw new Error("getAllMarkets selector is not routed through the Unitroller");
+  const encoded=await call(rpc,unitroller,SIG.getAllMarkets,blockTag);
+  const words=decodeWords(encoded,2);
+  if(words[0]%32n!==0n) throw new Error("Malformed getAllMarkets ABI offset");
+  const offset=Number(words[0]/32n);
+  if(!Number.isSafeInteger(offset) || offset<1 || offset>=words.length) throw new Error("Invalid getAllMarkets ABI offset");
+  const length=Number(words[offset]);
+  if(!Number.isSafeInteger(length) || length<1 || length>200 || offset+1+length>words.length) {
+    throw new Error("Invalid Core market count or truncated getAllMarkets response");
+  }
+  const markets=[];
+  const seen=new Set();
+  for(const word of words.slice(offset+1,offset+1+length)) {
+    if(word===0n || word>=1n<<160n) throw new Error("Invalid zero or out-of-range market address in getAllMarkets");
+    const market="0x"+word.toString(16).padStart(40,"0");
+    if(seen.has(market)) throw new Error("Duplicate market in getAllMarkets: "+market);
+    seen.add(market);
+    await codeAt(rpc,market,blockTag);
+    markets.push(market);
+  }
+  const pauseWord=await rpcCall(rpc,"eth_getStorageAt",[unitroller,"0x"+"0".repeat(62)+"39",blockTag]);
+  const flashLoanPaused=decodeBool(decodeWords(pauseWord)[0]&0xffn,"flashLoanPaused");
+  const sources=[];
+  // Bound concurrency to reduce the time spent querying every Core market while
+  // avoiding a single burst that would overwhelm public RPC providers.
+  for(let offset=0;offset<markets.length;offset+=8) {
+    const batch=await Promise.all(markets.slice(offset,offset+8).map(async market=>{
+      const item={market,underlying:null,isListed:false,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
+      try {
+        item.underlying=decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
+        const config=await readMarket(rpc,unitroller,market,blockTag);
+        item.isListed=config.isListed;
+        const readField=async(signature,decode,label)=>{
+          try { return decode(await call(rpc,market,signature,blockTag)); }
+          catch(error) { item[label+"Error"]=String(error).slice(0,200); return null; }
+        };
+        const [enabled,feeMantissa,protocolShareMantissa,cashRaw]=await Promise.all([
+          readField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"enabled"),
+          readField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"feeMantissa"),
+          readField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"protocolShareMantissa"),
+          readField(SIG.getCash,data=>decodeWords(data)[0].toString(),"cashRaw")
+        ]);
+        item.enabled=enabled;
+        item.feeMantissa=feeMantissa;
+        item.protocolShareMantissa=protocolShareMantissa;
+        item.cashRaw=cashRaw;
+        item.readComplete=Boolean(item.underlying && item.isListed !== null &&
+          item.enabled !== null && item.feeMantissa !== null &&
+          item.protocolShareMantissa !== null && item.cashRaw !== null);
+        item.status=!item.readComplete ? "not_usable_or_incomplete" :
+          !item.isListed ? "not_listed" :
+          item.enabled !== true ? "flash_loan_disabled" : "verified_flash_source_state";
+      } catch(error) {
+        item.error=String(error).slice(0,240);
+      }
+      return item;
+    }));
+    sources.push(...batch);
+  }
+  return {
+    status:"verified_core_market_discovery",
+    chainId:"56",
+    unitroller:addr(unitroller),
+    blockTag,
+    marketCount:markets.length,
+    getAllMarketsFacet:getAllFacet,
+    flashLoanPaused,
+    discoveryComplete:sources.every(source=>source.readComplete===true),
+    incompleteMarketAddresses:sources.filter(source=>source.readComplete!==true).map(source=>source.market),
+    sources,
+    limitations:[
+      "getAllMarkets is the protocol-wide Core market list; getAssetsIn(account) is only the account's entered-market list.",
+      "A source is only a diagnostic candidate. A custom executor must be independently authorized and must bind its callback to the selected source market.",
+      "Cash, fee, enablement and pause state are pinned-block observations and may change before transaction inclusion."
+    ]
   };
 }
 
