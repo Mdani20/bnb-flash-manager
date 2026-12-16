@@ -1,5 +1,6 @@
 import {
   inspectVenusCoreMarkets,
+  inspectVenusFlashLoanSources,
   VENUS_CORE_MARKET_SELECTORS
 } from "./venus-market-inspector.js";
 import {
@@ -314,6 +315,7 @@ const commonHead = await selectCommonRecentRpcEndpoints();
 const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
+const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
 const [treasuryPercentMantissa, unitrollerCode, liquidatorCode] = await Promise.all([
   readTreasuryPercent(blockTag),
   rpc("eth_getCode", [UNITROLLER, blockTag]),
@@ -414,6 +416,25 @@ for (const borrower of BORROWERS) {
         const debtMarketConfig = report.marketConfigs[debt.market];
         const collateralMarketConfig = report.marketConfigs[asset.market];
         const debtFlash = report.flashLoanMarkets[debt.market];
+        const sameUnderlyingFlashSources = flashSourceDiscovery.sources
+          .filter(source => source.underlying?.toLowerCase() === debt.underlying.toLowerCase() &&
+            source.isListed === true && source.enabled === true &&
+            typeof source.feeMantissa === "string" && /^\\d+$/.test(source.feeMantissa) &&
+            typeof source.cashRaw === "string" && /^\\d+$/.test(source.cashRaw))
+          .map(source => ({
+            market: source.market,
+            feeMantissa: source.feeMantissa,
+            cashRaw: source.cashRaw,
+            cashSufficient: BigInt(source.cashRaw) >= repayAmount,
+            supportsCurrentExecutor: source.market.toLowerCase() === debt.market.toLowerCase()
+          }))
+          .sort((a,b) => {
+            const feeA=BigInt(a.feeMantissa), feeB=BigInt(b.feeMantissa);
+            if(feeA!==feeB) return feeA<feeB?-1:1;
+            const cashA=BigInt(a.cashRaw), cashB=BigInt(b.cashRaw);
+            return cashA===cashB?0:cashA>cashB?-1:1;
+          });
+        const selectedFlashLoanSource = sameUnderlyingFlashSources.find(source => source.cashSufficient) || null;
         const collateralCash = report.flashLoanMarkets[asset.market]?.cashRaw;
         const incentiveRaw = report.effectiveLiquidationIncentives?.[asset.market];
         const seizeError = seize.errorCode;
@@ -459,6 +480,10 @@ for (const borrower of BORROWERS) {
           collateralSeizurePositive,
           debtFlashLoanEnabled: debtFlashEnabled,
           flashLoanCashSufficient: flashCashSufficient,
+          flashLoanSourceCandidates: sameUnderlyingFlashSources,
+          selectedFlashLoanSource: selectedFlashLoanSource?.market || null,
+          alternateFlashLoanSourceAvailable: Boolean(selectedFlashLoanSource && !selectedFlashLoanSource.supportsCurrentExecutor),
+          executorCompatibleWithSelectedFlashSource: selectedFlashLoanSource?.supportsCurrentExecutor === true,
           collateralRedeemCashSufficient: redeemCashSufficient,
           borrowerNotRestricted: !restricted,
           noVAIdebt: vaiDebt === 0n,
@@ -512,6 +537,7 @@ for (const borrower of BORROWERS) {
           borrowerRestricted: restricted,
           vaiDebtRaw: vaiDebt.toString(),
           treasuryPercentMantissa: treasuryPercentMantissa.toString(),
+  flashSourceDiscovery,
           effectiveLiquidationIncentiveMantissa: incentiveRaw || null,
           protocolEligible,
           effectiveIncentiveAvailable,
@@ -601,6 +627,7 @@ console.log(JSON.stringify({
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
     "PancakeSwap V2 quotes are read-only fixed-block snapshots with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
     "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
+    "Alternate same-underlying flash sources are diagnostic only; the current executor path is still bound to the debt market and cannot execute from a different source market.",
     "No transaction is signed or submitted."
   ]
 }, null, 2));
