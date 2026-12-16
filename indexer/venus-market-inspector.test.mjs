@@ -208,3 +208,31 @@ test("verifies custom executor allowlist independently from the Liquidator proxy
  assert.equal(result.flashLoanPaused,false);
  assert.equal(result.actionable,true);
 });
+
+
+test("treats vBNB as native BNB and distinguishes unsupported flash-loan methods from RPC failures",async()=>{
+ const vBNB=VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase();
+ const base=makeRpc();
+ const rpc=async(method,params)=>{
+  if(method==="eth_call") {
+   const {to,data}=params[0], sel=data.slice(0,10);
+   if(to===UNITROLLER && sel===S.facetAddress && data.slice(10,18)===S.getAllMarkets.slice(2)) return words(BigInt(FACET));
+   if(to===UNITROLLER && sel===S.getAllMarkets) return words(32n,2n,BigInt(vBNB),BigInt(MARKET));
+   if(to===vBNB && sel===S.underlying) throw new Error("execution reverted");
+   if(to===MARKET && sel===S.underlying) return words(BigInt(TOKEN));
+   if(to===vBNB && [S.isFlashLoanEnabled,S.flashLoanFeeMantissa,S.flashLoanProtocolShareMantissa].includes(sel)) {
+    throw new Error("execution reverted");
+   }
+   if(to===vBNB && sel===S.getCash) return words(25n*10n**18n);
+  }
+  return base.rpc(method,params);
+ };
+ const result=await inspectVenusFlashLoanSources({rpc,blockTag:BLOCK});
+ const native=result.sources.find(source=>source.market===vBNB);
+ assert.equal(result.discoveryComplete,true);
+ assert.equal(native.underlying,"native:BNB");
+ assert.equal(native.readComplete,true);
+ assert.equal(native.capabilityStatus,"unsupported_or_reverted");
+ assert.equal(native.status,"flash_loan_methods_unsupported_or_reverted");
+ assert.ok(result.unsupportedFlashLoanMarkets.includes(vBNB));
+});
