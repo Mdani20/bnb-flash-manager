@@ -9,6 +9,7 @@ import {
   VENUS_LIQUIDATOR_ADDRESSES
 } from "./venus-liquidator-verifier.js";
 import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
+import { readAccruedBorrowBalance } from "./venus-accrued-borrow-reader.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -207,7 +208,7 @@ async function readPosition(market, borrower, blockTag) {
     : "0x" + (await callUint(vToken, "underlying()", [], blockTag)).toString(16).padStart(40, "0");
   const [vTokenDecimals, borrowRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
     tokenDecimals(vToken, blockTag),
-    callUint(vToken, "borrowBalanceStored(address)", [borrower], blockTag),
+    readAccruedBorrowBalance({ rpc, market: vToken, borrower, blockTag, selector }),
     callUint(vToken, "balanceOf(address)", [borrower], blockTag),
     callUint(vToken, "exchangeRateCurrent()", [], blockTag)
   ]);
