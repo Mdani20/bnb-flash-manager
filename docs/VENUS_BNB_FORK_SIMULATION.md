@@ -9,10 +9,29 @@ local fork at block `139717023`.
 - Borrower: `0xd15a9a3a1b833552d57b5e11e963bdf1ecabe084`
 - Debt/flash market: vUSDT `0xfd5840cd36d94d7229439859c0112a4185bc0255`
 - Collateral market: `0x972207a639cc1b374b893cc33fa251b55ceb7c07`
-- Repay: `205286587948994209` raw USDT units
+- Original close-factor repay request: `0.205286587948994209` USDT
+- Borrower's actual collateral balance: `12,131` raw vToken units
+- Venus borrower-aware seize quote for the original request: `839,449` vToken units (exceeds balance)
+- Maximum collateral-backed repay: `0.002966868187407594` USDT
+- Test repay after 5% collateral headroom: `0.002818524778037214` USDT
 - Collateral route: BETH -> WBNB -> USDT
-- Minimum output after the historical 1% haircut: `249559808546598499`
-- Minimum debt-token profit enforced by the Executor: `44273220597604290`
+
+## Measured historical result
+
+At block `139717023`, with a `0.1 gwei` gas-price scenario:
+
+| Metric | Result |
+|---|---:|
+| Realized profit before gas | `0.000651653233940994` USDT |
+| Gas cost estimate | `0.146366862514814504` USDT |
+| Gas reserve (20%) | `0.175640235017777405` USDT |
+| Net profit after reserve | `0` USDT |
+| Break-even gas price | `445,219` wei |
+
+The fork execution and repayment path succeeded, but this candidate is not net-profitable.
+The test passes only when the historical candidate is correctly rejected by the net-profit gate.
+The minimum output is deliberately set to 1 only on the disposable fork so the test can
+measure actual proceeds; this is not a live slippage setting.
 
 ## Fork-only authorization override
 
