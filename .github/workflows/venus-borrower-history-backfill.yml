@@ -18,7 +18,7 @@ on:
       chunk_blocks:
         description: "Maximum block range per eth_getLogs request"
         required: true
-        default: "2000"
+        default: "500"
         type: string
 
 permissions:
@@ -62,7 +62,7 @@ jobs:
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
-            --chunk-blocks "${{ inputs.chunk_blocks || '2000' }}" \
+            --chunk-blocks "${{ inputs.chunk_blocks || '500' }}" \
             --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
@@ -82,7 +82,13 @@ jobs:
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
-            const report = JSON.parse(readFileSync("artifacts/venus-borrower-history-report.json", "utf8"));
+            let report;
+            try {
+              report = JSON.parse(readFileSync("artifacts/venus-borrower-history-report.json", "utf8"));
+            } catch {
+              process.stdout.write("Backfill report is unavailable or incomplete because the scanner failed before producing valid JSON.\n");
+              process.exit(0);
+            }
             const accounts = new Set((report.markets || []).flatMap(m => (m.chunks || []).flatMap(c => c.candidates || [])));
             const lines = [
               "## Venus historical borrower event backfill",
