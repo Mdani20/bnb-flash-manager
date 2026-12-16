@@ -13,6 +13,8 @@ on:
   pull_request:
     paths:
       - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
+      - "scripts/telegram-scan-report.mjs"
+      - "scripts/telegram-scan-report.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
 
 jobs:
