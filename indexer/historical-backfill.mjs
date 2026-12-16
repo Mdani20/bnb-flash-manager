@@ -5,8 +5,8 @@ import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from 
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
-const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
+const TRANSIENT = /429|rate.?limit|limit exceeded|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
+const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|limit exceeded|HTTP 413|too many logs/i;
 
 export function validateManifest(manifest) {
   if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
