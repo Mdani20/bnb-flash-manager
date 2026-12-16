@@ -10,6 +10,7 @@ import {
 } from "./venus-liquidator-verifier.js";
 import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
 import { readAccruedBorrowBalance, calculateConservativeRepayAmount } from "./venus-accrued-borrow-reader.mjs";
+import { discoverRecentVenusBorrowers } from "./venus-recent-borrower-discovery.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -362,6 +363,25 @@ const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
+const configuredLookback = Number(process.env.VENUS_EVENT_LOOKBACK_BLOCKS || 5000);
+if (!Number.isSafeInteger(configuredLookback) || configuredLookback < 100 || configuredLookback > 50000) {
+  throw new Error("VENUS_EVENT_LOOKBACK_BLOCKS must be an integer between 100 and 50000");
+}
+const pinnedBlockNumber = Number(BigInt(blockTag));
+const eventDiscoveryFromBlock = Math.max(1, pinnedBlockNumber - configuredLookback + 1);
+const recentBorrowerDiscovery = await discoverRecentVenusBorrowers({
+  rpc,
+  markets: flashSourceDiscovery.sources.map(source => ({ market: source.market, symbol: source.symbol || "unknown" })),
+  fromBlock: eventDiscoveryFromBlock,
+  toBlock: pinnedBlockNumber,
+  chunkBlocks: Math.min(1000, configuredLookback),
+  concurrency: 3
+});
+const BORROWERS_TO_CHECK = [...new Set([...BORROWERS, ...recentBorrowerDiscovery.borrowers])].sort();
+console.log("Recent Venus debt-event discovery: " + recentBorrowerDiscovery.borrowerCount +
+  " unique accounts from " + recentBorrowerDiscovery.marketCount + " markets across blocks " +
+  recentBorrowerDiscovery.fromBlock + "-" + recentBorrowerDiscovery.toBlock +
+  "; merged scan set: " + BORROWERS_TO_CHECK.length + " accounts.");
 if (flashSourceDiscovery.discoveryComplete !== true) {
   const incomplete = (flashSourceDiscovery.sources || [])
     .filter(source => source.readComplete !== true)
@@ -388,7 +408,7 @@ if (unitrollerCode === "0x" || liquidatorCode === "0x") throw new Error("Missing
 if (treasuryPercentMantissa > WAD) throw new Error("Invalid treasury percentage");
 
 const results = [];
-for (const borrower of BORROWERS) {
+for (const borrower of BORROWERS_TO_CHECK) {
   const base = await inspectVenusCoreMarkets({
     rpc, unitroller: UNITROLLER, marketAddresses: [VUSDT_ANCHOR], borrower, blockTag
   });
@@ -742,7 +762,9 @@ console.log(JSON.stringify({
   blockTag,
   confirmationOffset: confirmationOffset.toString(),
   sourceBlock: SOURCE_BLOCK,
-  borrowerCount: BORROWERS.length,
+  borrowerCount: BORROWERS_TO_CHECK.length,
+  staticHistoricalBorrowerCount: BORROWERS.length,
+  recentEventDiscovery: recentBorrowerDiscovery,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
   borrowAccounting: "borrowBalanceCurrent and borrowBalanceStored via eth_call at the same pinned block; repay uses the lower balance times close factor to avoid false TOO_MUCH_REPAY from a non-atomic policy read",
@@ -755,7 +777,9 @@ console.log(JSON.stringify({
   rankedGrossPositiveByDebtToken,
   results,
   limitations: [
-    "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
+    "The static seed accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run also adds debt-event participants from the explicitly bounded recent event window.",
+    "Recent Borrow and RepayBorrow events are scanned across every currently discovered Core market; event participants are only candidates and all current positions are re-read at the pinned block.",
+    "The event-derived candidate window is limited to " + configuredLookback + " blocks; older active borrowers are not guaranteed to be discovered by this incremental scan.",
     "All state reads use eth_call or eth_getStorageAt at the same block; borrowBalanceCurrent interest accrual is simulated only and no state changes are persisted.",
     "The repay cap is conservative: it uses the lower of stored and accrued borrow balances because the separate Comptroller policy eth_call does not atomically accrue market interest first.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
