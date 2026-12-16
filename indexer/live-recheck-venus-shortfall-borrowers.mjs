@@ -679,6 +679,46 @@ const summary = results.map(result => ({
   selectedFlashLoanSources: [...new Set((result.pairs || []).map(pair => pair.selectedFlashLoanSource).filter(Boolean))],
   pairChecks: (result.pairs || []).length
 }));
+const positiveCandidatesByDebtToken = Object.groupBy(
+  results.flatMap(result => (result.pairs || []).map(pair => ({ borrower: result.borrower, ...pair })))
+    .filter(pair => typeof pair.grossProfitBeforeGasRaw === "string"
+      && /^-?\\d+$/.test(pair.grossProfitBeforeGasRaw)
+      && BigInt(pair.grossProfitBeforeGasRaw) > 0n),
+  pair => pair.debtUnderlying
+);
+const rankedGrossPositiveByDebtToken = Object.entries(positiveCandidatesByDebtToken)
+  .map(([debtUnderlying, candidates]) => ({
+    debtUnderlying,
+    decimals: candidates[0]?.debtUnderlyingDecimals ?? null,
+    positiveCandidateCount: candidates.length,
+    candidates: candidates
+      .sort((a, b) => BigInt(a.grossProfitBeforeGasRaw) > BigInt(b.grossProfitBeforeGasRaw) ? -1
+        : BigInt(a.grossProfitBeforeGasRaw) < BigInt(b.grossProfitBeforeGasRaw) ? 1 : 0)
+      .slice(0, 10)
+      .map(pair => ({
+        borrower: pair.borrower,
+        debtMarket: pair.debtMarket,
+        collateralMarket: pair.collateralMarket,
+        repayAmount: pair.repayAmount,
+        grossProfitBeforeGas: pair.grossProfitBeforeGas,
+        minimumGrossProfitBeforeGas: pair.minimumGrossProfitBeforeGas,
+        flashLoanFeeRaw: pair.flashLoanFeeRaw,
+        selectedFlashLoanSource: pair.selectedFlashLoanSource,
+        dexPath: pair.dexQuote?.path ?? null,
+        executorAuthorization: pair.executorAuthorization,
+        status: pair.status
+      }))
+  }))
+  .sort((a, b) => b.positiveCandidateCount - a.positiveCandidateCount);
+
+const totals = summary.reduce((acc, item) => ({
+  borrowers: acc.borrowers + 1,
+  pairChecks: acc.pairChecks + item.pairChecks,
+  protocolCandidatePairs: acc.protocolCandidatePairs + item.protocolCandidatePairs,
+  dexQuotedPairs: acc.dexQuotedPairs + item.dexQuotedPairs,
+  positiveGrossBeforeGasPairs: acc.positiveGrossBeforeGasPairs + item.positiveGrossBeforeGasPairs
+}), { borrowers: 0, pairChecks: 0, protocolCandidatePairs: 0, dexQuotedPairs: 0, positiveGrossBeforeGasPairs: 0 });
+
 console.log(JSON.stringify({
   status: "read_only_historical_shortfall_recheck",
   chainId: "56",
@@ -690,10 +730,12 @@ console.log(JSON.stringify({
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
   customExecutorAuthorization: "not_deployed_and_not_checked",
-  dexQuote: "PancakeSwap V2 BTCB-to-debt-token quote attempted for protocol candidates",
+  dexQuote: "PancakeSwap V2 multi-route quote across direct, WBNB, BTCB, USDT, USDC and BUSD paths for protocol candidates",
   gasEstimate: "not_checked",
   profitability: "gross_before_gas_only_when_quote_succeeds",
+  totals,
   summary,
+  rankedGrossPositiveByDebtToken,
   results,
   limitations: [
     "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
