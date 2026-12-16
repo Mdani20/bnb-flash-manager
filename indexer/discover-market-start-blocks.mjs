@@ -121,7 +121,9 @@ const boundaries = await discoverMarketDeploymentBlocks({
   rpc,
   markets,
   latestBlock: pinnedBlock,
-  concurrency: 1
+  // Each market boundary requires ~log2(chain height) historical reads.
+  // A small bounded pool avoids serializing dozens of markets while limiting RPC pressure.
+  concurrency: 3
 });
 const manifest = {
   status: "verified",
