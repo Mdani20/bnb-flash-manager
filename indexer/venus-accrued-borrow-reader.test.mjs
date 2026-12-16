@@ -16,7 +16,7 @@ test("uses borrowBalanceCurrent through eth_call pinned to the requested block",
   assert.equal(result, value);
   assert.equal(request.method, "eth_call");
   assert.equal(request.params[0].to, market);
-  assert.equal(request.params[0].data, "0x12345678" + borrower.slice(2));
+  assert.equal(request.params[0].data, "0x12345678" + borrower.slice(2).toLowerCase().padStart(64, "0"));
   assert.equal(request.params[1], blockTag);
 });
 
