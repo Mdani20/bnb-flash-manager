@@ -373,18 +373,31 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
   const pauseWord=await rpcCall(rpc,"eth_getStorageAt",[unitroller,"0x"+"0".repeat(62)+"39",blockTag]);
   const flashLoanPaused=decodeBool(decodeWords(pauseWord)[0]&0xffn,"flashLoanPaused");
   const sources=[];
+  const nativeVToken=VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase();
+  const isOptionalMethodRevert=error=>
+    /execution reverted|revert(?:ed)?|missing revert data|malformed ABI data|truncated ABI data/i.test(String(error));
   // Bound concurrency to reduce the time spent querying every Core market while
   // avoiding a single burst that would overwhelm public RPC providers.
   for(let offset=0;offset<markets.length;offset+=8) {
     const batch=await Promise.all(markets.slice(offset,offset+8).map(async market=>{
-      const item={market,underlying:null,isListed:false,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
+      const item={market,underlying:null,isListed:null,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
       try {
-        item.underlying=decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
+        // vBNB is the native-BNB market and intentionally has no ERC-20 underlying() method.
+        item.underlying=market.toLowerCase()===nativeVToken
+          ? "native:BNB"
+          : decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
         const config=await readMarket(rpc,unitroller,market,blockTag);
         item.isListed=config.isListed;
         const readField=async(signature,decode,label)=>{
-          try { return decode(await call(rpc,market,signature,blockTag)); }
-          catch(error) { item[label+"Error"]=String(error).slice(0,200); return null; }
+          try {
+            const value=decode(await call(rpc,market,signature,blockTag));
+            item[label+"Status"]="verified";
+            return value;
+          } catch(error) {
+            item[label+"Error"]=String(error).slice(0,200);
+            item[label+"Status"]=isOptionalMethodRevert(error)?"unsupported_or_reverted":"rpc_or_decode_error";
+            return null;
+          }
         };
         const [enabled,feeMantissa,protocolShareMantissa,cashRaw]=await Promise.all([
           readField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"enabled"),
@@ -396,12 +409,18 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
         item.feeMantissa=feeMantissa;
         item.protocolShareMantissa=protocolShareMantissa;
         item.cashRaw=cashRaw;
-        item.readComplete=Boolean(item.underlying && item.isListed !== null &&
-          item.enabled !== null && item.feeMantissa !== null &&
-          item.protocolShareMantissa !== null && item.cashRaw !== null);
-        item.status=!item.readComplete ? "not_usable_or_incomplete" :
-          !item.isListed ? "not_listed" :
-          item.enabled !== true ? "flash_loan_disabled" : "verified_flash_source_state";
+        const capabilityFields=["enabled","feeMantissa","protocolShareMantissa"];
+        const capabilityResolved=capabilityFields.every(field=>
+          item[field]!==null || item[field+"Status"]==="unsupported_or_reverted");
+        const cashResolved=item.cashRaw!==null;
+        item.readComplete=Boolean(item.underlying && item.isListed!==null && cashResolved && capabilityResolved);
+        item.capabilityStatus=capabilityFields.every(field=>item[field]!==null)
+          ?"verified"
+          :capabilityResolved?"unsupported_or_reverted":"incomplete";
+        item.status=!item.readComplete?"not_usable_or_incomplete":
+          !item.isListed?"not_listed":
+          item.capabilityStatus!=="verified"?"flash_loan_methods_unsupported_or_reverted":
+          item.enabled!==true?"flash_loan_disabled":"verified_flash_source_state";
       } catch(error) {
         item.error=String(error).slice(0,240);
       }
@@ -418,6 +437,7 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
     getAllMarketsFacet:getAllFacet,
     flashLoanPaused,
     discoveryComplete:sources.every(source=>source.readComplete===true),
+    unsupportedFlashLoanMarkets:sources.filter(source=>source.capabilityStatus==="unsupported_or_reverted").map(source=>source.market),
     incompleteMarketAddresses:sources.filter(source=>source.readComplete!==true).map(source=>source.market),
     sources,
     limitations:[
