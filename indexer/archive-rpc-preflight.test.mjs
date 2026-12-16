@@ -27,7 +27,7 @@ test("archive preflight verifies BNB chain and historical Unitroller code", asyn
   assert.equal(result.host, "example.invalid");
   assert.equal(result.codeBytes, 4);
   assert.deepEqual(calls.map(call => call.method), ["eth_chainId", "eth_getCode"]);
-  assert.equal(calls[1].params[1], "0x84d9d9c");
+  assert.equal(calls[1].params[1], "0x84de9dc");
 });
 
 test("archive preflight rejects a non-BNB endpoint", async () => {
