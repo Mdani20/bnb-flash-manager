@@ -124,7 +124,7 @@ async function selectCommonRecentRpcEndpoints() {
 async function rpc(method, params) {
   let lastError;
   const endpointErrors = [];
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
+  const maxAttempts = Math.max(8, RPC_URLS.length * 4);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const available = RPC_URLS.filter(url => !unavailableRpcEndpoints.has(url));
     if (available.length === 0) break;
@@ -161,7 +161,7 @@ async function rpc(method, params) {
       // HTTP 429 is temporary throttling: rotate providers instead of disabling one.
       // All reads remain pinned to the same block; permanent trie/quota errors stay excluded.
       preferredRpcUrl = nextRpcEndpoint(RPC_URLS, unavailableRpcEndpoints, endpoint);
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+      await sleep(Math.min(2000 * 2 ** attempt, 30000));
     }
   }
   const unavailableHosts = [...unavailableRpcEndpoints].map(url => {
