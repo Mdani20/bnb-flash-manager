@@ -396,8 +396,12 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
         item.feeMantissa=feeMantissa;
         item.protocolShareMantissa=protocolShareMantissa;
         item.cashRaw=cashRaw;
-        item.status=item.isListed && item.enabled===true && item.feeMantissa!==null && item.cashRaw!==null
-          ? "verified_flash_source_state" : "not_usable_or_incomplete";
+        item.readComplete=Boolean(item.underlying && item.isListed !== null &&
+          item.enabled !== null && item.feeMantissa !== null &&
+          item.protocolShareMantissa !== null && item.cashRaw !== null);
+        item.status=!item.readComplete ? "not_usable_or_incomplete" :
+          !item.isListed ? "not_listed" :
+          item.enabled !== true ? "flash_loan_disabled" : "verified_flash_source_state";
       } catch(error) {
         item.error=String(error).slice(0,240);
       }
@@ -413,6 +417,8 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
     marketCount:markets.length,
     getAllMarketsFacet:getAllFacet,
     flashLoanPaused,
+    discoveryComplete:sources.every(source=>source.readComplete===true),
+    incompleteMarketAddresses:sources.filter(source=>source.readComplete!==true).map(source=>source.market),
     sources,
     limitations:[
       "getAllMarkets is the protocol-wide Core market list; getAssetsIn(account) is only the account's entered-market list.",
