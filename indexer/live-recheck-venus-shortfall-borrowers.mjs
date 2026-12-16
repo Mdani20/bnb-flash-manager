@@ -363,9 +363,9 @@ const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
-const configuredLookback = Number(process.env.VENUS_EVENT_LOOKBACK_BLOCKS || 5000);
-if (!Number.isSafeInteger(configuredLookback) || configuredLookback < 100 || configuredLookback > 50000) {
-  throw new Error("VENUS_EVENT_LOOKBACK_BLOCKS must be an integer between 100 and 50000");
+const configuredLookback = Number(process.env.VENUS_EVENT_LOOKBACK_BLOCKS || 900);
+if (!Number.isSafeInteger(configuredLookback) || configuredLookback < 100 || configuredLookback > 1000) {
+  throw new Error("VENUS_EVENT_LOOKBACK_BLOCKS must be an integer between 100 and 1000");
 }
 const pinnedBlockNumber = Number(BigInt(blockTag));
 const eventDiscoveryFromBlock = Math.max(1, pinnedBlockNumber - configuredLookback + 1);
