@@ -9,6 +9,7 @@ import {
   VENUS_LIQUIDATOR_ADDRESSES
 } from "./venus-liquidator-verifier.js";
 import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
+import { readAccruedBorrowBalance, calculateConservativeRepayAmount } from "./venus-accrued-borrow-reader.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -205,8 +206,9 @@ async function readPosition(market, borrower, blockTag) {
   const underlying = isNative
     ? "native:BNB"
     : "0x" + (await callUint(vToken, "underlying()", [], blockTag)).toString(16).padStart(40, "0");
-  const [vTokenDecimals, borrowRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
+  const [vTokenDecimals, borrowRaw, borrowStoredRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
     tokenDecimals(vToken, blockTag),
+    readAccruedBorrowBalance({ rpc, market: vToken, borrower, blockTag, selector }),
     callUint(vToken, "borrowBalanceStored(address)", [borrower], blockTag),
     callUint(vToken, "balanceOf(address)", [borrower], blockTag),
     callUint(vToken, "exchangeRateCurrent()", [], blockTag)
@@ -221,6 +223,8 @@ async function readPosition(market, borrower, blockTag) {
     vTokenDecimals,
     borrowRaw: borrowRaw.toString(),
     borrow: formatUnits(borrowRaw, underlyingDecimals),
+    borrowStoredRaw: borrowStoredRaw.toString(),
+    borrowStored: formatUnits(borrowStoredRaw, underlyingDecimals),
     vTokenBalanceRaw: vTokenBalanceRaw.toString(),
     suppliedUnderlyingRaw: suppliedRaw.toString(),
     suppliedUnderlying: formatUnits(suppliedRaw, underlyingDecimals),
@@ -446,7 +450,12 @@ for (const borrower of BORROWERS) {
       }
 
       const debtRaw = BigInt(debt.borrowRaw);
-      const repayAmount = (debtRaw * closeFactor) / WAD;
+      const debtStoredRaw = BigInt(debt.borrowStoredRaw);
+      const repayAmount = calculateConservativeRepayAmount({
+        storedBorrowRaw: debtStoredRaw,
+        accruedBorrowRaw: debtRaw,
+        closeFactorMantissa: closeFactor
+      });
       if (repayAmount === 0n) continue;
 
       const sameUnderlyingFlashSources = flashSourceDiscovery.sources
@@ -577,6 +586,9 @@ for (const borrower of BORROWERS) {
           debtUnderlying: debt.underlying,
           repayAmountRaw: repayAmount.toString(),
           repayAmount: formatUnits(repayAmount, debt.underlyingDecimals),
+          borrowBalanceStoredRaw: debtStoredRaw.toString(),
+          borrowBalanceAccruedRaw: debtRaw.toString(),
+          repayAmountBasis: "lower of stored/accrued debt × close factor; conservative for direct Comptroller policy read",
           debtUnderlyingDecimals: debt.underlyingDecimals,
           flashLoanFeeRaw: fee?.totalFee?.toString() || null,
           flashLoanProtocolFeeRaw: fee?.protocolFee?.toString() || null,
@@ -733,6 +745,7 @@ console.log(JSON.stringify({
   borrowerCount: BORROWERS.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
+  borrowAccounting: "borrowBalanceCurrent and borrowBalanceStored via eth_call at the same pinned block; repay uses the lower balance times close factor to avoid false TOO_MUCH_REPAY from a non-atomic policy read",
   customExecutorAuthorization: "not_deployed_and_not_checked",
   dexQuote: "PancakeSwap V2 multi-route quote across direct, WBNB, BTCB, USDT, USDC and BUSD paths for protocol candidates",
   gasEstimate: "not_checked",
@@ -743,7 +756,8 @@ console.log(JSON.stringify({
   results,
   limitations: [
     "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
-    "All state reads use eth_call or eth_getStorageAt at the same block; no state changes are persisted.",
+    "All state reads use eth_call or eth_getStorageAt at the same block; borrowBalanceCurrent interest accrual is simulated only and no state changes are persisted.",
+    "The repay cap is conservative: it uses the lower of stored and accrued borrow balances because the separate Comptroller policy eth_call does not atomically accrue market interest first.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
     "PancakeSwap V2 quotes are read-only fixed-block snapshots across direct, WBNB, BTCB, USDT, USDC and BUSD routes with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
