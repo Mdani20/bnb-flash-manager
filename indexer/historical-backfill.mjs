@@ -33,7 +33,10 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
   let lastError;
   const endpointErrors = [];
-  // QuickNode trial endpoints can return HTTP 429 during short bursts.\n  // Retry the same configured archive endpoint with a bounded exponential\n  // backoff instead of failing the entire historical scan after two attempts.\n  const maxAttempts = Math.max(6, endpoints.length * 6);
+  // QuickNode trial endpoints can return HTTP 429 during short bursts.
+  // Retry the same configured archive endpoint with a bounded exponential
+  // backoff instead of failing the entire historical scan after two attempts.
+  const maxAttempts = Math.max(6, endpoints.length * 6);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const endpoint = endpoints[attempt % endpoints.length];
     try {
@@ -51,7 +54,8 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       lastError = error;
       endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
       if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
-      const retryAfter = Number(error?.retryAfterSeconds || 0);\n      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** attempt, 30000)));
+      const retryAfter = Number(error?.retryAfterSeconds || 0);
+      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** attempt, 30000)));
     }
   }
   throw new Error(method + " failed across configured RPC endpoints: " +
