@@ -5,7 +5,7 @@ import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from 
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
-const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
+const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i;
 const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|limit exceeded|HTTP 413|too many logs/i;
 
 export function validateManifest(manifest) {
@@ -36,7 +36,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   // QuickNode trial endpoints can return HTTP 429 during short bursts.
   // Retry the same configured archive endpoint with a bounded exponential
   // backoff instead of failing the entire historical scan after two attempts.
-  const maxAttempts = Math.max(6, endpoints.length * 6);
+  // Rotate across providers quickly: repeated retries against one throttled or pruned endpoint\n  // consumed the entire 45-minute job while the historical checkpoint barely advanced.\n  const maxAttempts = Math.max(2, endpoints.length * 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const endpoint = endpoints[attempt % endpoints.length];
     try {
@@ -55,7 +55,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
       if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
       const retryAfter = Number(error?.retryAfterSeconds || 0);
-      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** attempt, 30000)));
+      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** Math.floor(attempt / endpoints.length), 8000)));
     }
   }
   throw new Error(method + " failed across configured RPC endpoints: " +

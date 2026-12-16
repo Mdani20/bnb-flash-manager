@@ -57,7 +57,7 @@ jobs:
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
       - name: Run resumable Borrow and RepayBorrow historical scan
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
         run: |
           set -euo pipefail
           node --experimental-default-type=module indexer/historical-backfill.mjs \

@@ -236,3 +236,30 @@ test("JSON-RPC range-limit errors return immediately for adaptive eth_getLogs sp
   }), /limit exceeded/);
   assert.equal(calls, 1);
 });
+
+
+test("JSON-RPC rotates when a provider lacks historical archive state", async () => {
+  const seen = [];
+  const result = await jsonRpc("https://pruned.example,https://archive.example", "eth_getCode", [], async url => {
+    seen.push(url);
+    if (url.includes("pruned")) {
+      return { ok: true, json: async () => ({ error: { code: -32000, message: "missing trie node" } }) };
+    }
+    return { ok: true, json: async () => ({ result: "0x6000" }) };
+  });
+  assert.equal(result, "0x6000");
+  assert.deepEqual(seen, ["https://pruned.example", "https://archive.example"]);
+});
+
+test("JSON-RPC bounds retries when every configured provider is rate limited", async () => {
+  const seen = [];
+  await assert.rejects(() => jsonRpc("https://rpc-one.example,https://rpc-two.example", "eth_getLogs", [], async url => {
+    seen.push(url);
+    return { ok: false, status: 429, json: async () => ({}) };
+  }), /HTTP 429/);
+  assert.equal(seen.length, 4);
+  assert.deepEqual(seen, [
+    "https://rpc-one.example", "https://rpc-two.example",
+    "https://rpc-one.example", "https://rpc-two.example"
+  ]);
+});
