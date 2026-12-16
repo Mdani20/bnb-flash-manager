@@ -14,7 +14,10 @@ const DEFAULT_RPC_URLS = [
 ];
 const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
   .split(",").map(value => value.trim()).filter(Boolean);
-// If an archive endpoint is explicitly configured, keep historical eth_getCode\n// on that endpoint only. Mixing pruned public RPCs into the failover pool can\n// turn a valid archive setup into a false failure (missing trie node).\nconst RPC_URLS = configured.length ? [...new Set(configured)] : DEFAULT_RPC_URLS;
+// If an archive endpoint is explicitly configured, keep historical eth_getCode
+// on that endpoint only. Mixing pruned public RPCs into the failover pool can
+// turn a valid archive setup into a false failure (missing trie node).
+const RPC_URLS = configured.length ? [...new Set(configured)] : DEFAULT_RPC_URLS;
 let endpointCursor = 0;
 let requestId = 0;
 
