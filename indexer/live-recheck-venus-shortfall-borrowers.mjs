@@ -390,13 +390,35 @@ for (const borrower of BORROWERS) {
       const repayAmount = (debtRaw * closeFactor) / WAD;
       if (repayAmount === 0n) continue;
 
+      const sameUnderlyingFlashSources = flashSourceDiscovery.sources
+        .filter(source => source.underlying?.toLowerCase() === debt.underlying.toLowerCase() &&
+          source.isListed === true && source.enabled === true &&
+          typeof source.feeMantissa === "string" && /^\d+$/.test(source.feeMantissa) &&
+          typeof source.cashRaw === "string" && /^\d+$/.test(source.cashRaw))
+        .map(source => ({
+          market: source.market,
+          feeMantissa: source.feeMantissa,
+          cashRaw: source.cashRaw,
+          cashSufficient: BigInt(source.cashRaw) >= repayAmount,
+          sameAsDebtMarket: source.market.toLowerCase() === debt.market.toLowerCase()
+        }))
+        .sort((a,b) => {
+          const feeA=BigInt(a.feeMantissa), feeB=BigInt(b.feeMantissa);
+          if(feeA!==feeB) return feeA<feeB?-1:1;
+          const cashA=BigInt(a.cashRaw), cashB=BigInt(b.cashRaw);
+          return cashA===cashB?0:cashA>cashB?-1:1;
+        });
+      const selectedFlashLoanSource = flashSourceDiscovery.flashLoanPaused === false
+        ? sameUnderlyingFlashSources.find(source => source.cashSufficient) || null
+        : null;
+
       try {
         const [allowedResult, seizeResult, feeResult] = await Promise.all([
           readLiquidationAllowed(debt.market, asset.market, borrower, repayAmount, blockTag)
             .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
           readSeizeTokens(borrower, debt.market, asset.market, repayAmount, blockTag)
             .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
-          readFlashFee(debt.market, repayAmount, blockTag)
+          readFlashFee(selectedFlashLoanSource?.market || debt.market, repayAmount, blockTag)
             .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) }))
         ]);
         if (allowedResult.error || seizeResult.error || feeResult.error) {
@@ -416,25 +438,7 @@ for (const borrower of BORROWERS) {
         const debtMarketConfig = report.marketConfigs[debt.market];
         const collateralMarketConfig = report.marketConfigs[asset.market];
         const debtFlash = report.flashLoanMarkets[debt.market];
-        const sameUnderlyingFlashSources = flashSourceDiscovery.sources
-          .filter(source => source.underlying?.toLowerCase() === debt.underlying.toLowerCase() &&
-            source.isListed === true && source.enabled === true &&
-            typeof source.feeMantissa === "string" && /^\d+$/.test(source.feeMantissa) &&
-            typeof source.cashRaw === "string" && /^\d+$/.test(source.cashRaw))
-          .map(source => ({
-            market: source.market,
-            feeMantissa: source.feeMantissa,
-            cashRaw: source.cashRaw,
-            cashSufficient: BigInt(source.cashRaw) >= repayAmount,
-            supportsCurrentExecutor: source.market.toLowerCase() === debt.market.toLowerCase()
-          }))
-          .sort((a,b) => {
-            const feeA=BigInt(a.feeMantissa), feeB=BigInt(b.feeMantissa);
-            if(feeA!==feeB) return feeA<feeB?-1:1;
-            const cashA=BigInt(a.cashRaw), cashB=BigInt(b.cashRaw);
-            return cashA===cashB?0:cashA>cashB?-1:1;
-          });
-        const selectedFlashLoanSource = sameUnderlyingFlashSources.find(source => source.cashSufficient) || null;
+
         const collateralCash = report.flashLoanMarkets[asset.market]?.cashRaw;
         const incentiveRaw = report.effectiveLiquidationIncentives?.[asset.market];
         const seizeError = seize.errorCode;
@@ -453,9 +457,13 @@ for (const borrower of BORROWERS) {
           }
         }
         const debtCash = debtFlash && typeof debtFlash.cashRaw === "string" ? BigInt(debtFlash.cashRaw) : 0n;
+        const selectedSourceState = selectedFlashLoanSource
+          ? flashSourceDiscovery.sources.find(source => source.market.toLowerCase() === selectedFlashLoanSource.market.toLowerCase())
+          : null;
+        const flashSourceCash = selectedFlashLoanSource ? BigInt(selectedFlashLoanSource.cashRaw) : 0n;
         const collateralCashRaw = typeof collateralCash === "string" ? BigInt(collateralCash) : 0n;
-        const debtFlashEnabled = debtFlash?.enabled === true;
-        const flashCashSufficient = debtCash >= repayAmount;
+        const debtFlashEnabled = selectedSourceState?.enabled === true;
+        const flashCashSufficient = selectedFlashLoanSource !== null && flashSourceCash >= repayAmount;
         // Liquidator may redeem its treasury share before the executor redeems its share;
         // require enough cash for the full seizure to avoid assuming a queued treasury redemption.
         const redeemCashSufficient = collateralCashRaw >= totalSeizeUnderlying;
@@ -465,7 +473,7 @@ for (const borrower of BORROWERS) {
         const collateralSeizurePositive = callerSeize > 0n && collateralUnderlyingOut > 0n;
         const debtListed = debtMarketConfig?.isListed === true;
         const collateralListed = collateralMarketConfig?.isListed === true;
-        const flashLoanNotPaused = report.flashLoan?.paused === false;
+        const flashLoanNotPaused = report.flashLoan?.paused === false && flashSourceDiscovery.flashLoanPaused === false;
         const debtLiquidationNotPaused = report.liquidationPause?.[debt.market] === false;
         const collateralRedeemNotPaused = report.redeemPause?.[asset.market] === false;
         const executableChecks = {
@@ -479,6 +487,7 @@ for (const borrower of BORROWERS) {
           effectiveIncentiveAvailable,
           collateralSeizurePositive,
           debtFlashLoanEnabled: debtFlashEnabled,
+          flashLoanSourceAvailable: selectedFlashLoanSource !== null,
           flashLoanCashSufficient: flashCashSufficient,
           flashLoanSourceCandidates: sameUnderlyingFlashSources,
           selectedFlashLoanSource: selectedFlashLoanSource?.market || null,
@@ -627,7 +636,7 @@ console.log(JSON.stringify({
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
     "PancakeSwap V2 quotes are read-only fixed-block snapshots with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
     "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
-    "Alternate same-underlying flash sources are diagnostic only; the current executor path is still bound to the debt market and cannot execute from a different source market.",
+    "The draft PR #17 executor now separates flashLoanMarket from debtMarket and has mock-based coverage; it remains unmerged, undeployed and not authorized on-chain.",
     "No transaction is signed or submitted."
   ]
 }, null, 2));
