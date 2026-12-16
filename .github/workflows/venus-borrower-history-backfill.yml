@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: 22
       - name: Restore resumable debt-event checkpoint
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: artifacts/venus-borrower-checkpoint.json
           key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
@@ -56,6 +56,7 @@ jobs:
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
       - name: Run resumable Borrow and RepayBorrow historical scan
+        timeout-minutes: 38
         env:
           BSC_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
         run: |
@@ -67,6 +68,12 @@ jobs:
             --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
+      - name: Save resumable checkpoint even when a scan slice fails
+        if: always() && hashFiles('artifacts/venus-borrower-checkpoint.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: artifacts/venus-borrower-checkpoint.json
+          key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
       - name: Upload manifest, checkpoint and coverage report
         if: always()
         uses: actions/upload-artifact@v4
