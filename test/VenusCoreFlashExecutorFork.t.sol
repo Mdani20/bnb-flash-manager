@@ -25,14 +25,14 @@ contract VenusCoreFlashExecutorForkTest {
 
     address private constant UNITROLLER = 0xfD36E2c2a6789Db23113685031d7F16329158384;
     address private constant LIQUIDATOR = 0x0870793286aaDA55D39CE7f82fb2766e8004cF43;
-    address private constant BORROWER = 0xd15a9a3a1b833552d57b5e11e963bdf1ecabe084;
+    address private constant BORROWER = 0xD15a9A3A1B833552d57B5E11e963bdf1eCAbE084;
 
-    address private constant VUSDT = 0xfd5840cd36d94d7229439859c0112a4185bc0255;
-    address private constant VCOLLATERAL = 0x972207a639cc1b374b893cc33fa251b55ceb7c07;
-    address private constant USDT = 0x55d398326f99059ff775485246999027b3197955;
-    address private constant COLLATERAL = 0x250632378e573c6be1ac2f97fcdf00515d0aa91b;
-    address private constant WBNB = 0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c;
-    address private constant PANCAKE_V2_ROUTER = 0x10ed43c718714eb63d5aa57b78b54704e256024e;
+    address private constant VUSDT = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
+    address private constant VCOLLATERAL = 0x972207A639CC1B374B893cc33Fa251b55CEB7c07;
+    address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
+    address private constant COLLATERAL = 0x250632378E573c6Be1AC2f97Fcdf00515d0Aa91B;
+    address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
+    address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
     uint256 private constant PINNED_BLOCK = 139717023;
     uint256 private constant REPAY_AMOUNT = 205286587948994209;
