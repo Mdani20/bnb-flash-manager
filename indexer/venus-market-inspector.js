@@ -373,7 +373,39 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
   const pauseWord=await rpcCall(rpc,"eth_getStorageAt",[unitroller,"0x"+"0".repeat(62)+"39",blockTag]);
   const flashLoanPaused=decodeBool(decodeWords(pauseWord)[0]&0xffn,"flashLoanPaused");
   const sources=[];
-  for(const market of markets) {
+  // Bound concurrency to reduce the time spent querying every Core market while
+  // avoiding a single burst that would overwhelm public RPC providers.
+  for(let offset=0;offset<markets.length;offset+=8) {
+    const batch=await Promise.all(markets.slice(offset,offset+8).map(async market=>{
+      const item={market,underlying:null,isListed:false,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
+      try {
+        item.underlying=decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
+        const config=await readMarket(rpc,unitroller,market,blockTag);
+        item.isListed=config.isListed;
+        const readField=async(signature,decode,label)=>{
+          try { return decode(await call(rpc,market,signature,blockTag)); }
+          catch(error) { item[label+"Error"]=String(error).slice(0,200); return null; }
+        };
+        const [enabled,feeMantissa,protocolShareMantissa,cashRaw]=await Promise.all([
+          readField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"enabled"),
+          readField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"feeMantissa"),
+          readField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"protocolShareMantissa"),
+          readField(SIG.getCash,data=>decodeWords(data)[0].toString(),"cashRaw")
+        ]);
+        item.enabled=enabled;
+        item.feeMantissa=feeMantissa;
+        item.protocolShareMantissa=protocolShareMantissa;
+        item.cashRaw=cashRaw;
+        item.status=item.isListed && item.enabled===true && item.feeMantissa!==null && item.cashRaw!==null
+          ? "verified_flash_source_state" : "not_usable_or_incomplete";
+      } catch(error) {
+        item.error=String(error).slice(0,240);
+      }
+      return item;
+    }));
+    sources.push(...batch);
+  }
+  return {
     const item={market,underlying:null,isListed:false,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
     try {
       item.underlying=decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
