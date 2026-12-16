@@ -35,13 +35,20 @@ contract VenusCoreFlashExecutorForkTest {
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
     uint256 private constant PINNED_BLOCK = 139717023;
-    uint256 private constant REPAY_AMOUNT = 205286587948994209;
-    uint256 private constant MIN_OUTPUT = 249559808546598499;
-    uint256 private constant MIN_PROFIT = 44273220597604290;
+    uint256 private constant REQUESTED_REPAY = 205286587948994209;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
     uint256 private constant FLASH_PAUSED_SLOT = 57;
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
     uint256 private constant WAD = 1e18;
+    uint256 private constant COLLATERAL_HEADROOM_BPS = 9_500; // leave 5% for state/rounding drift
+
+    event CandidateSizing(
+        uint256 requestedRepay,
+        uint256 borrowerCollateralVTokens,
+        uint256 requestedSeizeVTokens,
+        uint256 maxCollateralBackedRepay,
+        uint256 executionRepay
+    );
 
     event ForkSimulationResult(
         uint256 indexed blockNumber,
@@ -64,10 +71,45 @@ contract VenusCoreFlashExecutorForkTest {
         bytes32 pauseWord = vm.load(UNITROLLER, bytes32(FLASH_PAUSED_SLOT));
         require(uint256(pauseWord) & 0xff == 0, "Venus flash loans paused at pinned block");
 
+        uint256 borrowerCollateral = IERC20Fork(VCOLLATERAL).balanceOf(BORROWER);
+        require(borrowerCollateral > 0, "borrower has no collateral vTokens");
+
+        // Use Venus' own same-block seize calculator, not an off-chain approximation.
+        (uint256 requestedSeizeError, uint256 requestedSeize) =
+            _quoteSeizeTokens(REQUESTED_REPAY);
+        require(requestedSeizeError == 0, "Venus seize quote returned error");
+
+        // Find the largest repayment whose protocol-calculated gross seize amount
+        // does not exceed the borrower's actual vToken balance.
+        uint256 low;
+        uint256 high = REQUESTED_REPAY;
+        while (low < high) {
+            uint256 mid = low + (high - low + 1) / 2;
+            (uint256 quoteError, uint256 seizeTokens) = _quoteSeizeTokens(mid);
+            if (quoteError == 0 && seizeTokens <= borrowerCollateral) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        uint256 maxCollateralBackedRepay = low;
+        uint256 executionRepay = maxCollateralBackedRepay * COLLATERAL_HEADROOM_BPS / 10_000;
+        require(executionRepay > 0, "no collateral-backed repay amount");
+
+        (uint256 safeQuoteError, uint256 safeSeize) = _quoteSeizeTokens(executionRepay);
+        require(safeQuoteError == 0 && safeSeize <= borrowerCollateral, "collateral cap calculation mismatch");
+        emit CandidateSizing(
+            REQUESTED_REPAY,
+            borrowerCollateral,
+            requestedSeize,
+            maxCollateralBackedRepay,
+            executionRepay
+        );
+
         VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
 
-        // Simulate only the governance authorization bit on this disposable local fork.
-        // This does not write to BNB mainnet and is not evidence that a real deployment is allowlisted.
+        // Simulate only governance authorization on this disposable local fork.
+        // This is not a mainnet write and does not prove a deployed executor is authorized.
         bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
         vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
 
@@ -77,7 +119,7 @@ contract VenusCoreFlashExecutorForkTest {
         executor.setTokenAllowed(WBNB, true);
 
         require(IVTokenCoreExecutor(VUSDT).isFlashLoanEnabled(), "vUSDT flash loan disabled");
-        require(IERC20Fork(USDT).balanceOf(VUSDT) >= REPAY_AMOUNT, "vUSDT cash below repay");
+        require(IERC20Fork(USDT).balanceOf(VUSDT) >= executionRepay, "vUSDT cash below capped repay");
 
         address[] memory bnbToUsdt = new address[](2);
         bnbToUsdt[0] = WBNB;
@@ -95,11 +137,11 @@ contract VenusCoreFlashExecutorForkTest {
             debtMarket: IVTokenCoreExecutor(VUSDT),
             flashLoanMarket: IVTokenCoreExecutor(VUSDT),
             collateralMarket: IVTokenCoreExecutor(VCOLLATERAL),
-            repayAmount: REPAY_AMOUNT,
+            repayAmount: executionRepay,
             router: PANCAKE_V2_ROUTER,
             path: path,
-            amountOutMin: MIN_OUTPUT,
-            minProfit: MIN_PROFIT,
+            amountOutMin: 1, // disposable local fork only; live execution must use a fresh slippage bound
+            minProfit: 1, // measure actual proceeds first; net gas gate below decides viability
             deadline: block.timestamp + 60
         });
 
@@ -109,7 +151,7 @@ contract VenusCoreFlashExecutorForkTest {
         uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
 
         uint256 realizedProfit = IERC20Fork(USDT).balanceOf(address(executor));
-        require(realizedProfit >= MIN_PROFIT, "executor did not preserve required debt-token profit");
+        require(realizedProfit > 0, "capped liquidation produced no debt-token profit");
 
         uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
         uint256 gasCostRaw = _ceilDiv(gasCostWei * bnbQuote[1], WAD);
@@ -127,6 +169,20 @@ contract VenusCoreFlashExecutorForkTest {
             netProfitRaw,
             breakEvenGasPriceWei
         );
+        require(netProfitRaw > 0, "NOT_NET_PROFITABLE_AFTER_GAS_AND_20_PERCENT_RESERVE");
+    }
+
+    function _quoteSeizeTokens(uint256 repayAmount) private view returns (uint256 errorCode, uint256 seizeTokens) {
+        (bool ok, bytes memory result) = UNITROLLER.staticcall(
+            abi.encodeWithSignature(
+                "liquidateCalculateSeizeTokens(address,address,uint256)",
+                VUSDT,
+                VCOLLATERAL,
+                repayAmount
+            )
+        );
+        require(ok && result.length >= 64, "VENUS_SEIZE_QUOTE_UNAVAILABLE_AT_PINNED_BLOCK");
+        return abi.decode(result, (uint256, uint256));
     }
 
     function _ceilDiv(uint256 numerator, uint256 denominator) private pure returns (uint256) {
