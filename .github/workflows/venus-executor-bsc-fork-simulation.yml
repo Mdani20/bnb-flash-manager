@@ -2,6 +2,11 @@ name: Venus executor BNB fork simulation
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "contracts/VenusCoreFlashExecutor.sol"
+      - "test/VenusCoreFlashExecutorFork.t.sol"
+      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
   push:
     branches:
       - "feature/venus-bsc-fork-simulation"
