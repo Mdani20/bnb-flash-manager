@@ -17,8 +17,7 @@ jobs:
           node-version: 22
       - name: Discover and verify BNB Core market deployment boundaries
         env:
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
           FINALITY_BLOCKS: "30"
         run: |
           mkdir -p artifacts
