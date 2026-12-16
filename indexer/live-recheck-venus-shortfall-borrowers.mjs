@@ -679,13 +679,16 @@ const summary = results.map(result => ({
   selectedFlashLoanSources: [...new Set((result.pairs || []).map(pair => pair.selectedFlashLoanSource).filter(Boolean))],
   pairChecks: (result.pairs || []).length
 }));
-const positiveCandidatesByDebtToken = Object.groupBy(
-  results.flatMap(result => (result.pairs || []).map(pair => ({ borrower: result.borrower, ...pair })))
-    .filter(pair => typeof pair.grossProfitBeforeGasRaw === "string"
-      && /^-?\\d+$/.test(pair.grossProfitBeforeGasRaw)
-      && BigInt(pair.grossProfitBeforeGasRaw) > 0n),
-  pair => pair.debtUnderlying
-);
+const positiveCandidatesByDebtToken = results
+  .flatMap(result => (result.pairs || []).map(pair => ({ borrower: result.borrower, ...pair })))
+  .filter(pair => typeof pair.grossProfitBeforeGasRaw === "string"
+    && /^-?\d+$/.test(pair.grossProfitBeforeGasRaw)
+    && BigInt(pair.grossProfitBeforeGasRaw) > 0n)
+  .reduce((groups, pair) => {
+    const key = pair.debtUnderlying || "unknown";
+    (groups[key] ||= []).push(pair);
+    return groups;
+  }, {});
 const rankedGrossPositiveByDebtToken = Object.entries(positiveCandidatesByDebtToken)
   .map(([debtUnderlying, candidates]) => ({
     debtUnderlying,
