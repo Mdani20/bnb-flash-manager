@@ -50,7 +50,7 @@ jobs:
         run: node indexer/archive-rpc-preflight.mjs
       - name: Discover and verify Core market deployment boundaries
         env:
-          BSC_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_RPC_URLS: ${{ env.BSC_VERIFIED_RPC_URLS }}
           FINALITY_BLOCKS: "30"
         run: |
           mkdir -p artifacts
@@ -58,7 +58,7 @@ jobs:
       - name: Run resumable Borrow and RepayBorrow historical scan
         timeout-minutes: 38
         env:
-          BSC_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_RPC_URLS: ${{ env.BSC_VERIFIED_RPC_URLS }}
         run: |
           set -euo pipefail
           node --experimental-default-type=module indexer/historical-backfill.mjs \
