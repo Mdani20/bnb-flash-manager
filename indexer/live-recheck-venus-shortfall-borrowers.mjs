@@ -145,9 +145,26 @@ async function rpc(method, params) {
     } catch (error) {
       lastError = error;
       const host = (() => { try { return new URL(endpoint).host; } catch { return "unknown-rpc"; } })();
-      endpointErrors.push(host + ": " + String(error).slice(0, 220));
+      const endpointUrl = (() => { try { return new URL(endpoint); } catch { return null; } })();
+      const rawMessage = String(error);
+      // Never print a configured endpoint URL: it may contain an authentication token in its path.
+      const safeMessage = endpointUrl
+        ? rawMessage.replaceAll(endpoint, "https://" + endpointUrl.host + "/[REDACTED]")
+        : rawMessage.replace(/https?:\\/\\/[^\\s]+/g, "[REDACTED_RPC_URL]");
+      const category = /missing trie node|historical state unavailable|state is not available/i.test(safeMessage)
+        ? "historical_state_unavailable"
+        : /HTTP 401|unauthorized/i.test(safeMessage) ? "authentication_failed"
+        : /HTTP 403|forbidden/i.test(safeMessage) ? "provider_policy_rejected"
+        : /HTTP 429|rate.?limit/i.test(safeMessage) ? "rate_limited"
+        : /HTTP 402|payment required|quota/i.test(safeMessage) ? "quota_or_plan_limit"
+        : /HTTP 5\\d\\d|timeout|temporar|overload/i.test(safeMessage) ? "transient_provider_error"
+        : "rpc_or_transport_error";
+      const detail = host + " [" + category + "]: " + safeMessage.slice(0, 220);
+      endpointErrors.push(detail);
+      console.log("[RPC_FAIL] method=" + method + " endpoint=" + host +
+        " category=" + category + " detail=" + safeMessage.slice(0, 220));
       // A provider that cannot serve this state is excluded for the remainder
-      // of this run, not merely for this one RPC method.
+      // of this run, not merely for this RPC method.
       if (unavailableEndpoint(error)) {
         unavailableRpcEndpoints.add(endpoint);
         preferredRpcUrl = RPC_URLS.find(url => !unavailableRpcEndpoints.has(url)) || null;
@@ -160,10 +177,12 @@ async function rpc(method, params) {
   const unavailableHosts = [...unavailableRpcEndpoints].map(url => {
     try { return new URL(url).host; } catch { return "invalid-rpc-url"; }
   });
-  throw new Error(method + " failed across available RPC endpoints: " +
-    (endpointErrors.join(" | ") || (unavailableHosts.length
-      ? "all endpoints unavailable: " + unavailableHosts.join(", ")
-      : lastError ? String(lastError).slice(0, 220) : "no endpoint was attempted")));
+  const failureDetails = endpointErrors.length
+    ? endpointErrors.join(" | ")
+    : unavailableHosts.length
+      ? "no endpoint attempted for this call; already unavailable: " + unavailableHosts.join(", ")
+      : lastError ? String(lastError).slice(0, 220) : "no endpoint was attempted";
+  throw new Error(method + " failed across available RPC endpoints: " + failureDetails);
 }
 
 const encodeUint = value => BigInt(value).toString(16).padStart(64, "0");
@@ -356,6 +375,21 @@ const commonHead = await selectCommonRecentRpcEndpoints();
 const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
+
+// Verify historical block and contract state explicitly before starting the
+// wider Venus scan. A recent-head probe alone does not establish archive access.
+const historicalBlockTag = "0x" + BigInt(SOURCE_BLOCK).toString(16);
+const historicalBlock = await rpc("eth_getBlockByNumber", [historicalBlockTag, false]);
+if (!historicalBlock || historicalBlock.number?.toLowerCase() !== historicalBlockTag) {
+  throw new Error("Historical block probe failed: provider returned no matching block for " + SOURCE_BLOCK);
+}
+const historicalUnitrollerCode = await rpc("eth_getCode", [UNITROLLER, historicalBlockTag]);
+if (typeof historicalUnitrollerCode !== "string" || historicalUnitrollerCode === "0x") {
+  throw new Error("Historical state probe failed: Venus Unitroller code is unavailable at block " + SOURCE_BLOCK);
+}
+console.log("Historical RPC probe passed: block=" + SOURCE_BLOCK +
+  " unitrollerCodeBytes=" + ((historicalUnitrollerCode.length - 2) / 2));
+
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
 if (flashSourceDiscovery.discoveryComplete !== true) {
   const incomplete = (flashSourceDiscovery.sources || [])
