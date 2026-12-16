@@ -43,7 +43,11 @@ const configuredRpcUrls = [
   process.env.BSC_RPC_URLS,
   process.env.BSC_RPC_URL
 ].filter(Boolean).join(",").split(",").map(value => value.trim()).filter(Boolean);
-let RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
+// If archive RPCs are configured, never mix in unverified public/pruned endpoints.
+// Recent-state probes do not prove historical eth_getLogs support.
+let RPC_URLS = configuredRpcUrls.length
+  ? [...new Set(configuredRpcUrls)]
+  : DEFAULT_RPC_URLS;
 let preferredRpcUrl = null;
 const unavailableRpcEndpoints = new Set();
 let requestId = 0;
