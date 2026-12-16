@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
 import { EVENT_TOPICS } from "./vtoken-events.js";
+import { jsonRpc } from "./historical-backfill.mjs";
 
 const address = "0x1111111111111111111111111111111111111111";
 const from = "0x2222222222222222222222222222222222222222";
@@ -209,4 +210,16 @@ test("bounded historical backfill starts no earlier than the requested block and
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test("JSON-RPC backfill rotates from a throttled provider to the next configured endpoint", async () => {
+  const seen = [];
+  const result = await jsonRpc("https://rpc-one.example,https://rpc-two.example", "eth_chainId", [], async url => {
+    seen.push(url);
+    if (url.includes("rpc-one")) return { ok: false, status: 429, json: async () => ({}) };
+    return { ok: true, json: async () => ({ result: "0x38" }) };
+  });
+  assert.equal(result, "0x38");
+  assert.deepEqual(seen, ["https://rpc-one.example", "https://rpc-two.example"]);
 });
