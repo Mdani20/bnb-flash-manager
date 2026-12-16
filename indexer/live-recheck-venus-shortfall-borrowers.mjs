@@ -320,9 +320,21 @@ if (commonHead <= confirmationOffset) throw new Error("Insufficient common block
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
 if (flashSourceDiscovery.discoveryComplete !== true) {
-  const incomplete = (flashSourceDiscovery.incompleteMarketAddresses || []).join(",");
+  const incomplete = (flashSourceDiscovery.sources || [])
+    .filter(source => source.readComplete !== true)
+    .map(source => ({
+      market: source.market,
+      underlyingError: source.error || null,
+      enabledError: source.enabledError || null,
+      feeError: source.feeMantissaError || null,
+      protocolShareError: source.protocolShareMantissaError || null,
+      cashError: source.cashRawError || null,
+      underlying: source.underlying,
+      listed: source.isListed,
+      enabled: source.enabled
+    }));
   throw new Error("Incomplete pinned-block flash-source discovery; refusing to score liquidation candidates. " +
-    "Markets with unreadable underlying/listing/enablement/fee/protocol-share/cash state: " + incomplete);
+    JSON.stringify(incomplete));
 }
 const [treasuryPercentMantissa, unitrollerCode, liquidatorCode] = await Promise.all([
   readTreasuryPercent(blockTag),
