@@ -45,7 +45,7 @@ jobs:
         run: node --test indexer/archive-rpc-preflight.test.mjs
       - name: Verify historical archive-state access on the configured endpoint
         env:
-          BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
           BSC_ARCHIVE_PROBE_BLOCK: ${{ inputs.from_block || '139323868' }}
         run: node indexer/archive-rpc-preflight.mjs
       - name: Discover and verify Core market deployment boundaries
