@@ -745,6 +745,7 @@ console.log(JSON.stringify({
   borrowerCount: BORROWERS.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
+  borrowAccounting: "borrowBalanceCurrent and borrowBalanceStored via eth_call at the same pinned block; repay uses the lower balance times close factor to avoid false TOO_MUCH_REPAY from a non-atomic policy read",
   customExecutorAuthorization: "not_deployed_and_not_checked",
   dexQuote: "PancakeSwap V2 multi-route quote across direct, WBNB, BTCB, USDT, USDC and BUSD paths for protocol candidates",
   gasEstimate: "not_checked",
@@ -755,7 +756,8 @@ console.log(JSON.stringify({
   results,
   limitations: [
     "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
-    "All state reads use eth_call or eth_getStorageAt at the same block; no state changes are persisted.",
+    "All state reads use eth_call or eth_getStorageAt at the same block; borrowBalanceCurrent interest accrual is simulated only and no state changes are persisted.",
+    "The repay cap is conservative: it uses the lower of stored and accrued borrow balances because the separate Comptroller policy eth_call does not atomically accrue market interest first.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
     "PancakeSwap V2 quotes are read-only fixed-block snapshots across direct, WBNB, BTCB, USDT, USDC and BUSD routes with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
