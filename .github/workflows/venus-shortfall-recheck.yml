@@ -7,6 +7,8 @@ on:
       - "research/venus-live-flashloan-compatibility"
     paths:
       - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
+      - "scripts/telegram-scan-report.mjs"
+      - "scripts/telegram-scan-report.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
   pull_request:
     paths:
@@ -23,7 +25,15 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: node --experimental-default-type=module --check indexer/live-recheck-venus-shortfall-borrowers.mjs
+      - name: Test Telegram scan report safety gate
+        run: node --test scripts/telegram-scan-report.test.mjs
       - name: Recheck historical Shortfall accounts at a current pinned block
         env:
           BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-        run: node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs
+        run: node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
+      - name: Send read-only scan summary to Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/telegram-scan-report.mjs recheck-output.log
