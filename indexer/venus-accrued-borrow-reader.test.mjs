@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAccruedBorrowBalance } from "./venus-accrued-borrow-reader.mjs";
+import { readAccruedBorrowBalance, calculateConservativeRepayAmount } from "./venus-accrued-borrow-reader.mjs";
 
 const market = "0xfd5840cd36d94d7229439859c0112a4185bc0255";
 const borrower = "0xd15a9a3a1b833552d57b5e11e963bdf1ecabe084";
@@ -30,4 +30,16 @@ test("rejects malformed ABI return data and propagates RPC failures", async () =
   const common = { market, borrower, blockTag, selector: () => "0x12345678" };
   await assert.rejects(() => readAccruedBorrowBalance({ ...common, rpc: async () => "0x" }), /Malformed/);
   await assert.rejects(() => readAccruedBorrowBalance({ ...common, rpc: async () => { throw new Error("RPC unavailable"); } }), /RPC unavailable/);
+});
+
+test("caps close-factor repayment to the lower same-block stored/accrued debt", () => {
+  assert.equal(calculateConservativeRepayAmount({ storedBorrowRaw: "100", accruedBorrowRaw: "105", closeFactorMantissa: "500000000000000000" }), 50n);
+  assert.equal(calculateConservativeRepayAmount({ storedBorrowRaw: "110", accruedBorrowRaw: "105", closeFactorMantissa: "500000000000000000" }), 52n);
+  assert.equal(calculateConservativeRepayAmount({ storedBorrowRaw: "0", accruedBorrowRaw: "0", closeFactorMantissa: "500000000000000000" }), 0n);
+});
+
+test("rejects invalid conservative repayment inputs", () => {
+  assert.throws(() => calculateConservativeRepayAmount({ storedBorrowRaw: "-1", accruedBorrowRaw: "5", closeFactorMantissa: "1" }), /valid bounds/);
+  assert.throws(() => calculateConservativeRepayAmount({ storedBorrowRaw: "5", accruedBorrowRaw: "5", closeFactorMantissa: "1000000000000000001" }), /valid bounds/);
+  assert.throws(() => calculateConservativeRepayAmount({ storedBorrowRaw: "x", accruedBorrowRaw: "5", closeFactorMantissa: "1" }), /integers/);
 });
