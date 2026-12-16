@@ -68,6 +68,10 @@ contract MockVToken is MockToken {
         balanceOf[account] += amount;
     }
 
+    function setVTokenBalance(address account, uint256 amount) external {
+        balanceOf[account] = amount;
+    }
+
     function pullRepayment(address from, uint256 amount) external {
         require(MockToken(underlying).transferFrom(from, address(this), amount), "vToken repayment pull");
     }
@@ -104,6 +108,15 @@ contract MockComptroller {
 
     function markets(address market) external view returns (bool, uint256, bool) {
         return (listed[market], 0, false);
+    }
+
+    function liquidateCalculateSeizeTokens(
+        address,
+        address,
+        address,
+        uint256 actualRepayAmount
+    ) external pure returns (uint256 errorCode, uint256 seizeTokens) {
+        return (0, actualRepayAmount / 4);
     }
 
     function executeFlashLoan(
@@ -231,6 +244,7 @@ contract VenusCoreFlashExecutorTest {
         comptroller.setListed(address(flashSourceMarket), true);
         comptroller.setListed(address(collateralMarket), true);
         debtMarket.setBorrowBalance(borrower, 1_000);
+        collateralMarket.setVTokenBalance(borrower, 1_000);
         collateralToken.mint(address(collateralMarket), 1_000);
         debtToken.mint(address(router), 10_000);
         router.setOutputAmount(420);
@@ -280,6 +294,15 @@ contract VenusCoreFlashExecutorTest {
         VenusCoreFlashExecutor.LiquidationParams memory p = _params(400);
         (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
         require(!ok, "underwater swap must revert");
+    }
+
+    function testRejectsSeizeAboveBorrowerCollateralBeforeFlashLoan() public {
+        collateralMarket.setVTokenBalance(borrower, 10);
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!ok, "insufficient borrower collateral must revert before flash loan");
+        require(debtToken.balanceOf(address(executor)) == 0, "preflight must not draw flash principal");
+        require(debtMarket.borrowBalanceCurrent(borrower) == 1_000, "preflight must not liquidate borrower");
     }
 
     function testRestrictedBorrowerRequiresActualExecutorAllowlist() public {
