@@ -181,10 +181,13 @@ async function callUint(to, signature, args, blockTag) {
   return callWords(to, signature, args, blockTag, 1).then(words => words[0]);
 }
 function formatUnits(raw, decimals) {
+  const negative = raw < 0n;
+  const value = negative ? -raw : raw;
   const base = 10n ** BigInt(decimals);
-  const whole = raw / base;
-  const fraction = (raw % base).toString().padStart(decimals, "0").replace(/0+$/, "");
-  return fraction ? whole.toString() + "." + fraction : whole.toString();
+  const whole = value / base;
+  const fraction = (value % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  const formatted = fraction ? whole.toString() + "." + fraction : whole.toString();
+  return negative ? "-" + formatted : formatted;
 }
 async function tokenDecimals(token, blockTag) {
   const word = await callUint(token, "decimals()", [], blockTag);
