@@ -1,14 +1,6 @@
 name: Venus market deployment discovery
 
 on:
-  push:
-    branches:
-      - "engineering/indexer-hardening"
-      - "feature/recent-venus-borrower-discovery"
-    paths:
-      - "indexer/market-start-blocks.js"
-      - "indexer/discover-market-start-blocks.mjs"
-      - ".github/workflows/venus-market-discovery.yml"
   workflow_dispatch:
 
 permissions:
