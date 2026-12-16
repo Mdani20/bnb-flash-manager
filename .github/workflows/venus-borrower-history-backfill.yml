@@ -6,6 +6,8 @@ on:
       - "feature/recent-venus-borrower-discovery"
     paths:
       - ".github/workflows/venus-borrower-history-backfill.yml"
+      - "indexer/discover-market-start-blocks.mjs"
+      - "indexer/market-start-blocks.js"
   workflow_dispatch:
     inputs:
       from_block:
