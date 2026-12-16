@@ -17,3 +17,27 @@ export async function readAccruedBorrowBalance({ rpc, market, borrower, blockTag
   }
   return BigInt(result);
 }
+
+const WAD = 10n ** 18n;
+
+/**
+ * Use the lower of the stored and eth_call-accrued balances for a conservative
+ * close-factor repay. The Comptroller policy hook reads stored debt at its
+ * own call boundary; using the accrued value directly can falsely trip
+ * TOO_MUCH_REPAY unless market accrual and the hook are simulated atomically.
+ */
+export function calculateConservativeRepayAmount({ storedBorrowRaw, accruedBorrowRaw, closeFactorMantissa }) {
+  let stored, accrued, closeFactor;
+  try {
+    stored = BigInt(storedBorrowRaw);
+    accrued = BigInt(accruedBorrowRaw);
+    closeFactor = BigInt(closeFactorMantissa);
+  } catch {
+    throw new Error("Stored debt, accrued debt and close factor must be integers");
+  }
+  if (stored < 0n || accrued < 0n || closeFactor < 0n || closeFactor > WAD) {
+    throw new Error("Debt values or close factor are outside valid bounds");
+  }
+  const conservativeDebt = stored < accrued ? stored : accrued;
+  return conservativeDebt * closeFactor / WAD;
+}
