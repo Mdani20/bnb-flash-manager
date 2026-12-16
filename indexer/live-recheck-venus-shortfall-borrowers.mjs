@@ -550,7 +550,6 @@ for (const borrower of BORROWERS) {
           borrowerRestricted: restricted,
           vaiDebtRaw: vaiDebt.toString(),
           treasuryPercentMantissa: treasuryPercentMantissa.toString(),
-  flashSourceDiscovery,
           effectiveLiquidationIncentiveMantissa: incentiveRaw || null,
           protocolEligible,
           effectiveIncentiveAvailable,
@@ -616,6 +615,8 @@ const summary = results.map(result => ({
   protocolCandidatePairs: (result.pairs || []).filter(pair => pair.status === "protocol_candidate_pre_gas_and_executor_authorization").length,
   dexQuotedPairs: (result.pairs || []).filter(pair => pair.dexQuote !== null && pair.dexQuote !== undefined).length,
   positiveGrossBeforeGasPairs: (result.pairs || []).filter(pair => typeof pair.grossProfitBeforeGasRaw === "string" && /^-?\d+$/.test(pair.grossProfitBeforeGasRaw) && BigInt(pair.grossProfitBeforeGasRaw) > 0n).length,
+  alternateFlashSourcePairs: (result.pairs || []).filter(pair => pair.alternateFlashLoanSourceAvailable === true).length,
+  selectedFlashLoanSources: [...new Set((result.pairs || []).map(pair => pair.selectedFlashLoanSource).filter(Boolean))],
   pairChecks: (result.pairs || []).length
 }));
 console.log(JSON.stringify({
@@ -627,6 +628,7 @@ console.log(JSON.stringify({
   sourceBlock: SOURCE_BLOCK,
   borrowerCount: BORROWERS.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
+  flashSourceDiscovery,
   customExecutorAuthorization: "not_deployed_and_not_checked",
   dexQuote: "PancakeSwap V2 BTCB-to-debt-token quote attempted for protocol candidates",
   gasEstimate: "not_checked",
