@@ -488,8 +488,55 @@ for (const borrower of BORROWERS) {
       }
 
       const debtRaw = BigInt(debt.borrowRaw);
-      const repayAmount = (debtRaw * closeFactor) / WAD;
-      if (repayAmount === 0n) continue;
+      const requestedRepayAmount = (debtRaw * closeFactor) / WAD;
+      if (requestedRepayAmount === 0n) continue;
+
+      // First ask the BNB Core borrower-aware seize calculator for the full close-factor
+      // amount. The protocol's seize() reverts if gross seized vTokens exceed the borrower's
+      // actual balance, so never score or quote a pair before applying this collateral cap.
+      const collateralBalance = BigInt(asset.vTokenBalanceRaw);
+      let requestedSeize;
+      try {
+        requestedSeize = await readSeizeTokens(
+          borrower, debt.market, asset.market, requestedRepayAmount, blockTag
+        );
+      } catch (error) {
+        pairs.push({
+          debtMarket: debt.market,
+          collateralMarket: asset.market,
+          status: "requested_seize_quote_error",
+          error: String(error).slice(0, 300)
+        });
+        continue;
+      }
+      if (requestedSeize.errorCode !== 0n || requestedSeize.seizeTokens <= 0n) {
+        pairs.push({
+          debtMarket: debt.market,
+          collateralMarket: asset.market,
+          status: "requested_seize_quote_rejected",
+          seizeCalculationErrorCode: requestedSeize.errorCode.toString()
+        });
+        continue;
+      }
+
+      let repayAmount = requestedRepayAmount;
+      const collateralLimited = requestedSeize.seizeTokens > collateralBalance;
+      if (collateralLimited) {
+        // The seize formula is linear in repayAmount at a fixed block. Scale down
+        // proportionally, then keep 5% headroom for integer rounding and state drift.
+        repayAmount = (requestedRepayAmount * collateralBalance / requestedSeize.seizeTokens) * 9_500n / 10_000n;
+      }
+      if (repayAmount === 0n) {
+        pairs.push({
+          debtMarket: debt.market,
+          collateralMarket: asset.market,
+          status: "insufficient_collateral_for_positive_repay",
+          requestedRepayAmountRaw: requestedRepayAmount.toString(),
+          requestedSeizeVTokensRaw: requestedSeize.seizeTokens.toString(),
+          collateralVTokenBalanceRaw: collateralBalance.toString()
+        });
+        continue;
+      }
 
       const sameUnderlyingFlashSources = flashSourceDiscovery.sources
         .filter(source => source.underlying?.toLowerCase() === debt.underlying.toLowerCase() &&
@@ -538,6 +585,20 @@ for (const borrower of BORROWERS) {
         const allowedCode = allowedResult.value;
         const seize = seizeResult.value;
         const fee = feeResult.value;
+        // Re-verify the final capped repay against the same-block on-chain calculator.
+        // Fail closed rather than promoting any pair whose gross seizure still exceeds balance.
+        if (seize.seizeTokens > collateralBalance) {
+          pairs.push({
+            debtMarket: debt.market,
+            collateralMarket: asset.market,
+            status: "collateral_cap_verification_failed",
+            requestedRepayAmountRaw: requestedRepayAmount.toString(),
+            cappedRepayAmountRaw: repayAmount.toString(),
+            finalSeizeVTokensRaw: seize.seizeTokens.toString(),
+            collateralVTokenBalanceRaw: collateralBalance.toString()
+          });
+          continue;
+        }
         const debtMarketConfig = report.marketConfigs[debt.market];
         const collateralMarketConfig = report.marketConfigs[asset.market];
         const debtFlash = report.flashLoanMarkets[debt.market];
@@ -589,6 +650,7 @@ for (const borrower of BORROWERS) {
           collateralRedeemNotPaused,
           effectiveIncentiveAvailable,
           collateralSeizurePositive,
+          collateralSeizeFits: seize.seizeTokens <= collateralBalance,
           debtFlashLoanEnabled: debtFlashEnabled,
           flashLoanSourceAvailable: selectedFlashLoanSource !== null,
           flashLoanCashSufficient: flashCashSufficient,
@@ -617,8 +679,13 @@ for (const borrower of BORROWERS) {
         pairs.push({
           debtMarket: debt.market,
           debtUnderlying: debt.underlying,
+          requestedRepayAmountRaw: requestedRepayAmount.toString(),
+          requestedRepayAmount: formatUnits(requestedRepayAmount, debt.underlyingDecimals),
           repayAmountRaw: repayAmount.toString(),
           repayAmount: formatUnits(repayAmount, debt.underlyingDecimals),
+          collateralLimited,
+          requestedSeizeVTokensRaw: requestedSeize.seizeTokens.toString(),
+          collateralVTokenBalanceRaw: collateralBalance.toString(),
           debtUnderlyingDecimals: debt.underlyingDecimals,
           flashLoanFeeRaw: fee?.totalFee?.toString() || null,
           flashLoanProtocolFeeRaw: fee?.protocolFee?.toString() || null,
