@@ -419,8 +419,8 @@ for (const borrower of BORROWERS) {
         const sameUnderlyingFlashSources = flashSourceDiscovery.sources
           .filter(source => source.underlying?.toLowerCase() === debt.underlying.toLowerCase() &&
             source.isListed === true && source.enabled === true &&
-            typeof source.feeMantissa === "string" && /^\\d+$/.test(source.feeMantissa) &&
-            typeof source.cashRaw === "string" && /^\\d+$/.test(source.cashRaw))
+            typeof source.feeMantissa === "string" && /^\d+$/.test(source.feeMantissa) &&
+            typeof source.cashRaw === "string" && /^\d+$/.test(source.cashRaw))
           .map(source => ({
             market: source.market,
             feeMantissa: source.feeMantissa,
