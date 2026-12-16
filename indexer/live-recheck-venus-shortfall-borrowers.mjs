@@ -8,6 +8,7 @@ import {
   venusKeccak256Hex,
   VENUS_LIQUIDATOR_ADDRESSES
 } from "./venus-liquidator-verifier.js";
+import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -112,10 +113,7 @@ async function selectCommonRecentRpcEndpoints() {
   const commonHead = nearHead.reduce((min, item) => item.head < min ? item.head : min, nearHead[0].head);
   return commonHead;
 }
-const transient = error =>
-  /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
-const unavailableEndpoint = error =>
-  /RPC HTTP (401|402|403|404|429) from |daily limit|daily quota|quota exceeded|usage limit|rate.?limit exceeded|missing trie node|historical state unavailable/i.test(String(error));
+
 
 async function rpc(method, params) {
   let lastError;
@@ -154,6 +152,9 @@ async function rpc(method, params) {
         continue;
       }
       if (!transient(error) || attempt === maxAttempts - 1) break;
+      // HTTP 429 is temporary throttling: rotate providers instead of disabling one.
+      // All reads remain pinned to the same block; permanent trie/quota errors stay excluded.
+      preferredRpcUrl = nextRpcEndpoint(RPC_URLS, unavailableRpcEndpoints, endpoint);
       await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
     }
   }
