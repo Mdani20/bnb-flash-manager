@@ -44,7 +44,7 @@ jobs:
         run: node --check indexer/venus-recent-borrower-discovery.mjs
       - name: Recheck historical Shortfall accounts at a current pinned block
         env:
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }},https://rpc.solidrpc.io/public/evm/56
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public
         run: |
           set -o pipefail
           node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
