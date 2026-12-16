@@ -54,6 +54,26 @@ test("splits only provider range-limit errors and preserves full coverage", asyn
   assert.equal(calls, 3);
 });
 
+test("splits provider log-count and HTTP 413 response limits", async () => {
+  for (const limitError of ["limit exceeded", "RPC HTTP 413"]) {
+    const report = await discoverRecentVenusBorrowers({
+      rpc: async (_method, [filter]) => {
+        const start = Number(BigInt(filter.fromBlock));
+        const end = Number(BigInt(filter.toBlock));
+        if (end - start > 1) throw new Error(limitError);
+        return start === 20 ? [event("Borrow", [borrower, "1", "2", "3"], 20)] : [];
+      },
+      markets: [{ market }],
+      fromBlock: 20,
+      toBlock: 23,
+      chunkBlocks: 4
+    });
+    assert.equal(report.coverageComplete, true);
+    assert.deepEqual(report.borrowers, [borrower]);
+    assert.equal(report.markets[0].rangeSplits, 1);
+  }
+});
+
 test("does not certify discovery after rate limits or malformed logs", async () => {
   await assert.rejects(() => discoverRecentVenusBorrowers({
     rpc: async () => { throw new Error("HTTP 429 rate limit"); },
