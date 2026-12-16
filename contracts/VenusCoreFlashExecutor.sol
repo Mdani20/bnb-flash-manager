@@ -29,6 +29,14 @@ interface IComptrollerCoreExecutor {
     ) external;
 
     function markets(address market) external view returns (bool, uint256, bool);
+
+    /// @notice BNB Core v10.4+ borrower-aware seizure quote, routed through the Unitroller.
+    function liquidateCalculateSeizeTokens(
+        address borrower,
+        address vTokenBorrowed,
+        address vTokenCollateral,
+        uint256 actualRepayAmount
+    ) external view returns (uint256 errorCode, uint256 seizeTokens);
 }
 
 /// @notice Venus Core pool-wide Liquidator gate.
@@ -115,6 +123,8 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     error InvalidMarket();
     error UnsupportedAsset();
     error InvalidRepayAmount();
+    error SeizeCalculationFailed(uint256 errorCode);
+    error InsufficientBorrowerCollateral(uint256 seizeTokens, uint256 collateralBalance);
     error BorrowerHasNoDebt();
     error ExecutorHasExistingDebt();
     error FlashLoanNotEnabled();
@@ -292,6 +302,22 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         // The actual vToken -> Comptroller liquidateBorrowAllowed gate enforces close factor
         // in this same transaction; exact post-liquidation debt reduction is checked below.
         if (params.repayAmount > borrowerDebt) revert InvalidRepayAmount();
+
+        // Preflight the exact BNB Core borrower-aware seize amount before requesting a
+        // flash loan. This prevents avoidable flash-loan/liquidator execution when the
+        // requested repay would seize more vTokens than the borrower actually owns.
+        (uint256 seizeErrorCode, uint256 seizeTokens) = comptroller.liquidateCalculateSeizeTokens(
+            params.borrower,
+            address(params.debtMarket),
+            address(params.collateralMarket),
+            params.repayAmount
+        );
+        if (seizeErrorCode != 0) revert SeizeCalculationFailed(seizeErrorCode);
+        if (seizeTokens == 0) revert NoCollateralSeized();
+        uint256 borrowerCollateralBalance = params.collateralMarket.balanceOf(params.borrower);
+        if (seizeTokens > borrowerCollateralBalance) {
+            revert InsufficientBorrowerCollateral(seizeTokens, borrowerCollateralBalance);
+        }
 
         // This contract must never carry an existing Venus debt position. This also makes
         // the optional partial-repayment debt conversion in FlashLoanFacet fail closed.
