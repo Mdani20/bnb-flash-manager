@@ -155,12 +155,12 @@ test("malformed log aborts the range rather than certifying coverage", async () 
 test("debt-only event mode requests and decodes only Borrow and RepayBorrow", async () => {
   const borrow = {
     address, topics: [EVENT_TOPICS.Borrow],
-    data: "0x" + [borrower, "1", "2", "3"].map(word).join(""),
+    data: "0x" + [from, "1", "2", "3"].map(word).join(""),
     transactionHash: tx, blockNumber: "0x2", logIndex: "0x1"
   };
   const repay = {
     address, topics: [EVENT_TOPICS.RepayBorrow],
-    data: "0x" + [payer, to, "1", "2", "3"].map(word).join(""),
+    data: "0x" + [from, to, "1", "2", "3"].map(word).join(""),
     transactionHash: "0x" + "b".repeat(64), blockNumber: "0x3", logIndex: "0x2"
   };
   const result = await scanMarketRange(async (_method, [filter]) => {
@@ -168,7 +168,7 @@ test("debt-only event mode requests and decodes only Borrow and RepayBorrow", as
     return [borrow, repay];
   }, market, 2, 3, { eventNames: ["Borrow", "RepayBorrow"] });
   assert.equal(result.complete, true);
-  assert.deepEqual(result.candidates, [borrower, to].sort());
+  assert.deepEqual(result.candidates, [from, to].sort());
 });
 
 test("bounded historical backfill starts no earlier than the requested block and fingerprints event scope", async () => {
