@@ -289,31 +289,65 @@ function encodeGetAmountsOut(amountIn, path) {
   return "0xd06ca61f" + encodeUint(amountIn) + encodeUint(64) +
     encodeUint(path.length) + path.map(encodeAddress).join("");
 }
-async function readPancakeV2Quote(tokenOut, amountIn, blockTag) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(tokenOut || "")) throw new Error("Invalid DEX output token");
+const quoteTokenCodeCache = new Map();
+async function requireQuoteTokenCode(token, blockTag) {
+  const key = token.toLowerCase();
+  if (!quoteTokenCodeCache.has(key)) {
+    quoteTokenCodeCache.set(key, rpc("eth_getCode", [key, blockTag]).then(code => {
+      if (code === "0x") throw new Error("DEX path token has no code at pinned block: " + key);
+      return true;
+    }));
+  }
+  return quoteTokenCodeCache.get(key);
+}
+async function readPancakeV2Quote(tokenIn, tokenOut, amountIn, blockTag) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(tokenIn || "") || !/^0x[0-9a-fA-F]{40}$/.test(tokenOut || "")) {
+    throw new Error("Invalid DEX input or output token");
+  }
+  const input = tokenIn.toLowerCase(), output = tokenOut.toLowerCase();
+  const amount = BigInt(amountIn);
+  if (amount <= 0n) throw new Error("DEX input amount must be positive");
+  if (input === output) {
+    return {
+      router: null, path: [input], amountInRaw: amount.toString(),
+      quotedOutputRaw: amount.toString(), minOutputRawAt100Bps: amount.toString(),
+      slippageBps: 0, feesIncludedInQuote: false, settlement: "same_asset_no_swap", blockTag
+    };
+  }
   const routerCode = await rpc("eth_getCode", [PANCAKE_V2_ROUTER, blockTag]);
   if (routerCode === "0x") throw new Error("PancakeSwap V2 router has no code at pinned block");
-  const path = [BTCB, WBNB, tokenOut.toLowerCase()];
-  for (const token of path) {
-    const code = await rpc("eth_getCode", [token, blockTag]);
-    if (code === "0x") throw new Error("DEX path token has no code at pinned block: " + token);
+  const connectors = [WBNB, BTCB, "0x55d398326f99059ff775485246999027b3197955",
+    "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", "0xe9e7cea3dedca5984780bafc599bd69add087d56"];
+  const paths = [[input, output], ...connectors.map(token => [input, token, output]),
+    [input, WBNB, BTCB, output], [input, BTCB, WBNB, output]]
+    .map(path => path.map(token => token.toLowerCase()))
+    .filter((path, index, all) => path.every((token, i) => i === 0 || token !== path[i-1]) &&
+      new Set(path).size === path.length && all.findIndex(other => other.join(":") === path.join(":")) === index);
+  const failures = [];
+  for (const path of paths) {
+    try {
+      await Promise.all(path.map(token => requireQuoteTokenCode(token, blockTag)));
+      const raw = await rpc("eth_call", [{ to: PANCAKE_V2_ROUTER, data: encodeGetAmountsOut(amount, path) }, blockTag]);
+      const words = decodeWords(raw, 4);
+      const offsetWords = Number(words[0] / 32n);
+      if (!Number.isSafeInteger(offsetWords) || offsetWords < 1 || offsetWords >= words.length) throw new Error("Malformed getAmountsOut offset");
+      const length = Number(words[offsetWords]);
+      if (length !== path.length || offsetWords + 1 + length > words.length) throw new Error("Unexpected route length");
+      const amounts = words.slice(offsetWords + 1, offsetWords + 1 + length);
+      if (amounts[0] !== amount || amounts.some(value => value <= 0n)) throw new Error("Zero or mismatched route amounts");
+      const quotedOutput = amounts.at(-1);
+      return {
+        router: PANCAKE_V2_ROUTER, path,
+        amountInRaw: amount.toString(),
+        quotedOutputRaw: quotedOutput.toString(),
+        minOutputRawAt100Bps: (quotedOutput * 9900n / 10000n).toString(),
+        slippageBps: 100, feesIncludedInQuote: true, blockTag
+      };
+    } catch (error) {
+      failures.push(path.join(" -> ") + ": " + String(error).slice(0, 120));
+    }
   }
-  const raw = await rpc("eth_call", [{ to: PANCAKE_V2_ROUTER, data: encodeGetAmountsOut(amountIn, path) }, blockTag]);
-  const words = decodeWords(raw, 4);
-  const offsetWords = Number(words[0] / 32n);
-  if (!Number.isSafeInteger(offsetWords) || offsetWords < 1 || offsetWords >= words.length) throw new Error("Malformed PancakeSwap getAmountsOut offset");
-  const length = Number(words[offsetWords]);
-  if (length !== path.length || offsetWords + 1 + length > words.length) throw new Error("PancakeSwap returned an unexpected route length");
-  const amounts = words.slice(offsetWords + 1, offsetWords + 1 + length);
-  if (amounts[0] !== BigInt(amountIn) || amounts.some(value => value <= 0n)) throw new Error("PancakeSwap returned zero or mismatched route amounts");
-  const quotedOutput = amounts.at(-1);
-  return {
-    router: PANCAKE_V2_ROUTER, path,
-    amountInRaw: BigInt(amountIn).toString(),
-    quotedOutputRaw: quotedOutput.toString(),
-    minOutputRawAt100Bps: (quotedOutput * 9900n / 10000n).toString(),
-    slippageBps: 100, feesIncludedInQuote: true, blockTag
-  };
+  throw new Error("No verified PancakeSwap V2 route; " + failures.join(" | ").slice(0, 1200));
 }
 
 const chainId = await rpc("eth_chainId", []);
@@ -528,9 +562,9 @@ for (const borrower of BORROWERS) {
         let grossProfitRaw = null;
         let minimumGrossProfitRaw = null;
         let dexQuoteError = null;
-        if (protocolCandidate && asset.underlying.toLowerCase() === BTCB) {
+        if (protocolCandidate) {
           try {
-            dexQuote = await readPancakeV2Quote(debt.underlying, collateralUnderlyingOut, blockTag);
+            dexQuote = await readPancakeV2Quote(asset.underlying, debt.underlying, collateralUnderlyingOut, blockTag);
             grossProfitRaw = (BigInt(dexQuote.quotedOutputRaw) - repayAmount - fee.totalFee).toString();
             minimumGrossProfitRaw = (BigInt(dexQuote.minOutputRawAt100Bps) - repayAmount - fee.totalFee).toString();
           } catch (error) {
@@ -666,7 +700,7 @@ console.log(JSON.stringify({
     "All state reads use eth_call or eth_getStorageAt at the same block; no state changes are persisted.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
-    "PancakeSwap V2 quotes are read-only fixed-block snapshots with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
+    "PancakeSwap V2 quotes are read-only fixed-block snapshots across direct, WBNB, BTCB, USDT, USDC and BUSD routes with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
     "A flash-loan fee is queried only from a positively identified enabled and cash-sufficient source. No fee is fabricated by querying the debt market when no source is eligible.",
     "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
     "The draft PR #17 executor now separates flashLoanMarket from debtMarket and has mock-based coverage; it remains unmerged, undeployed and not authorized on-chain.",
