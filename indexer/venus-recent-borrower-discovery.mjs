@@ -5,7 +5,7 @@ import {
 } from "./vtoken-events.js";
 
 const HEX = value => "0x" + value.toString(16);
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
+const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|limit exceeded|HTTP 413|too many logs/i;
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
 
 function validateInputs(markets, fromBlock, toBlock, chunkBlocks) {
