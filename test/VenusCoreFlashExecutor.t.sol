@@ -208,6 +208,7 @@ contract VenusCoreFlashExecutorTest {
     MockToken private debtToken;
     MockToken private collateralToken;
     MockVToken private debtMarket;
+    MockVToken private flashSourceMarket;
     MockVToken private collateralMarket;
     MockComptroller private comptroller;
     MockLiquidator private liquidator;
@@ -220,12 +221,14 @@ contract VenusCoreFlashExecutorTest {
         collateralToken = new MockToken();
         comptroller = new MockComptroller();
         debtMarket = new MockVToken(address(debtToken), address(comptroller));
+        flashSourceMarket = new MockVToken(address(debtToken), address(comptroller));
         collateralMarket = new MockVToken(address(collateralToken), address(comptroller));
         liquidator = new MockLiquidator(address(comptroller));
         router = new MockV2Router();
 
         comptroller.setLiquidator(address(liquidator));
         comptroller.setListed(address(debtMarket), true);
+        comptroller.setListed(address(flashSourceMarket), true);
         comptroller.setListed(address(collateralMarket), true);
         debtMarket.setBorrowBalance(borrower, 1_000);
         collateralToken.mint(address(collateralMarket), 1_000);
@@ -246,6 +249,7 @@ contract VenusCoreFlashExecutorTest {
         p = VenusCoreFlashExecutor.LiquidationParams({
             borrower: borrower,
             debtMarket: IVTokenCoreExecutor(address(debtMarket)),
+            flashLoanMarket: IVTokenCoreExecutor(address(debtMarket)),
             collateralMarket: IVTokenCoreExecutor(address(collateralMarket)),
             repayAmount: 400,
             router: address(router),
@@ -260,6 +264,15 @@ contract VenusCoreFlashExecutorTest {
         executor.flashLiquidate(_params(415));
         require(debtToken.balanceOf(address(executor)) == 10, "expected 10 debt-token profit");
         require(debtMarket.borrowBalanceCurrent(address(executor)) == 0, "executor debt must be zero");
+    }
+
+    function testUsesAlternateSameUnderlyingFlashSource() public {
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        p.flashLoanMarket = IVTokenCoreExecutor(address(flashSourceMarket));
+        executor.flashLiquidate(p);
+        require(debtToken.balanceOf(address(executor)) == 10, "alternate source should leave profit");
+        require(debtMarket.borrowBalanceCurrent(address(borrower)) == 600, "debt market must be liquidated");
+        require(debtMarket.balanceOf(address(executor)) == 0, "debt market must not be used for flash repayment");
     }
 
     function testRejectsSwapThatCannotCoverPrincipalPremiumAndProfit() public {
