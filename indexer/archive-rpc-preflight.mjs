@@ -1,65 +1,89 @@
+import { appendFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const DEFAULT_BLOCK = 139323868;
 
 export async function probeArchiveRpc({ rpcUrl, blockNumber = DEFAULT_BLOCK, fetchImpl = fetch }) {
-  if (typeof rpcUrl !== "string" || !rpcUrl.trim()) throw new Error("BSC_ARCHIVE_RPC_URL is required");
+  const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
+  if (!endpoints.length) throw new Error("At least one archive RPC endpoint is required");
   if (!Number.isSafeInteger(blockNumber) || blockNumber < 1) throw new Error("Historical probe block must be a positive safe integer");
-  const parsed = new URL(rpcUrl);
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("RPC endpoint must use HTTP or HTTPS");
-  const host = parsed.host;
+
+  const verified = [];
+  const failures = [];
   let requestId = 0;
 
-  const request = async (method, params) => {
-    let response;
+  for (const endpoint of endpoints) {
+    let parsed;
     try {
-      response = await fetchImpl(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
-        signal: AbortSignal.timeout(15000)
-      });
-    } catch {
-      throw new Error(host + " transport failure during " + method + "; endpoint URL is intentionally redacted");
+      parsed = new URL(endpoint);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("RPC endpoint must use HTTP or HTTPS");
+    } catch (error) {
+      failures.push(String(error?.message || error));
+      continue;
     }
-    if (!response.ok) throw new Error(host + " returned HTTP " + response.status + " during " + method);
-    const payload = await response.json();
-    if (payload.error) {
-      const detail = String(payload.error.message || "JSON-RPC error").slice(0, 220);
-      throw new Error(host + " " + method + " failed: " + detail);
-    }
-    if (!Object.hasOwn(payload, "result")) throw new Error(host + " returned no result for " + method);
-    return payload.result;
-  };
+    const host = parsed.host;
+    const request = async (method, params) => {
+      let response;
+      try {
+        response = await fetchImpl(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+          signal: AbortSignal.timeout(15000)
+        });
+      } catch {
+        throw new Error(host + " transport failure during " + method + "; endpoint URL is intentionally redacted");
+      }
+      if (!response.ok) throw new Error(host + " returned HTTP " + response.status + " during " + method);
+      const payload = await response.json();
+      if (payload.error) {
+        const detail = String(payload.error.message || "JSON-RPC error").slice(0, 220);
+        throw new Error(host + " " + method + " failed: " + detail.replaceAll(endpoint, host + "/[redacted]"));
+      }
+      if (!Object.hasOwn(payload, "result")) throw new Error(host + " returned no result for " + method);
+      return payload.result;
+    };
 
-  const chainId = await request("eth_chainId", []);
-  if (typeof chainId !== "string" || BigInt(chainId) !== 56n) {
-    throw new Error(host + " is not BNB Chain (expected chainId 56)");
+    try {
+      const chainId = await request("eth_chainId", []);
+      if (typeof chainId !== "string" || BigInt(chainId) !== 56n) throw new Error(host + " is not BNB Chain (expected chainId 56)");
+      const blockTag = "0x" + blockNumber.toString(16);
+      const code = await request("eth_getCode", [UNITROLLER, blockTag]);
+      if (typeof code !== "string" || !/^0x[0-9a-f]*$/i.test(code)) {
+        throw new Error(host + " returned malformed eth_getCode data at block " + blockNumber);
+      }
+      if (/^0x0*$/i.test(code)) {
+        throw new Error(host + " returned empty Unitroller code at block " + blockNumber + "; historical state is not verified");
+      }
+      verified.push({ url: endpoint, host, codeBytes: (code.length - 2) / 2 });
+    } catch (error) {
+      failures.push(String(error?.message || error));
+    }
   }
-  const blockTag = "0x" + blockNumber.toString(16);
-  const code = await request("eth_getCode", [UNITROLLER, blockTag]);
-  if (typeof code !== "string" || !/^0x[0-9a-f]*$/i.test(code)) {
-    throw new Error(host + " returned malformed eth_getCode data at block " + blockNumber);
-  }
-  if (/^0x0*$/i.test(code)) {
-    throw new Error(host + " returned empty Unitroller code at block " + blockNumber + "; historical state is not verified");
-  }
+
+  if (!verified.length) throw new Error("No configured RPC endpoint verified archive state: " + failures.join(" | "));
   return {
     status: "archive_state_verified",
-    host,
+    host: verified[0].host,
+    hosts: verified.map(item => item.host),
+    verifiedRpcUrls: verified.map(item => item.url),
     chainId: 56,
     blockNumber,
     contract: UNITROLLER,
-    codeBytes: (code.length - 2) / 2
+    codeBytes: verified[0].codeBytes
   };
 }
 
 async function main() {
-  const rpcUrl = process.env.BSC_ARCHIVE_RPC_URL || process.env.BSC_RPC_URL;
+  const rpcUrl = process.env.BSC_ARCHIVE_RPC_URLS || process.env.BSC_ARCHIVE_RPC_URL || process.env.BSC_RPC_URL;
   const blockNumber = Number(process.env.BSC_ARCHIVE_PROBE_BLOCK || DEFAULT_BLOCK);
   const result = await probeArchiveRpc({ rpcUrl, blockNumber });
-  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  if (process.env.GITHUB_ENV) {
+    await appendFile(process.env.GITHUB_ENV, "BSC_VERIFIED_RPC_URLS=" + result.verifiedRpcUrls.join(",") + "\n");
+  }
+  const { verifiedRpcUrls, ...safeResult } = result;
+  process.stdout.write(JSON.stringify(safeResult, null, 2) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

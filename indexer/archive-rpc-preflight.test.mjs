@@ -64,3 +64,33 @@ test("archive preflight does not print or include endpoint credentials in errors
     }
   );
 });
+
+
+test("archive preflight skips a throttled endpoint and verifies a fallback archive provider", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, method: body.method });
+    if (url.includes("quicknode")) return { ok: false, status: 429, json: async () => ({}) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => body.method === "eth_chainId"
+        ? { jsonrpc: "2.0", id: body.id, result: "0x38" }
+        : { jsonrpc: "2.0", id: body.id, result: "0x60016000" }
+    };
+  };
+  const result = await probeArchiveRpc({
+    rpcUrl: "https://quicknode.example/secret-token,https://archive.example/public",
+    blockNumber: 139323868,
+    fetchImpl
+  });
+  assert.equal(result.status, "archive_state_verified");
+  assert.deepEqual(result.hosts, ["archive.example"]);
+  assert.deepEqual(result.verifiedRpcUrls, ["https://archive.example/public"]);
+  assert.deepEqual(calls.map(call => call.url), [
+    "https://quicknode.example/secret-token",
+    "https://archive.example/public",
+    "https://archive.example/public"
+  ]);
+});
