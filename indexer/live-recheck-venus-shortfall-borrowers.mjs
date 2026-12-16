@@ -9,7 +9,7 @@ import {
   VENUS_LIQUIDATOR_ADDRESSES
 } from "./venus-liquidator-verifier.js";
 import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
-import { readAccruedBorrowBalance } from "./venus-accrued-borrow-reader.mjs";
+import { readAccruedBorrowBalance, calculateConservativeRepayAmount } from "./venus-accrued-borrow-reader.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -206,9 +206,10 @@ async function readPosition(market, borrower, blockTag) {
   const underlying = isNative
     ? "native:BNB"
     : "0x" + (await callUint(vToken, "underlying()", [], blockTag)).toString(16).padStart(40, "0");
-  const [vTokenDecimals, borrowRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
+  const [vTokenDecimals, borrowRaw, borrowStoredRaw, vTokenBalanceRaw, exchangeRateMantissa] = await Promise.all([
     tokenDecimals(vToken, blockTag),
     readAccruedBorrowBalance({ rpc, market: vToken, borrower, blockTag, selector }),
+    callUint(vToken, "borrowBalanceStored(address)", [borrower], blockTag),
     callUint(vToken, "balanceOf(address)", [borrower], blockTag),
     callUint(vToken, "exchangeRateCurrent()", [], blockTag)
   ]);
@@ -222,6 +223,8 @@ async function readPosition(market, borrower, blockTag) {
     vTokenDecimals,
     borrowRaw: borrowRaw.toString(),
     borrow: formatUnits(borrowRaw, underlyingDecimals),
+    borrowStoredRaw: borrowStoredRaw.toString(),
+    borrowStored: formatUnits(borrowStoredRaw, underlyingDecimals),
     vTokenBalanceRaw: vTokenBalanceRaw.toString(),
     suppliedUnderlyingRaw: suppliedRaw.toString(),
     suppliedUnderlying: formatUnits(suppliedRaw, underlyingDecimals),
@@ -447,7 +450,12 @@ for (const borrower of BORROWERS) {
       }
 
       const debtRaw = BigInt(debt.borrowRaw);
-      const repayAmount = (debtRaw * closeFactor) / WAD;
+      const debtStoredRaw = BigInt(debt.borrowStoredRaw);
+      const repayAmount = calculateConservativeRepayAmount({
+        storedBorrowRaw: debtStoredRaw,
+        accruedBorrowRaw: debtRaw,
+        closeFactorMantissa: closeFactor
+      });
       if (repayAmount === 0n) continue;
 
       const sameUnderlyingFlashSources = flashSourceDiscovery.sources
@@ -578,6 +586,9 @@ for (const borrower of BORROWERS) {
           debtUnderlying: debt.underlying,
           repayAmountRaw: repayAmount.toString(),
           repayAmount: formatUnits(repayAmount, debt.underlyingDecimals),
+          borrowBalanceStoredRaw: debtStoredRaw.toString(),
+          borrowBalanceAccruedRaw: debtRaw.toString(),
+          repayAmountBasis: "lower of stored/accrued debt × close factor; conservative for direct Comptroller policy read",
           debtUnderlyingDecimals: debt.underlyingDecimals,
           flashLoanFeeRaw: fee?.totalFee?.toString() || null,
           flashLoanProtocolFeeRaw: fee?.protocolFee?.toString() || null,
