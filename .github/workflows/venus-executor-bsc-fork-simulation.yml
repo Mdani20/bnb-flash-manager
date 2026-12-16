@@ -38,7 +38,7 @@ jobs:
           forge test \
             --match-path test/VenusCoreFlashExecutorFork.t.sol \
             --fork-url "$BSC_ARCHIVE_RPC_URL" \
-            --fork-block-number 139717023 \
+            --fork-block-number 139735702 \
             --chain-id 56 \
             --gas-price 100000000 \
             --gas-report \
