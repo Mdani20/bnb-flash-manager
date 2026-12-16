@@ -1,5 +1,10 @@
 name: Venus historical shortfall borrower recheck
 
+# Avoid overlapping identical RPC-heavy scans on push and pull_request events.
+concurrency:
+  group: venus-shortfall-recheck-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
