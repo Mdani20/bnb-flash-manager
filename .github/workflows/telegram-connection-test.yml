@@ -2,12 +2,24 @@ name: Telegram connection test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "feature/telegram-alerts"
+    paths:
+      - "scripts/telegram-notify.mjs"
+      - "scripts/telegram-notify.test.mjs"
+      - ".github/workflows/telegram-connection-test.yml"
+  pull_request:
+    paths:
+      - "scripts/telegram-notify.mjs"
+      - "scripts/telegram-notify.test.mjs"
+      - ".github/workflows/telegram-connection-test.yml"
 
 permissions:
   contents: read
 
 jobs:
-  telegram-test:
+  unit-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +30,15 @@ jobs:
         run: node --check scripts/telegram-notify.mjs
       - name: Run notifier unit tests
         run: node --test scripts/telegram-notify.test.mjs
+
+  telegram-test:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Send test message to configured Telegram chat
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
