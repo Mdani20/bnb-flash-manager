@@ -313,6 +313,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             params.repayAmount
         );
         if (seizeErrorCode != 0) revert SeizeCalculationFailed(seizeErrorCode);
+        if (seizeTokens == 0) revert NoCollateralSeized();
         uint256 borrowerCollateralBalance = params.collateralMarket.balanceOf(params.borrower);
         if (seizeTokens > borrowerCollateralBalance) {
             revert InsufficientBorrowerCollateral(seizeTokens, borrowerCollateralBalance);
