@@ -1,0 +1,88 @@
+name: Venus historical borrower debt-event backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_block:
+        description: "First block to scan (must be <= finalized head; default is the known historical shortfall source block)"
+        required: true
+        default: "139323868"
+        type: string
+      chunk_blocks:
+        description: "Maximum block range per eth_getLogs request"
+        required: true
+        default: "2000"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore resumable debt-event checkpoint
+        uses: actions/cache@v4
+        with:
+          path: artifacts/venus-borrower-checkpoint.json
+          key: venus-borrower-backfill-\${{ github.ref_name }}-\${{ inputs.from_block }}-\${{ github.run_id }}
+          restore-keys: |
+            venus-borrower-backfill-\${{ github.ref_name }}-\${{ inputs.from_block }}-
+      - name: Discover and verify Core market deployment boundaries
+        env:
+          BSC_RPC_URLS: \${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          BSC_RPC_URL: \${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          FINALITY_BLOCKS: "30"
+        run: |
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+      - name: Run resumable Borrow and RepayBorrow historical scan
+        env:
+          BSC_RPC_URL: \${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          set -euo pipefail
+          node --experimental-default-type=module indexer/historical-backfill.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --checkpoint artifacts/venus-borrower-checkpoint.json \
+            --chunk-blocks "\${{ inputs.chunk_blocks }}" \
+            --from-block "\${{ inputs.from_block }}" \
+            --events "Borrow,RepayBorrow" \
+            | tee artifacts/venus-borrower-history-report.json
+      - name: Upload manifest, checkpoint and coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-borrower-history-backfill-\${{ github.run_id }}
+          path: |
+            artifacts/venus-market-deployment-manifest.json
+            artifacts/venus-borrower-checkpoint.json
+            artifacts/venus-borrower-history-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Write coverage summary
+        if: always() && hashFiles('artifacts/venus-borrower-history-report.json') != ''
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync("artifacts/venus-borrower-history-report.json", "utf8"));
+            const accounts = new Set((report.markets || []).flatMap(m => (m.chunks || []).flatMap(c => c.candidates || [])));
+            const lines = [
+              "## Venus historical borrower event backfill",
+              "",
+              "- Chain ID: " + report.chainId,
+              "- Safe block: " + report.safeBlock,
+              "- Requested start block: " + report.fromBlock,
+              "- Event types: " + (report.eventNames || []).join(", "),
+              "- Markets: " + report.marketCount,
+              "- Complete coverage: " + report.coverageComplete,
+              "- Unique event-derived accounts: " + accounts.size,
+              "",
+              "These are historical debt-event participants, not proof of current debt, collateral or liquidation eligibility."
+            ];
+            process.stdout.write(lines.join("\n") + "\n");
+          ' >> "$GITHUB_STEP_SUMMARY"
