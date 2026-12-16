@@ -28,7 +28,10 @@ const transient = error =>
 
 async function rpc(method, params) {
   let lastError;
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
+  // Archive providers may briefly throttle long deployment-boundary scans.
+  // Retry a single verified endpoint with bounded backoff rather than falling
+  // through to a pruned public RPC or failing after only a few seconds.
+  const maxAttempts = Math.max(10, RPC_URLS.length * 8);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
     try {
@@ -46,7 +49,7 @@ async function rpc(method, params) {
     } catch (error) {
       lastError = error;
       if (!transient(error) || attempt === maxAttempts - 1) break;
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+      await sleep(Math.min(2000 * 2 ** attempt, 30000));
     }
   }
   throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
@@ -118,7 +121,7 @@ const boundaries = await discoverMarketDeploymentBlocks({
   rpc,
   markets,
   latestBlock: pinnedBlock,
-  concurrency: 2
+  concurrency: 1
 });
 const manifest = {
   status: "verified",
