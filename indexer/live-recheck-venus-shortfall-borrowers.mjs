@@ -115,7 +115,7 @@ async function selectCommonRecentRpcEndpoints() {
 const transient = error =>
   /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
 const unavailableEndpoint = error =>
-  /RPC HTTP (401|402|403|404|429) from |daily limit|daily quota|quota exceeded|usage limit|rate.?limit exceeded|missing trie node|historical state unavailable/i.test(String(error));
+  /RPC HTTP (401|402|403|404) from |daily limit|daily quota|quota exceeded|usage limit|missing trie node|historical state unavailable/i.test(String(error));
 
 async function rpc(method, params) {
   let lastError;
@@ -168,6 +168,15 @@ async function rpc(method, params) {
       if (unavailableEndpoint(error)) {
         unavailableRpcEndpoints.add(endpoint);
         preferredRpcUrl = RPC_URLS.find(url => !unavailableRpcEndpoints.has(url)) || null;
+        continue;
+      }
+      if (/RPC HTTP 429|rate.?limit/i.test(safeMessage)) {
+        // Rate limiting is temporary: rotate to another provider instead of
+        // blacklisting this endpoint for the entire run.
+        const alternate = RPC_URLS.find(url => url !== endpoint && !unavailableRpcEndpoints.has(url));
+        preferredRpcUrl = alternate || endpoint;
+        if (attempt === maxAttempts - 1) break;
+        await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
         continue;
       }
       if (!transient(error) || attempt === maxAttempts - 1) break;
