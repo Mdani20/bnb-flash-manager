@@ -42,9 +42,11 @@ exists only inside the disposable simulation fork. It does not alter BNB mainnet
 does not authorize a deployed contract, and is not evidence of governance approval.
 
 The test does not change the global flash-loan pause bit. It requires the pinned
-state to show flash loans are not globally paused. The Executor itself still checks
-the actual market listing, flash-loan enablement, market cash, borrower restriction,
-liquidation, collateral redemption, swap, flash repayment and residual debt.
+state to show flash loans are not globally paused. Before requesting a flash loan, the
+Executor calls the BNB Core borrower-aware seize calculator and rejects a quote that
+exceeds the borrower's actual vToken balance. It also checks the actual market listing,
+flash-loan enablement, market cash, borrower restriction, liquidation, collateral
+redemption, swap, flash repayment and residual debt.
 
 ## Gas accounting
 
