@@ -9,6 +9,8 @@ on:
       - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
       - "scripts/telegram-scan-report.mjs"
       - "scripts/telegram-scan-report.test.mjs"
+      - "indexer/venus-accrued-borrow-reader.mjs"
+      - "indexer/venus-accrued-borrow-reader.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
   pull_request:
     paths:
@@ -29,6 +31,8 @@ jobs:
         run: node --experimental-default-type=module --check indexer/live-recheck-venus-shortfall-borrowers.mjs
       - name: Test Telegram scan report safety gate
         run: node --test scripts/telegram-scan-report.test.mjs
+      - name: Test accrued Venus borrow balance reader
+        run: node --test indexer/venus-accrued-borrow-reader.test.mjs
       - name: Recheck historical Shortfall accounts at a current pinned block
         env:
           BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
