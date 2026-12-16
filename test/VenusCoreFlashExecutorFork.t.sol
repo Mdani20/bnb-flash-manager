@@ -25,17 +25,17 @@ contract VenusCoreFlashExecutorForkTest {
 
     address private constant UNITROLLER = 0xfD36E2c2a6789Db23113685031d7F16329158384;
     address private constant LIQUIDATOR = 0x0870793286aaDA55D39CE7f82fb2766e8004cF43;
-    address private constant BORROWER = 0xD15a9A3A1B833552d57B5E11e963bdf1eCAbE084;
+    address private constant BORROWER = 0x42e3da8e7c1dbff7f9fe544fff5c4531ecd6f8a4;
 
-    address private constant VUSDT = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
-    address private constant VCOLLATERAL = 0x972207A639CC1B374B893cc33Fa251b55CEB7c07;
-    address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
-    address private constant COLLATERAL = 0x250632378E573c6Be1AC2f97Fcdf00515d0Aa91B;
+    address private constant VCAKE = 0x1610bc33319e9398de5f57b33a5b184c806ad217;
+    address private constant VCOLLATERAL = 0xeca88125a5adbe82614ffc12d0db554e2e2867c8;
+    address private constant CAKE = 0x7083609fce4d1d8dc0c979aab8c869ea2c873402;
+    address private constant COLLATERAL = 0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d;
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
-    uint256 private constant PINNED_BLOCK = 139717023;
-    uint256 private constant REQUESTED_REPAY = 205286587948994209;
+    uint256 private constant PINNED_BLOCK = 139735702;
+    uint256 private constant REQUESTED_REPAY = 129600161063371323;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
     uint256 private constant FLASH_PAUSED_SLOT = 57;
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
@@ -114,28 +114,28 @@ contract VenusCoreFlashExecutorForkTest {
         vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
 
         executor.setRouter(PANCAKE_V2_ROUTER, true);
-        executor.setTokenAllowed(USDT, true);
+        executor.setTokenAllowed(CAKE, true);
         executor.setTokenAllowed(COLLATERAL, true);
         executor.setTokenAllowed(WBNB, true);
 
-        require(IVTokenCoreExecutor(VUSDT).isFlashLoanEnabled(), "vUSDT flash loan disabled");
-        require(IERC20Fork(USDT).balanceOf(VUSDT) >= executionRepay, "vUSDT cash below capped repay");
+        require(IVTokenCoreExecutor(VCAKE).isFlashLoanEnabled(), "vCAKE flash loan disabled");
+        require(IERC20Fork(CAKE).balanceOf(VCAKE) >= executionRepay, "vCAKE cash below capped repay");
 
-        address[] memory bnbToUsdt = new address[](2);
-        bnbToUsdt[0] = WBNB;
-        bnbToUsdt[1] = USDT;
-        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
-        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
+        address[] memory bnbToCake = new address[](2);
+        bnbToCake[0] = WBNB;
+        bnbToCake[1] = CAKE;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToCake);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/CAKE quote unavailable");
 
         address[] memory path = new address[](3);
         path[0] = COLLATERAL;
         path[1] = WBNB;
-        path[2] = USDT;
+        path[2] = CAKE;
 
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: BORROWER,
-            debtMarket: IVTokenCoreExecutor(VUSDT),
-            flashLoanMarket: IVTokenCoreExecutor(VUSDT),
+            debtMarket: IVTokenCoreExecutor(VCAKE),
+            flashLoanMarket: IVTokenCoreExecutor(VCAKE),
             collateralMarket: IVTokenCoreExecutor(VCOLLATERAL),
             repayAmount: executionRepay,
             router: PANCAKE_V2_ROUTER,
@@ -150,7 +150,7 @@ contract VenusCoreFlashExecutorForkTest {
         executor.flashLiquidate(params);
         uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
 
-        uint256 realizedProfit = IERC20Fork(USDT).balanceOf(address(executor));
+        uint256 realizedProfit = IERC20Fork(CAKE).balanceOf(address(executor));
         require(realizedProfit > 0, "capped liquidation produced no debt-token profit");
 
         uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
@@ -177,7 +177,7 @@ contract VenusCoreFlashExecutorForkTest {
             abi.encodeWithSignature(
                 "liquidateCalculateSeizeTokens(address,address,address,uint256)",
                 BORROWER,
-                VUSDT,
+                VCAKE,
                 VCOLLATERAL,
                 repayAmount
             )
