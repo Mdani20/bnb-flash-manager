@@ -80,6 +80,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     struct LiquidationParams {
         address borrower;
         IVTokenCoreExecutor debtMarket;
+        IVTokenCoreExecutor flashLoanMarket;
         IVTokenCoreExecutor collateralMarket;
         uint256 repayAmount;
         address router;
@@ -222,6 +223,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             params.borrower == address(0) ||
             params.borrower == address(this) ||
             address(params.debtMarket) == address(0) ||
+            address(params.flashLoanMarket) == address(0) ||
             address(params.collateralMarket) == address(0) ||
             address(params.debtMarket) == address(params.collateralMarket) ||
             params.repayAmount == 0 ||
@@ -230,21 +232,27 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
 
         if (
             address(params.debtMarket).code.length == 0 ||
+            address(params.flashLoanMarket).code.length == 0 ||
             address(params.collateralMarket).code.length == 0 ||
             address(params.debtMarket.comptroller()) != address(comptroller) ||
+            address(params.flashLoanMarket.comptroller()) != address(comptroller) ||
             address(params.collateralMarket.comptroller()) != address(comptroller)
         ) revert InvalidMarket();
 
         (bool debtListed, , ) = comptroller.markets(address(params.debtMarket));
+        (bool flashSourceListed, , ) = comptroller.markets(address(params.flashLoanMarket));
         (bool collateralListed, , ) = comptroller.markets(address(params.collateralMarket));
-        if (!debtListed || !collateralListed) revert InvalidMarket();
+        if (!debtListed || !flashSourceListed || !collateralListed) revert InvalidMarket();
 
         // vBNB has no ERC-20 underlying and VAI is not a vToken. Both fail closed here.
         address debtToken = params.debtMarket.underlying();
+        address flashLoanToken = params.flashLoanMarket.underlying();
         address collateralToken = params.collateralMarket.underlying();
         if (
             debtToken == address(0) ||
+            flashLoanToken == address(0) ||
             collateralToken == address(0) ||
+            flashLoanToken != debtToken ||
             debtToken == collateralToken ||
             debtToken.code.length == 0 ||
             collateralToken.code.length == 0
@@ -256,7 +264,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             !liquidator.allowedLiquidatorsByAccount(params.borrower, address(this))
         ) revert Unauthorized();
 
-        if (!params.debtMarket.isFlashLoanEnabled()) revert FlashLoanNotEnabled();
+        if (!params.flashLoanMarket.isFlashLoanEnabled()) revert FlashLoanNotEnabled();
         if (!isRouter[params.router] || params.router.code.length == 0) revert RouterNotAllowed();
         if (
             params.path.length < 2 ||
@@ -301,7 +309,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         flashActive = true;
 
         IVTokenCoreExecutor[] memory vTokens = new IVTokenCoreExecutor[](1);
-        vTokens[0] = params.debtMarket;
+        vTokens[0] = params.flashLoanMarket;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = params.repayAmount;
 
@@ -317,7 +325,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         flashActive = false;
         activeParamsHash = bytes32(0);
 
-        _safeApprove(debtToken, address(params.debtMarket), 0);
+        _safeApprove(debtToken, address(params.flashLoanMarket), 0);
 
         uint256 executorDebtAfter = params.debtMarket.borrowBalanceCurrent(address(this));
         if (executorDebtAfter != 0) revert PartialFlashLoanDebt(executorDebtAfter);
@@ -368,13 +376,15 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         LiquidationParams memory params = abi.decode(param, (LiquidationParams));
         if (
             keccak256(param) != activeParamsHash ||
-            address(vTokens[0]) != address(params.debtMarket) ||
+            address(vTokens[0]) != address(params.flashLoanMarket) ||
             amounts[0] != params.repayAmount ||
             amounts[0] == 0
         ) revert InvalidFlashCallback();
 
         address debtToken = params.debtMarket.underlying();
+        address flashLoanToken = params.flashLoanMarket.underlying();
         address collateralToken = params.collateralMarket.underlying();
+        if (flashLoanToken != debtToken) revert UnsupportedAsset();
         uint256 expectedFlashBalance = startingDebtBalance + amounts[0];
         uint256 flashBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));
         if (flashBalance != expectedFlashBalance) revert UnexpectedFlashAmount();
@@ -433,7 +443,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             revert InsufficientSwapProceeds(swapProceeds, requiredSwapProceeds);
         }
 
-        _safeApprove(debtToken, address(params.debtMarket), repayAmount);
+        _safeApprove(debtToken, address(params.flashLoanMarket), repayAmount);
         repayAmounts = new uint256[](1);
         repayAmounts[0] = repayAmount;
 
