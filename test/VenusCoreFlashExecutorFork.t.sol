@@ -175,7 +175,8 @@ contract VenusCoreFlashExecutorForkTest {
     function _quoteSeizeTokens(uint256 repayAmount) private view returns (uint256 errorCode, uint256 seizeTokens) {
         (bool ok, bytes memory result) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
-                "liquidateCalculateSeizeTokens(address,address,uint256)",
+                "liquidateCalculateSeizeTokens(address,address,address,uint256)",
+                BORROWER,
                 VUSDT,
                 VCOLLATERAL,
                 repayAmount
