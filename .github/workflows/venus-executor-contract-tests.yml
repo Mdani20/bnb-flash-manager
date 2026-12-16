@@ -1,0 +1,29 @@
+name: Venus Core executor contract tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "feature/generic-core-liquidation-executor"
+    paths:
+      - "contracts/**"
+      - "test/**"
+      - "foundry.toml"
+      - ".github/workflows/venus-executor-contract-tests.yml"
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "test/**"
+      - "foundry.toml"
+      - ".github/workflows/venus-executor-contract-tests.yml"
+
+jobs:
+  forge-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Compile and run mock-based executor tests
+        run: forge test -vvv
