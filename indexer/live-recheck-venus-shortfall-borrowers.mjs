@@ -150,14 +150,14 @@ async function rpc(method, params) {
       // Never print a configured endpoint URL: it may contain an authentication token in its path.
       const safeMessage = endpointUrl
         ? rawMessage.replaceAll(endpoint, "https://" + endpointUrl.host + "/[REDACTED]")
-        : rawMessage.replace(/https?:\\/\\/[^\\s]+/g, "[REDACTED_RPC_URL]");
+        : rawMessage.replace(/https?:\/\/[^\s]+/g, "[REDACTED_RPC_URL]");
       const category = /missing trie node|historical state unavailable|state is not available/i.test(safeMessage)
         ? "historical_state_unavailable"
         : /HTTP 401|unauthorized/i.test(safeMessage) ? "authentication_failed"
         : /HTTP 403|forbidden/i.test(safeMessage) ? "provider_policy_rejected"
         : /HTTP 429|rate.?limit/i.test(safeMessage) ? "rate_limited"
         : /HTTP 402|payment required|quota/i.test(safeMessage) ? "quota_or_plan_limit"
-        : /HTTP 5\\d\\d|timeout|temporar|overload/i.test(safeMessage) ? "transient_provider_error"
+        : /HTTP 5\d\d|timeout|temporar|overload/i.test(safeMessage) ? "transient_provider_error"
         : "rpc_or_transport_error";
       const detail = host + " [" + category + "]: " + safeMessage.slice(0, 220);
       endpointErrors.push(detail);
