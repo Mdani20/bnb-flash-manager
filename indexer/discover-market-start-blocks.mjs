@@ -31,7 +31,10 @@ async function rpc(method, params) {
   // Archive providers may briefly throttle long deployment-boundary scans.
   // Retry a single verified endpoint with bounded backoff rather than falling
   // through to a pruned public RPC or failing after only a few seconds.
-  const maxAttempts = Math.max(10, RPC_URLS.length * 8);
+  // Each endpoint was already preflighted for historical state and logs.
+  // Two bounded passes are enough to fail over without spending minutes
+  // retrying a throttled provider for every single binary-search read.
+  const maxAttempts = Math.max(6, RPC_URLS.length * 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
     try {
@@ -49,7 +52,8 @@ async function rpc(method, params) {
     } catch (error) {
       lastError = error;
       if (!transient(error) || attempt === maxAttempts - 1) break;
-      await sleep(Math.min(2000 * 2 ** attempt, 30000));
+      const endpointRounds = Math.max(1, Math.ceil((attempt + 1) / RPC_URLS.length));
+      await sleep(Math.min(500 * 2 ** (endpointRounds - 1), 5000));
     }
   }
   throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
@@ -123,7 +127,7 @@ const boundaries = await discoverMarketDeploymentBlocks({
   latestBlock: pinnedBlock,
   // Each market boundary requires ~log2(chain height) historical reads.
   // A small bounded pool avoids serializing dozens of markets while limiting RPC pressure.
-  concurrency: 3
+  concurrency: 4
 });
 const manifest = {
   status: "verified",
