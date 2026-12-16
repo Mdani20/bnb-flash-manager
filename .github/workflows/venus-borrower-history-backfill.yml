@@ -50,17 +50,19 @@ jobs:
         run: node indexer/archive-rpc-preflight.mjs
       - name: Discover and verify Core market deployment boundaries
         env:
-          BSC_RPC_URLS: ${{ env.BSC_VERIFIED_RPC_URLS }}
           FINALITY_BLOCKS: "30"
         run: |
+          set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
       - name: Run resumable Borrow and RepayBorrow historical scan
         timeout-minutes: 38
-        env:
-          BSC_RPC_URLS: ${{ env.BSC_VERIFIED_RPC_URLS }}
         run: |
           set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
