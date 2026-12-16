@@ -224,3 +224,50 @@ test("rejects a borrower restriction proof bound to the Liquidator proxy instead
  assert.equal(result.status,"rejected");
  assert.match(result.rejections.join(" "),/actual executor caller/);
 });
+
+
+const alternateFlashMarket = "0x9999999999999999999999999999999999999999";
+function alternateSourceSnapshot(underlying = debtToken) {
+  return {
+    status: "verified_core_market_discovery",
+    chainId: "56",
+    blockTag,
+    unitroller,
+    flashLoanPaused: false,
+    discoveryComplete: true,
+    sources: [{
+      market: alternateFlashMarket,
+      underlying,
+      isListed: true,
+      enabled: true,
+      feeMantissa: "900000000000000",
+      protocolShareMantissa: "100000000000000000",
+      cashRaw: (1000n * WAD).toString(),
+      readComplete: true,
+      capabilityStatus: "verified",
+      status: "verified_flash_source_state"
+    }]
+  };
+}
+
+test("screens a verified alternate flash-loan market when its underlying matches the debt asset", () => {
+  const result = screenVerifiedCoreOpportunity({
+    ...fixture(),
+    flashLoanMarket: alternateFlashMarket,
+    flashLoanSourceSnapshot: alternateSourceSnapshot()
+  });
+  assert.equal(result.status, "screened_profitable");
+  assert.equal(result.verified, false);
+  assert.equal(result.flashFeeRaw, (45n * 10n ** 15n).toString());
+  assert.equal(result.alertEligible, false);
+});
+
+test("rejects an alternate flash-loan market whose underlying differs from the debt asset", () => {
+  const result = screenVerifiedCoreOpportunity({
+    ...fixture(),
+    flashLoanMarket: alternateFlashMarket,
+    flashLoanSourceSnapshot: alternateSourceSnapshot(collateralToken)
+  });
+  assert.equal(result.status, "rejected");
+  assert.match(result.rejections.join(" "), /underlying does not match/);
+});
