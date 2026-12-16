@@ -236,7 +236,9 @@ export function screenVerifiedCoreOpportunity({
         }
       }
     }
-    if (flash?.enabled !== true) reject("Flash-loan source is not explicitly enabled");
+    if (flash?.enabled !== true) reject(flashKey === borrowKey
+      ? "Flash loan is not explicitly enabled for the debt market"
+      : "Flash-loan source is not explicitly enabled");
     const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
     const flashCash = uint(flash?.cashRaw, "Flash-loan source cash");
     const repayRaw = uint(pair.executableRepayRaw, "Executable repay amount");
