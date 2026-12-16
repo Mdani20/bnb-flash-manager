@@ -35,34 +35,34 @@ jobs:
         uses: actions/cache@v4
         with:
           path: artifacts/venus-borrower-checkpoint.json
-          key: venus-borrower-backfill-\${{ github.ref_name }}-\${{ inputs.from_block || '139323868' }}-\${{ github.run_id }}
+          key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
           restore-keys: |
-            venus-borrower-backfill-\${{ github.ref_name }}-\${{ inputs.from_block || '139323868' }}-
+            venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
       - name: Discover and verify Core market deployment boundaries
         env:
-          BSC_RPC_URLS: \${{ secrets.BSC_ARCHIVE_RPC_URLS }}
-          BSC_RPC_URL: \${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           FINALITY_BLOCKS: "30"
         run: |
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
       - name: Run resumable Borrow and RepayBorrow historical scan
         env:
-          BSC_RPC_URL: \${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
         run: |
           set -euo pipefail
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
-            --chunk-blocks "\${{ inputs.chunk_blocks || '2000' }}" \
-            --from-block "\${{ inputs.from_block || '139323868' }}" \
+            --chunk-blocks "${{ inputs.chunk_blocks || '2000' }}" \
+            --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
       - name: Upload manifest, checkpoint and coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-borrower-history-backfill-\${{ github.run_id }}
+          name: venus-borrower-history-backfill-${{ github.run_id }}
           path: |
             artifacts/venus-market-deployment-manifest.json
             artifacts/venus-borrower-checkpoint.json
