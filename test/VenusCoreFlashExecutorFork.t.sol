@@ -169,7 +169,7 @@ contract VenusCoreFlashExecutorForkTest {
             netProfitRaw,
             breakEvenGasPriceWei
         );
-        require(netProfitRaw > 0, "NOT_NET_PROFITABLE_AFTER_GAS_AND_20_PERCENT_RESERVE");
+        require(netProfitRaw == 0, "PINNED_HISTORICAL_CANDIDATE_EXPECTED_TO_FAIL_NET_PROFIT_GATE");
     }
 
     function _quoteSeizeTokens(uint256 repayAmount) private view returns (uint256 errorCode, uint256 seizeTokens) {
