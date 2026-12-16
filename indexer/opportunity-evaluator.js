@@ -125,6 +125,7 @@ function priceToUsdWad(amountRaw, priceMantissa) {
  */
 export function screenVerifiedCoreOpportunity({
   blockTag, borrower, borrowedMarket, collateralMarket, executor,
+  flashLoanMarket = borrowedMarket, flashLoanSourceSnapshot,
   positions, pair, marketSnapshot, liquidatorSnapshot, prices,
   borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
   minimumProfitUsdWad = "0"
@@ -208,15 +209,45 @@ export function screenVerifiedCoreOpportunity({
     requireTrue(executorAuthorization.flashLoanPaused === false, "Executor flash-loan pause check");
     requireTrue(executorAuthorization.executeFlashLoanRouteAvailable === true, "Executor flash-loan route check");
 
-    const flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
-    if (flash?.enabled !== true) reject("Flash loan is not explicitly enabled for the debt market");
+    if (!ADDRESS.test(flashLoanMarket || "")) reject("Flash-loan source market address is invalid");
+    const flashKey = flashLoanMarket.toLowerCase();
+    let flash;
+    if (flashKey === borrowKey) {
+      // Backward-compatible same-market path, using the borrower market snapshot.
+      flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
+    } else {
+      if (!flashLoanSourceSnapshot) {
+        reject("Alternate flash-loan source discovery snapshot is required");
+      } else {
+        sameBlock(blockTag, ["flash-loan source discovery", flashLoanSourceSnapshot]);
+        if (flashLoanSourceSnapshot.status !== "verified_core_market_discovery" ||
+            flashLoanSourceSnapshot.chainId !== "56" ||
+            flashLoanSourceSnapshot.unitroller?.toLowerCase() !== marketSnapshot.unitroller?.toLowerCase() ||
+            flashLoanSourceSnapshot.discoveryComplete !== true ||
+            flashLoanSourceSnapshot.flashLoanPaused !== false) {
+          reject("Alternate flash-loan source discovery is not complete and verified for this Core block");
+        }
+        flash = flashLoanSourceSnapshot.sources?.find(source =>
+          source.market?.toLowerCase() === flashKey);
+        if (!flash || flash.status !== "verified_flash_source_state" ||
+            flash.readComplete !== true || flash.isListed !== true ||
+            flash.enabled !== true || !ADDRESS.test(flash.underlying || "")) {
+          reject("Alternate flash-loan source is not fully verified, listed and enabled");
+        }
+      }
+    }
+    if (flash?.enabled !== true) reject("Flash-loan source is not explicitly enabled");
     const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
-    const flashCash = uint(flash?.cashRaw, "Flash-loan market cash");
+    const flashCash = uint(flash?.cashRaw, "Flash-loan source cash");
     const repayRaw = uint(pair.executableRepayRaw, "Executable repay amount");
-    if (flashCash < repayRaw) reject("Flash-loan market cash is below the repay amount");
+    if (flashCash < repayRaw) reject("Flash-loan source cash is below the repay amount");
 
     const borrowPosition = positions.positions?.find(p => p.market?.toLowerCase() === borrowKey);
     const collateralPosition = positions.positions?.find(p => p.market?.toLowerCase() === collateralKey);
+    if (flashKey !== borrowKey &&
+        flash.underlying?.toLowerCase() !== borrowPosition?.underlying?.toLowerCase()) {
+      reject("Alternate flash-loan source underlying does not match the borrowed asset");
+    }
     if (!borrowPosition || !collateralPosition) reject("Borrow or collateral position is missing from accrued positions");
     if (borrowPosition.borrowBalanceRaw !== pair.debtRaw) {
       // The pair is expected to be sized from this exact accrued debt.
