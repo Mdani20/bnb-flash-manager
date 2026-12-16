@@ -25,16 +25,37 @@ export function validateManifest(manifest) {
   });
 }
 
+let rpcRequestId = 0;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+  const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
+  if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
+  let lastError;
+  const endpointErrors = [];
+  const maxAttempts = Math.max(2, endpoints.length * 2);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const endpoint = endpoints[attempt % endpoints.length];
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params })
+      });
+      if (!response.ok) throw new Error("RPC HTTP " + response.status);
+      const payload = await response.json();
+      if (payload.error) throw new Error(method + " RPC error: " + (payload.error.message || JSON.stringify(payload.error)));
+      if (!("result" in payload)) throw new Error(method + " returned no result");
+      return payload.result;
+    } catch (error) {
+      lastError = error;
+      endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
+      if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
+      await sleep(Math.min(250 * 2 ** Math.floor(attempt / 2), 2000));
+    }
+  }
+  throw new Error(method + " failed across configured RPC endpoints: " +
+    (endpointErrors.join(" | ") || String(lastError)));
 }
 
 const hexBlock = value => "0x" + value.toString(16);
@@ -228,7 +249,7 @@ async function main() {
   const fromBlock = fromBlockArg === null ? null : Number(fromBlockArg);
   const eventsArg = value("--events");
   const eventNames = eventsArg === null ? Object.keys(EVENT_TOPICS) : eventsArg.split(",").map(item => item.trim()).filter(Boolean);
-  const rpcUrl = process.env.BSC_RPC_URL;
+  const rpcUrl = [process.env.BSC_RPC_URLS, process.env.BSC_RPC_URL].filter(Boolean).join(",");
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
