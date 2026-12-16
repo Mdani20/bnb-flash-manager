@@ -45,7 +45,9 @@ jobs:
       - name: Recheck historical Shortfall accounts at a current pinned block
         env:
           BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-        run: node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
+        run: |
+          set -o pipefail
+          node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
       - name: Send read-only scan summary to Telegram
         if: success()
         env:
