@@ -377,7 +377,14 @@ const recentBorrowerDiscovery = await discoverRecentVenusBorrowers({
   chunkBlocks: Math.min(1000, configuredLookback),
   concurrency: 3
 });
-const BORROWERS_TO_CHECK = [...new Set([...BORROWERS, ...recentBorrowerDiscovery.borrowers])].sort();
+const maxEventBorrowers = Number(process.env.VENUS_MAX_EVENT_BORROWERS || 75);
+if (!Number.isSafeInteger(maxEventBorrowers) || maxEventBorrowers < 1 || maxEventBorrowers > 500) {
+  throw new Error("VENUS_MAX_EVENT_BORROWERS must be an integer between 1 and 500");
+}
+const prioritizedEventBorrowers = recentBorrowerDiscovery.borrowersByRecency
+  .slice(0, maxEventBorrowers)
+  .map(item => item.borrower);
+const BORROWERS_TO_CHECK = [...new Set([...BORROWERS, ...prioritizedEventBorrowers])].sort();
 console.log("Recent Venus debt-event discovery: " + recentBorrowerDiscovery.borrowerCount +
   " unique accounts from " + recentBorrowerDiscovery.marketCount + " markets across blocks " +
   recentBorrowerDiscovery.fromBlock + "-" + recentBorrowerDiscovery.toBlock +
@@ -765,6 +772,8 @@ console.log(JSON.stringify({
   borrowerCount: BORROWERS_TO_CHECK.length,
   staticHistoricalBorrowerCount: BORROWERS.length,
   recentEventDiscovery: recentBorrowerDiscovery,
+  eventBorrowerRecheckCap: maxEventBorrowers,
+  eventBorrowersSelectedForRecheck: prioritizedEventBorrowers.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
   borrowAccounting: "borrowBalanceCurrent and borrowBalanceStored via eth_call at the same pinned block; repay uses the lower balance times close factor to avoid false TOO_MUCH_REPAY from a non-atomic policy read",
@@ -778,7 +787,8 @@ console.log(JSON.stringify({
   results,
   limitations: [
     "The static seed accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run also adds debt-event participants from the explicitly bounded recent event window.",
-    "Recent Borrow and RepayBorrow events are scanned across every currently discovered Core market; event participants are only candidates and all current positions are re-read at the pinned block.",
+    "Recent Borrow and RepayBorrow events are scanned across every currently discovered Core market; up to " + maxEventBorrowers + " most recently active event-derived accounts are prioritized for current-state rechecks.",
+    "Event discovery may identify more accounts than the per-run recheck cap; the full candidate count and per-account event activity are retained in recentBorrowerDiscovery output.",
     "The event-derived candidate window is limited to " + configuredLookback + " blocks; older active borrowers are not guaranteed to be discovered by this incremental scan.",
     "All state reads use eth_call or eth_getStorageAt at the same block; borrowBalanceCurrent interest accrual is simulated only and no state changes are persisted.",
     "The repay cap is conservative: it uses the lower of stored and accrued borrow balances because the separate Comptroller policy eth_call does not atomically accrue market interest first.",
