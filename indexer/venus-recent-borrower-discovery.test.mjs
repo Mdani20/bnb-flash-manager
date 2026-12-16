@@ -8,20 +8,20 @@ const borrower = "0x2222222222222222222222222222222222222222";
 const payer = "0x3333333333333333333333333333333333333333";
 const tx = "0x" + "a".repeat(64);
 const word = value => value.toLowerCase().replace(/^0x/, "").padStart(64, "0");
-const event = (name, args, block = 10) => ({
+const event = (name, args, block = 10, logIndex = 1) => ({
   address: market,
   topics: [EVENT_TOPICS[name]],
   data: "0x" + args.map(word).join(""),
   transactionHash: tx,
   blockNumber: "0x" + block.toString(16),
-  logIndex: "0x1"
+  logIndex: "0x" + logIndex.toString(16)
 });
 
 test("discovers borrowers from Borrow and RepayBorrow events with borrower, not payer", async () => {
   const report = await discoverRecentVenusBorrowers({
     rpc: async (_method, [filter]) => [
       event("Borrow", [borrower, "1", "2", "3"]),
-      event("RepayBorrow", [payer, borrower, "1", "2", "3"])
+      event("RepayBorrow", [payer, borrower, "1", "2", "3"], 10, 2)
     ],
     markets: [{ market, symbol: "vTEST" }],
     fromBlock: 10,
