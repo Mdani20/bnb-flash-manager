@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 
 const REPORT_MARKER = /\{\s*"status"\s*:\s*"read_only_historical_shortfall_recheck"/g;
 
@@ -59,7 +60,7 @@ export async function sendScanReport({ reportText, token, chatId, fetchImpl = fe
   return { status: "sent", messageId: payload.result?.message_id ?? null };
 }
 
-if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2];
   if (!file) throw new Error("Usage: node scripts/telegram-scan-report.mjs <scan-output-file>");
   const reportText = await readFile(file, "utf8");
