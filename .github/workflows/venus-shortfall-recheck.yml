@@ -17,6 +17,8 @@ on:
       - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
       - "scripts/telegram-scan-report.mjs"
       - "scripts/telegram-scan-report.test.mjs"
+      - "indexer/venus-accrued-borrow-reader.mjs"
+      - "indexer/venus-accrued-borrow-reader.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
 
 jobs:
