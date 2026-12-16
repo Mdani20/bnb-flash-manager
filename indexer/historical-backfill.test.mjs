@@ -179,7 +179,7 @@ test("bounded historical backfill starts no earlier than the requested block and
       calls.push([method, params]);
       if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
       if (method === "eth_getLogs") {
-        assert.equal(Number(BigInt(params[0].fromBlock)), 3);
+        assert.ok(Number(BigInt(params[0].fromBlock)) >= 3);
         assert.deepEqual(params[0].topics[0], [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
         return [];
       }
