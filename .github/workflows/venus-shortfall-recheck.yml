@@ -22,6 +22,8 @@ on:
       - "scripts/telegram-scan-report.test.mjs"
       - "indexer/venus-accrued-borrow-reader.mjs"
       - "indexer/venus-accrued-borrow-reader.test.mjs"
+      - "indexer/venus-recent-borrower-discovery.mjs"
+      - "indexer/venus-recent-borrower-discovery.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
 
 jobs:
