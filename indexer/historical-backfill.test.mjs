@@ -223,3 +223,16 @@ test("JSON-RPC backfill rotates from a throttled provider to the next configured
   assert.equal(result, "0x38");
   assert.deepEqual(seen, ["https://rpc-one.example", "https://rpc-two.example"]);
 });
+
+
+test("JSON-RPC range-limit errors return immediately for adaptive eth_getLogs splitting", async () => {
+  let calls = 0;
+  await assert.rejects(() => jsonRpc("https://rpc.example", "eth_getLogs", [], async () => {
+    calls++;
+    return {
+      ok: true,
+      json: async () => ({ error: { code: -32005, message: "limit exceeded: too many results" } })
+    };
+  }), /limit exceeded/);
+  assert.equal(calls, 1);
+});
