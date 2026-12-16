@@ -34,8 +34,12 @@ const DEFAULT_RPC_URLS = [
   "https://bsc-dataseed2.binance.org",
   "https://bsc-dataseed3.binance.org"
 ];
-const configuredRpcUrls = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
-  .split(",").map(value => value.trim()).filter(Boolean);
+const configuredRpcUrls = [
+  process.env.BSC_ARCHIVE_RPC_URLS,
+  process.env.BSC_ARCHIVE_RPC_URL,
+  process.env.BSC_RPC_URLS,
+  process.env.BSC_RPC_URL
+].filter(Boolean).join(",").split(",").map(value => value.trim()).filter(Boolean);
 let RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
 let preferredRpcUrl = null;
 const unavailableRpcEndpoints = new Set();
@@ -438,10 +442,12 @@ for (const borrower of BORROWERS) {
             .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
           readSeizeTokens(borrower, debt.market, asset.market, repayAmount, blockTag)
             .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) })),
-          readFlashFee(selectedFlashLoanSource?.market || debt.market, repayAmount, blockTag)
-            .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) }))
+          selectedFlashLoanSource
+            ? readFlashFee(selectedFlashLoanSource.market, repayAmount, blockTag)
+                .then(value => ({ value })).catch(error => ({ error: String(error).slice(0, 300) }))
+            : Promise.resolve({ value: null })
         ]);
-        if (allowedResult.error || seizeResult.error || feeResult.error) {
+        if (allowedResult.error || seizeResult.error || (selectedFlashLoanSource && feeResult.error)) {
           pairs.push({
             debtMarket: debt.market,
             collateralMarket: asset.market,
@@ -537,8 +543,8 @@ for (const borrower of BORROWERS) {
           repayAmountRaw: repayAmount.toString(),
           repayAmount: formatUnits(repayAmount, debt.underlyingDecimals),
           debtUnderlyingDecimals: debt.underlyingDecimals,
-          flashLoanFeeRaw: fee.totalFee.toString(),
-          flashLoanProtocolFeeRaw: fee.protocolFee.toString(),
+          flashLoanFeeRaw: fee?.totalFee?.toString() || null,
+          flashLoanProtocolFeeRaw: fee?.protocolFee?.toString() || null,
           debtFlashLoanEnabled: debtFlashEnabled,
           debtMarketCashRaw: debtCash.toString(),
           flashLoanSourceAvailable: selectedFlashLoanSource !== null,
@@ -548,8 +554,8 @@ for (const borrower of BORROWERS) {
           selectedFlashLoanSource: selectedFlashLoanSource?.market || null,
           alternateFlashLoanSourceAvailable: Boolean(selectedFlashLoanSource && !selectedFlashLoanSource.sameAsDebtMarket),
           executorSourceCompatibility: selectedFlashLoanSource
-            ? selectedFlashLoanSource.sameAsDebtMarket ? "same_market_supported" : "alternate_source_supported_by_draft_PR17"
-            : "no_sufficient_source",
+            ? selectedFlashLoanSource.sameAsDebtMarket ? "same_market_candidate" : "alternate_source_requires_executor_compatibility_verification"
+            : "no_verified_sufficient_source",
           collateralMarket: asset.market,
           collateralUnderlying: asset.underlying,
           liquidationAllowedErrorCode: allowedCode.toString(),
@@ -661,6 +667,7 @@ console.log(JSON.stringify({
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",
     "The current Executor has not been deployed or authorized in Core; its borrower restriction allowlist entry cannot yet be checked.",
     "PancakeSwap V2 quotes are read-only fixed-block snapshots with a 1% minimum-output haircut; no transaction-specific gas estimate, exact calldata simulation, or net profitability is included.",
+    "A flash-loan fee is queried only from a positively identified enabled and cash-sufficient source. No fee is fabricated by querying the debt market when no source is eligible.",
     "VAI debt, native BNB, paused states, collateral redemption cash and flash-loan liquidity are treated as hard gates where data is available.",
     "The draft PR #17 executor now separates flashLoanMarket from debtMarket and has mock-based coverage; it remains unmerged, undeployed and not authorized on-chain.",
     "No transaction is signed or submitted."
