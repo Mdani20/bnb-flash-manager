@@ -40,8 +40,7 @@ jobs:
             venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
       - name: Discover and verify Core market deployment boundaries
         env:
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           FINALITY_BLOCKS: "30"
         run: |
