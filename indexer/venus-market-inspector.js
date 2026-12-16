@@ -406,27 +406,6 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
     sources.push(...batch);
   }
   return {
-    const item={market,underlying:null,isListed:false,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
-    try {
-      item.underlying=decodeAddress(await call(rpc,market,SIG.underlying,blockTag));
-      const config=await readMarket(rpc,unitroller,market,blockTag);
-      item.isListed=config.isListed;
-      const readField=async(signature,decode,label)=>{
-        try { return decode(await call(rpc,market,signature,blockTag)); }
-        catch(error) { item[label+"Error"]=String(error).slice(0,200); return null; }
-      };
-      item.enabled=await readField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"enabled");
-      item.feeMantissa=await readField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"feeMantissa");
-      item.protocolShareMantissa=await readField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"protocolShareMantissa");
-      item.cashRaw=await readField(SIG.getCash,data=>decodeWords(data)[0].toString(),"cashRaw");
-      item.status=item.isListed && item.enabled===true && item.feeMantissa!==null && item.cashRaw!==null
-        ? "verified_flash_source_state" : "not_usable_or_incomplete";
-    } catch(error) {
-      item.error=String(error).slice(0,240);
-    }
-    sources.push(item);
-  }
-  return {
     status:"verified_core_market_discovery",
     chainId:"56",
     unitroller:addr(unitroller),
