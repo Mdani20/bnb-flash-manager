@@ -42,11 +42,18 @@ jobs:
         run: node --test indexer/venus-recent-borrower-discovery.test.mjs
       - name: Syntax check recent Venus borrower event discovery
         run: node --check indexer/venus-recent-borrower-discovery.mjs
-      - name: Recheck historical Shortfall accounts at a current pinned block
+      - name: Test historical archive RPC preflight
+        run: node --test indexer/archive-rpc-preflight.test.mjs
+      - name: Verify historical archive and eth_getLogs access
         env:
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public
+          BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_ARCHIVE_PROBE_BLOCK: "139323868"
+        run: node indexer/archive-rpc-preflight.mjs
+      - name: Recheck historical Shortfall accounts at a current pinned block
         run: |
-          set -o pipefail
+          set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
           node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
       - name: Send read-only scan summary to Telegram
         if: success()
