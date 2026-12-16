@@ -68,6 +68,7 @@ export async function discoverRecentVenusBorrowers({
     symbol: String(item.symbol || "unknown")
   }));
   const candidates = new Set();
+  const activity = new Map();
   const reports = new Array(normalizedMarkets.length);
   let next = 0;
 
@@ -102,6 +103,12 @@ export async function discoverRecentVenusBorrowers({
           if (!account) throw new Error("Valid debt event did not decode a borrower");
           marketCandidates.add(account);
           candidates.add(account);
+          const current = activity.get(account) || { borrower: account, latestBlock: 0, eventCount: 0, borrowEvents: 0, repayEvents: 0 };
+          current.latestBlock = Math.max(current.latestBlock, block);
+          current.eventCount++;
+          if (eventName === "Borrow") current.borrowEvents++;
+          else current.repayEvents++;
+          activity.set(account, current);
         }
       }
       reports[index] = {
@@ -127,6 +134,8 @@ export async function discoverRecentVenusBorrowers({
     coverageComplete: reports.every(item => item?.complete === true),
     borrowerCount: candidates.size,
     borrowers: [...candidates].sort(),
+    borrowersByRecency: [...activity.values()].sort((a, b) =>
+      b.latestBlock - a.latestBlock || b.borrowEvents - a.borrowEvents || a.borrower.localeCompare(b.borrower)),
     markets: reports,
     limitations: [
       "This scan covers only the explicit recent block window, not each market's full history.",
