@@ -1,0 +1,25 @@
+name: Telegram connection test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  telegram-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate notifier syntax
+        run: node --check scripts/telegram-notify.mjs
+      - name: Run notifier unit tests
+        run: node --test scripts/telegram-notify.test.mjs
+      - name: Send test message to configured Telegram chat
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/telegram-notify.mjs
