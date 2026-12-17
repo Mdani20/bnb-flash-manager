@@ -374,6 +374,7 @@ window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)|
 
 setupAdminAvatar();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview",false);
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
+if (window.Capacitor?.isNativePlatform?.()) { import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error)); }
 </script>
 </body>
 </html>
