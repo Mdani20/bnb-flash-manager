@@ -267,7 +267,7 @@ async function refreshAll(){
  }else if(db.status==="rejected"){setText("marketHint","اطلاعات بازار در دسترس نیست");}
  button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
 }
-const MARKET_PRICE_API = "https://data-api.binance.vision/api/v3/ticker/24hr";
+const MARKET_PRICE_APIS = ["https://api.binance.com/api/v3/ticker/24hr","https://data-api.binance.vision/api/v3/ticker/24hr"];
 let marketPriceRows = [];
 let marketPriceBusy = false;
 function formatUsd(value){
@@ -311,10 +311,17 @@ async function refreshMarketPrices(){
  const button=document.getElementById("marketRefresh");if(button){button.disabled=true;button.textContent="در حال دریافت…";}
  const source=document.getElementById("marketPriceSource");
  try{
-  const response=await fetch(MARKET_PRICE_API,{cache:"no-store",headers:{accept:"application/json"}});
-  if(!response.ok)throw new Error("Price API HTTP "+response.status);
-  const tickers=await response.json();
-  if(!Array.isArray(tickers))throw new Error("Invalid price response");
+  let tickers=null,lastPriceError=null,priceSourceName="Binance Spot";
+  for(const endpoint of MARKET_PRICE_APIS){
+   try{
+    const response=await fetch(endpoint,{cache:"no-store",headers:{accept:"application/json"}});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const payload=await response.json();
+    if(!Array.isArray(payload)||!payload.length)throw new Error("پاسخ قیمت خالی یا نامعتبر است");
+    tickers=payload;break;
+   }catch(error){lastPriceError=error;}
+  }
+  if(!tickers)throw new Error("همه مسیرهای Binance در دسترس نیستند: "+String(lastPriceError?.message||lastPriceError));
   const nameMap=new Map();
   try{const markets=await getJson("/markets?limit=100&page=0");(markets.markets||[]).forEach(m=>{const symbol=String(m.symbol||"").trim().toUpperCase();if(symbol&&symbol!=="UNKNOWN")nameMap.set(symbol,String(m.name||symbol));});}catch{}
   marketPriceRows=tickers.filter(t=>typeof t.symbol==="string"&&t.symbol.endsWith("USDT")&&Number(t.lastPrice)>0)
@@ -322,12 +329,12 @@ async function refreshMarketPrices(){
    .filter(x=>/^[A-Z0-9]{2,20}$/.test(x.symbol)&&!/(UP|DOWN|BULL|BEAR)$/.test(x.symbol)&&Number.isFinite(x.price))
    .sort((a,b)=>a.symbol.localeCompare(b.symbol));
   renderMarketPrices();
-  if(source)source.textContent="منبع: Binance Spot · "+marketPriceRows.length+" نماد دارای جفت معاملاتی";
+  if(source)source.textContent="منبع اصلی: Binance Spot · "+marketPriceRows.length+" نماد · مسیر جایگزین خودکار در صورت اختلال";
   setText("marketPriceUpdated","آخرین دریافت: "+new Date().toLocaleTimeString("fa-IR"));
  }catch(error){
   if(source)source.textContent="دریافت قیمت زنده ناموفق بود: "+String(error.message||error);
   const body=document.getElementById("marketPriceRows");
-  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="5" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
+  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="6" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
  }finally{
   marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
  }
@@ -376,7 +383,7 @@ window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)|
 
 setupAdminAvatar();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview",false);
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
-if (window.Capacitor?.isNativePlatform?.()) { import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error)); }
+import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error));
 </script>
 </body>
 </html>
