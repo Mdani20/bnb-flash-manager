@@ -25,7 +25,7 @@ jobs:
           }
       - name: Install app tooling
         run: npm install
-      - name: Build and publish signed-metadata Windows installer
+      - name: Build and publish Windows installer and update metadata
         run: npm run desktop:win -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
