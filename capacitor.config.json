@@ -1,0 +1,19 @@
+{
+  "appId": "com.mdani20.bnbflashmanager",
+  "appName": "BNB Flash Manager",
+  "webDir": "public",
+  "server": {
+    "url": "https://mdani20.github.io/bnb-flash-manager/",
+    "cleartext": false,
+    "allowNavigation": [
+      "mdani20.github.io",
+      "purple-resonance-8bf6.mohsendani20.workers.dev"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "automatic"
+  }
+}
