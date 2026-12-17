@@ -574,6 +574,11 @@ async function checkAppUpdate(){
    }
    return;
   }
+  const nativePlatform=window.Capacitor?.getPlatform?.();
+  if(nativePlatform==="android"){
+   alert("به‌روزرسانی داشبورد وب جداگانه انجام می‌شود؛ نصب نسخهٔ جدید APK هنوز فعال نشده است. برای فعال‌سازی آپدیت اندروید باید کلید امضای ثابت نسخهٔ انتشار تنظیم شود تا نصب جدید روی نسخهٔ فعلی بدون حذف برنامه انجام شود.");
+   return;
+  }
   if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)){
    alert("به‌روزرسانی آنلاین در این اجرای آفلاین در دسترس نیست. اتصال اینترنت را برقرار و برنامه را دوباره باز کنید.");
    return;
