@@ -133,7 +133,7 @@ body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea
 <header class="top" id="overview">
  <div class="admin-profile" aria-label="تصویر مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="افزودن تصویر مدیر" title="افزودن تصویر"><span id="adminAvatarFallback">＋</span></button><span class="admin-profile-label">مدیر سیستم</span><div class="admin-avatar-menu" id="adminAvatarMenu" hidden><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف تصویر</button></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
  <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
- <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+ <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><div class="language-switch" role="group" aria-label="زبان برنامه"><button class="btn language-flag" id="languagePersian" type="button" aria-label="فارسی" title="فارسی">🇮🇷</button><button class="btn language-flag" id="languageEnglish" type="button" aria-label="English" title="English">🇬🇧</button></div><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
 <section class="grid stats">
@@ -692,6 +692,71 @@ setupAdminAvatar();setupFontScale();setupTheme();refreshAll();refreshMarketPrice
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
 import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error));
 </script>
+
+<script id="language-runtime">
+(()=>{
+ const KEY="bnbfm_language_v1";
+ const dictionary={
+ "مرکز کنترل پروژه":"Project Control Center","نمای کلی":"Overview","قیمت ارزها":"Market Prices","نمودارها":"Charts","فرصت‌یاب":"Opportunity Radar","موتور سود":"Profit Engine","اسکن تاریخی":"Historical Scanner","مرکز RPC":"RPC Center","هشدارها":"Alerts","اعضا":"Membership","امنیت":"Security","پروفایل مدیر":"Admin Profile",
+ "Venus · BNB Chain · مرکز کنترل":"Venus · BNB Chain · Control Center","مدیر سیستم":"System Administrator","تغییر تصویر":"Change image","حذف تصویر":"Remove image","افزودن تصویر":"Add image","← بازگشت به صفحهٔ اصلی":"← Back to home",
+ "پایش داده، کشف فرصت و کنترل عملیات Venus":"Data monitoring, opportunity discovery and Venus operations control",
+ "اندازه نوشته":"Text size","کوچک‌تر کردن نوشته‌ها":"Decrease text size","بزرگ‌تر کردن نوشته‌ها":"Increase text size","بازنشانی اندازه نوشته‌ها":"Reset text size","کوچک‌تر":"Smaller","بزرگ‌تر":"Larger","اندازه پیش‌فرض":"Default size","تغییر حالت روشن و تاریک":"Toggle light/dark mode","بررسی به‌روزرسانی":"Check for updates","در حال بررسی سرویس":"Checking service","↻ بروزرسانی وضعیت":"↻ Refresh status","بروزرسانی وضعیت":"Refresh status",
+ "هشدار کیفیت داده:":"Data Quality Warning:","وضعیت Worker":"Worker Status","اتصال هنوز بررسی نشده":"Connection not checked yet","بازارهای ذخیره‌شده در D1":"Markets Stored in D1","منبع: دیتابیس پروژه":"Source: project database","فرصت‌های تأییدشده":"Verified Opportunities","اجرای خودکار":"Automatic Execution","خاموش":"Off","هیچ تراکنش یا امضایی انجام نمی‌شود":"No transactions or signatures are executed",
+ "قیمت لحظه‌ای ارزهای بازار":"Live Market Prices","قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص":"Spot market prices; independent of raw D1 statistics and clearly sourced",
+ "جست‌وجوی ارز بر اساس نماد یا نام":"Search coins by symbol or name","جست‌وجوی نماد ارز…":"Search coin symbol…","↻ بروزرسانی قیمت‌ها":"↻ Refresh prices","★ علاقه‌مندی‌ها و واچ‌لیست":"★ Favorites & Watchlist","ارزهای منتخب برای رصد سریع قیمت":"Selected coins for quick price tracking","تا ۲۰ ارز قابل انتخاب":"Up to 20 coins can be selected",
+ "ارز":"Coin","قیمت (USD)":"Price (USD)","تغییر ۲۴ساعته":"24h Change","حجم ۲۴ساعته":"24h Volume","جفت معاملاتی":"Trading Pair","علاقه‌مندی":"Favorite",
+ "هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.":"No coins selected yet. Use the star beside a coin to add it.",
+ "منبع قیمت: Binance Spot public market data. قیمت‌ها مرجع بازار هستند، نه قیمت تضمین‌شدهٔ اجرای معامله یا قیمت دقیق وثیقه در Venus. نمادهای فاقد جفت معاملاتی معتبر بدون قیمت نمایش داده نمی‌شوند.":"Price source: Binance Spot public market data. Prices are market references, not guaranteed execution prices or exact Venus collateral prices. Symbols without a valid trading pair are shown without a price.",
+ "ترکیب وضعیت موتور":"Engine Status Overview","نمای گرافیکی مراحل عملیاتی":"Visual overview of operational stages","بدون داده زنده":"No live data","داده متصل نیست":"No connected data","داده و ایندکس":"Data & Indexing","قیمت و نقدشوندگی":"Pricing & Liquidity","شبیه‌سازی و کنترل":"Simulation & Controls","سایر مراحل":"Other stages","این حلقه صرفاً عنصر بصری رابط است؛ درصد یا سهم واقعی از آن استنباط نکنید.":"This ring is decorative only; do not infer real percentages or operational progress.",
+ "روند فرصت‌های شناسایی‌شده":"Detected Opportunities Over Time","تاریخچه فرصت‌های تأییدشده در طول زمان":"History of verified opportunities over time","منتظر داده تاریخی":"Awaiting historical data",
+ "در حال دریافت…":"Loading…","در حال دریافت داده…":"Loading data…","در حال دریافت فهرست بازارها و قیمت‌ها…":"Loading market list and prices…","در حال اتصال به موتور فرصت‌یاب Venus…":"Connecting to Venus opportunity engine…","خطا":"Error","متصل":"Connected","حذف":"Remove","بروزرسانی اسکن":"Refresh scan",
+ "تا زمان اثبات سود خالص، فرصت تأییدشده ثبت نمی‌شود":"No opportunity is verified until net profit is proven","تا زمان اثبات سود خالص، فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود":"No opportunity or realizable profit is confirmed until net profit is proven",
+ "حالت عملیاتی: فقط خواندنی":"Operating mode: read-only","اجرای تراکنش: غیرفعال":"Transaction execution: disabled","شبکه هدف: BNB Smart Chain (56)":"Target network: BNB Smart Chain (56)",
+ "تنظیم نشده":"Not configured","ناقص":"Incomplete","نامشخص":"Unknown","در انتظار راه‌اندازی":"Awaiting setup","داده زنده متصل نیست":"Live data not connected"
+ };
+ const reverse=Object.fromEntries(Object.entries(dictionary).map(([fa,en])=>[en,fa]));
+ let lang="fa";
+ const originals=new WeakMap();
+ const walk=root=>{
+  if(!root)return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+  for(const node of nodes){
+   const parent=node.parentElement;
+   if(!parent||/^(SCRIPT|STYLE|NOSCRIPT)$/.test(parent.tagName)||parent.closest(".language-switch"))continue;
+   if(!originals.has(node))originals.set(node,node.nodeValue);
+   const original=originals.get(node),trim=original.trim();
+   if(lang==="en"&&dictionary[trim])node.nodeValue=original.replace(trim,dictionary[trim]);
+   else if(lang==="fa"&&reverse[trim])node.nodeValue=original.replace(trim,reverse[trim]);
+   else if(lang==="fa"&&node.nodeValue!==original)node.nodeValue=original;
+  }
+ };
+ const apply=next=>{
+  lang=next==="en"?"en":"fa";
+  document.documentElement.lang=lang==="en"?"en":"fa";
+  document.documentElement.dir=lang==="en"?"ltr":"rtl";
+  document.body.dataset.lang=lang;
+  walk(document.body);
+  const fa=document.getElementById("languagePersian"),en=document.getElementById("languageEnglish");
+  if(fa){fa.classList.toggle("active",lang==="fa");fa.setAttribute("aria-pressed",String(lang==="fa"));}
+  if(en){en.classList.toggle("active",lang==="en");en.setAttribute("aria-pressed",String(lang==="en"));}
+  try{localStorage.setItem(KEY,lang)}catch{}
+ };
+ document.getElementById("languagePersian")?.addEventListener("click",()=>apply("fa"));
+ document.getElementById("languageEnglish")?.addEventListener("click",()=>apply("en"));
+ let saved="fa";try{saved=localStorage.getItem(KEY)||"fa"}catch{}
+ apply(saved);
+ const observer=new MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==="characterData"){
+    const node=record.target;if(!originals.has(node))originals.set(node,node.nodeValue);
+   }
+   for(const added of record.addedNodes||[])if(added.nodeType===Node.ELEMENT_NODE)walk(added);else if(added.nodeType===Node.TEXT_NODE)walk(added.parentNode);
+  }
+ });
+ observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+})();
+</script>
 </body>
 
 <style>
@@ -749,4 +814,45 @@ import("./native-back.bundle.js").catch(error => console.error("Native back hand
 }
 </style>
 
+
+<style id="readability-language-fix">
+/* Strong, visible small-text weight across desktop and Android. */
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
+.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
+.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
+.font-controls>span,.admin-profile-label,.market-search,.favorite-remove){
+  font-weight:700!important;
+  -webkit-text-stroke:.16px currentColor;
+  font-synthesis:weight;
+}
+body :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,
+.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,
+.field label,.admin-profile-meta small,.sidefoot){color:var(--muted)}
+.language-switch{display:inline-flex;align-items:center;gap:5px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.language-flag{min-width:38px;min-height:36px;padding:3px 7px;font-size:20px;line-height:1;border-color:transparent}
+.language-flag.active{background:#176b71;border-color:#55d6c2;box-shadow:0 0 0 1px #55d6c255}
+body[data-lang="en"]{direction:ltr;font-family:Arial,"Segoe UI",sans-serif}
+body[data-lang="en"] .side{border-left:0;border-right:1px solid var(--line)}
+body[data-lang="en"] .brand strong{text-align:left}
+body[data-lang="en"] .nav a{direction:ltr;text-align:left}
+body[data-lang="en"] td,body[data-lang="en"] th{text-align:left}
+body[data-lang="en"] .stat .value,body[data-lang="en"] .market-table td.price{text-align:left}
+body[data-lang="en"] .top{direction:ltr}
+body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
+body[data-lang="en"] .top{padding-left:190px;padding-right:22px}
+body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
+body[data-lang="en"] .admin-avatar-menu button{text-align:left}
+body[data-lang="en"] .market-toolbar{direction:ltr}
+body[data-lang="en"] .favorite-row{direction:ltr}
+body[data-lang="en"] .font-controls{direction:ltr}
+@media(max-width:760px){
+ body[data-lang="en"] .top{padding-left:78px;padding-right:0}
+ body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
+ body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
+ body[data-lang="en"] .side{border-right:0}
+ body[data-lang="en"] .nav{direction:ltr}
+ body[data-lang="en"] .font-controls{direction:ltr}
+}
+</style>
 </html>
