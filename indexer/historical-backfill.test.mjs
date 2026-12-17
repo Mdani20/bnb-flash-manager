@@ -263,3 +263,32 @@ test("JSON-RPC bounds retries when every configured provider is rate limited", a
     "https://rpc-one.example", "https://rpc-two.example"
   ]);
 });
+
+test("historical backfill scans markets with bounded parallelism and complete checkpoints", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-parallel-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const markets = [2, 3, 4].map((n, i) => ({ address: "0x" + String(n).repeat(40), symbol: "vTEST" + i, deploymentBlock: 2 }));
+  let activeLogs = 0;
+  let maxActiveLogs = 0;
+  try {
+    const rpc = async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") {
+        activeLogs++;
+        maxActiveLogs = Math.max(maxActiveLogs, activeLogs);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        activeLogs--;
+        return [];
+      }
+      throw new Error("unexpected method " + method);
+    };
+    const report = await runHistoricalBackfill({ rpc, manifest: { chainId: 56, markets }, checkpointPath, chunkBlocks: 1, safeBlock: 2, marketConcurrency: 2 });
+    assert.equal(report.coverageComplete, true);
+    assert.equal(report.markets.length, 3);
+    assert.equal(maxActiveLogs, 2);
+    const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
+    for (const market of markets) assert.equal(checkpoint.markets[market.address].cursor, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
