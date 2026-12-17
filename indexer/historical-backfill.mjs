@@ -235,18 +235,11 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
       cursor = to;
       checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
       marketReport.indexedThrough = cursor;
-      if (checkpointPath) {
-        const target = resolve(checkpointPath);
-        await mkdir(dirname(target), { recursive: true });
-        const temp = target + ".tmp";
-        await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\n", { flag: "w" });
-        await rename(temp, target);
-      }
+      await saveCheckpoint();
     }
     marketReport.complete = cursor === safeBlock;
     marketReport.candidateCountInScannedChunks = new Set(marketReport.chunks.flatMap(c => c.candidates)).size;
     reports[index] = marketReport;
-  };
   };
   const workers = Array.from({ length: Math.min(marketConcurrency, markets.length) }, async () => {
     while (!stopScheduling) {
@@ -284,7 +277,7 @@ async function main() {
   const eventsArg = value("--events");
   const eventNames = eventsArg === null ? Object.keys(EVENT_TOPICS) : eventsArg.split(",").map(item => item.trim()).filter(Boolean);
   const rpcUrl = [process.env.BSC_RPC_URLS, process.env.BSC_RPC_URL].filter(Boolean).join(",");
-  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
+  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 100000] [--market-concurrency 2]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
