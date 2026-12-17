@@ -2,6 +2,7 @@ import { readFile, writeFile, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
+import { createRpcRequester } from "./rpc-retry-policy.mjs";
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
@@ -31,36 +32,17 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
   if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
-  let lastError;
-  const endpointErrors = [];
-  // Rotate across providers quickly; do not spend the 45-minute job retrying one
-  // throttled or pruned endpoint while the historical checkpoint barely advances.
-  const maxAttempts = Math.max(2, endpoints.length * 2);
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const endpoint = endpoints[attempt % endpoints.length];
-    try {
-      const response = await fetchImpl(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params }),
-        // A stalled provider must not hold the sequential backfill indefinitely.
-        signal: AbortSignal.timeout(20000)
-      });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const payload = await response.json();
-      if (payload.error) throw new Error(method + " RPC error: " + (payload.error.message || JSON.stringify(payload.error)));
-      if (!("result" in payload)) throw new Error(method + " returned no result");
-      return payload.result;
-    } catch (error) {
-      lastError = error;
-      endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
-      if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
-      const retryAfter = Number(error?.retryAfterSeconds || 0);
-      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** Math.floor(attempt / endpoints.length), 8000)));
-    }
-  }
-  throw new Error(method + " failed across configured RPC endpoints: " +
-    (endpointErrors.join(" | ") || String(lastError)));
+  // Use the same per-provider cooldown and paced failover as deployment discovery.
+  // In particular, a lone archive endpoint gets a real cooldown after HTTP 429
+  // rather than two near-immediate retries that repeat the same throttling.
+  const rpc = createRpcRequester({
+    urls: endpoints,
+    fetchImpl,
+    minIntervalMs: 350,
+    maxAttempts: Math.max(2, endpoints.length * 2),
+    timeoutMs: 20000
+  });
+  return rpc(method, params);
 }
 
 const hexBlock = value => "0x" + value.toString(16);
@@ -174,9 +156,28 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     throw new Error("Checkpoint manifest fingerprint does not match; refusing to mix market coverage");
   }
   checkpoint.manifestFingerprint = manifestFingerprint;
+  // The discovery job has already verified every deployment boundary against
+  // this exact finalized block. Reuse those explicit per-market proofs instead
+  // of issuing another 2 * marketCount historical eth_getCode calls immediately
+  // before scanning. Older or incomplete manifests retain live verification.
+  const deploymentProofsMatch = manifest?.status === "verified" &&
+    manifest.chainId === 56 &&
+    manifest.deploymentBoundaryMethod === "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1" &&
+    manifest.pinMethod === "finalized" &&
+    manifest.pinnedBlock === safeBlock &&
+    markets.every(market => {
+      const proof = manifest.markets.find(item => String(item?.address || "").toLowerCase() === market.address);
+      return proof &&
+        proof.verificationBlock === safeBlock &&
+        proof.codeAtDeployment === true &&
+        proof.previousBlockHasCode === false &&
+        Number.isSafeInteger(proof.deploymentBlock) &&
+        proof.deploymentBlock === market.deploymentBlock;
+    });
+
   const reports = [];
   for (const market of markets) {
-    await verifyMarketDeployment(rpc, market);
+    if (!deploymentProofsMatch) await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
     const scanStartBlock = scanStartBlocks.get(market.address);
     let cursor = scanStartBlock - 1;
@@ -257,19 +258,32 @@ async function main() {
   const rpcUrl = [process.env.BSC_RPC_URLS, process.env.BSC_RPC_URL].filter(Boolean).join(",");
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
-  if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
-  const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
-  let safeBlock;
-  try {
-    const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
-    safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
-  } catch { safeBlock = NaN; }
-  if (!Number.isSafeInteger(safeBlock)) {
-    const depth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
-    safeBlock = Math.max(0, latest - depth);
-  }
-  if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
+  if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
+
+  // The discovery workflow pins the manifest to a finalized block and verifies
+  // every market's deployment boundary against that same block. Reuse that
+  // verified pin instead of asking the scan RPC for eth_blockNumber first:
+  // archive providers may serve historical state/logs while throttling head
+  // queries, and a fresh head query is unnecessary for a fixed-block backfill.
+  let safeBlock = Number.isSafeInteger(manifest.pinnedBlock) &&
+    manifest.pinMethod === "finalized" ? manifest.pinnedBlock : NaN;
+
+  // Backward-compatible fallback for manifests created before finalized pins
+  // were recorded. Do not silently use a stale/unverified manifest pin.
+  if (!Number.isSafeInteger(safeBlock)) {
+    const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
+    try {
+      const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
+      safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
+    } catch { safeBlock = NaN; }
+    if (!Number.isSafeInteger(safeBlock)) {
+      const depth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
+      safeBlock = Math.max(0, latest - depth);
+    }
+    if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
+  }
+
   const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, fromBlock, eventNames });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }

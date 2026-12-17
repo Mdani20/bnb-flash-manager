@@ -4,11 +4,16 @@ on:
   push:
     branches:
       - "feature/recent-venus-borrower-discovery"
+      - "fix/backfill-use-verified-finalized-block"
     paths:
       - ".github/workflows/venus-borrower-history-backfill.yml"
       - "indexer/discover-market-start-blocks.mjs"
       - "indexer/market-start-blocks.js"
       - "indexer/historical-backfill.mjs"
+      - "indexer/rpc-retry-policy.mjs"
+      - "indexer/rpc-retry-policy.test.mjs"
+      - "indexer/archive-rpc-preflight.mjs"
+      - "indexer/archive-rpc-preflight.test.mjs"
   workflow_dispatch:
     inputs:
       from_block:
@@ -21,6 +26,16 @@ on:
         required: true
         default: "100000"
         type: string
+      checkpoint_run_id:
+        description: "Source workflow run ID for a one-time checkpoint artifact restore"
+        required: false
+        default: "49918413728"
+        type: string
+      checkpoint_artifact_id:
+        description: "Optional artifact ID to restore manually; leave blank to resume from the branch cache"
+        required: false
+        default: ""
+        type: string
 
 # Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
 concurrency:
@@ -29,6 +44,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   backfill:
@@ -46,6 +62,58 @@ jobs:
           key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
           restore-keys: |
             venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
+      # Cross-run artifacts are an explicit one-time recovery path. Normal push
+      # runs must resume from the branch-scoped Actions cache saved by the prior run;
+      # always restoring a fixed artifact would rewind the scan on every push.
+      - name: Restore checkpoint from a prior run artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.checkpoint_artifact_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.checkpoint_run_id }}
+          artifact-ids: ${{ inputs.checkpoint_artifact_id }}
+          path: artifacts
+      - name: Validate restored checkpoint before scanning
+        if: github.event_name == 'workflow_dispatch' && inputs.checkpoint_artifact_id != ''
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, statSync } from "node:fs";
+            const path = "artifacts/venus-borrower-checkpoint.json";
+            const fail = message => { throw new Error("Invalid restored checkpoint: " + message); };
+            let checkpoint;
+            try { checkpoint = JSON.parse(readFileSync(path, "utf8")); }
+            catch (error) { fail("missing or malformed JSON (" + error.message + ")"); }
+            if (statSync(path).size === 0) fail("file is empty");
+            if (checkpoint?.chainId !== 56) fail("chainId must be 56");
+            if (typeof checkpoint.manifestFingerprint !== "string" ||
+                !checkpoint.manifestFingerprint.includes("|events:")) fail("manifest fingerprint is missing");
+            if (!checkpoint.markets || typeof checkpoint.markets !== "object" ||
+                Array.isArray(checkpoint.markets) || Object.keys(checkpoint.markets).length === 0) {
+              fail("markets must be a non-empty object");
+            }
+            const addressPattern = /^0x[a-fA-F0-9]{40}$/;
+            for (const [address, state] of Object.entries(checkpoint.markets)) {
+              if (!addressPattern.test(address)) fail("invalid market address " + address);
+              if (!state || !Number.isSafeInteger(state.cursor) || !Array.isArray(state.chunks) ||
+                  state.chunks.length === 0) fail("missing cursor/chunk history for " + address);
+              let expectedFrom = state.chunks[0].fromBlock;
+              if (!Number.isSafeInteger(expectedFrom) || expectedFrom < 1) fail("invalid first chunk for " + address);
+              for (const [index, chunk] of state.chunks.entries()) {
+                if (chunk?.complete !== true || chunk.fromBlock !== expectedFrom ||
+                    !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
+                    !Array.isArray(chunk.candidates) ||
+                    chunk.candidates.some(candidate => !addressPattern.test(candidate))) {
+                  fail("invalid or discontinuous chunk " + index + " for " + address);
+                }
+                expectedFrom = chunk.toBlock + 1;
+              }
+              if (state.cursor !== expectedFrom - 1) fail("cursor does not match completed chunks for " + address);
+            }
+            process.stdout.write("Restored checkpoint structure validated: " +
+              Object.keys(checkpoint.markets).length + " market(s), " +
+              statSync(path).size + " bytes. Scanner will verify manifest compatibility.\n");
+          '
       - name: Test archive RPC preflight
         run: node --test indexer/archive-rpc-preflight.test.mjs
       - name: Verify historical archive-state access on the configured endpoint

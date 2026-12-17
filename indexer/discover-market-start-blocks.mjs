@@ -1,4 +1,5 @@
 import { discoverMarketDeploymentBlocks } from "./market-start-blocks.js";
+import { createRpcRequester } from "./rpc-retry-policy.mjs";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const DEFAULT_RPC_URLS = [
@@ -18,46 +19,14 @@ const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
 // on that endpoint only. Mixing pruned public RPCs into the failover pool can
 // turn a valid archive setup into a false failure (missing trie node).
 const RPC_URLS = configured.length ? [...new Set(configured)] : DEFAULT_RPC_URLS;
-let endpointCursor = 0;
-let requestId = 0;
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const transient = error =>
-  /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i
-    .test(String(error));
-
-async function rpc(method, params) {
-  let lastError;
-  // Archive providers may briefly throttle long deployment-boundary scans.
-  // Retry a single verified endpoint with bounded backoff rather than falling
-  // through to a pruned public RPC or failing after only a few seconds.
-  // Each endpoint was already preflighted for historical state and logs.
-  // Two bounded passes are enough to fail over without spending minutes
-  // retrying a throttled provider for every single binary-search read.
-  const maxAttempts = Math.max(6, RPC_URLS.length * 2);
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
-        signal: AbortSignal.timeout(15000)
-      });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const payload = await response.json();
-      if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
-      if (!("result" in payload)) throw new Error(method + " returned no result");
-      return payload.result;
-    } catch (error) {
-      lastError = error;
-      if (!transient(error) || attempt === maxAttempts - 1) break;
-      const endpointRounds = Math.max(1, Math.ceil((attempt + 1) / RPC_URLS.length));
-      await sleep(Math.min(500 * 2 ** (endpointRounds - 1), 5000));
-    }
-  }
-  throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
-}
+const rpc = createRpcRequester({
+  urls: RPC_URLS,
+  // Archive endpoints commonly enforce per-second limits. Pace all discovery
+  // requests and cool down a throttled host before sending it another request.
+  minIntervalMs: 350,
+  maxAttempts: Math.max(6, RPC_URLS.length * 3),
+  timeoutMs: 15000
+});
 
 async function discoverMarkets() {
   const all = [];
