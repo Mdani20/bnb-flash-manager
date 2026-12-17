@@ -537,7 +537,12 @@ if(marketSearchInput){
  marketSearchInput.setAttribute("autocapitalize","off");
  marketSearchInput.setAttribute("spellcheck","false");
  marketSearchInput.addEventListener("pointerdown",()=>{if(!marketSearchInput.disabled&&!marketSearchInput.readOnly)marketSearchInput.focus();});
- ["input","keyup","change","search"].forEach(eventName=>marketSearchInput.addEventListener(eventName,renderMarketPrices));
+ // Keep the input editable in Electron and refresh filtering on actual text changes.
+ marketSearchInput.addEventListener("click",()=>marketSearchInput.focus());
+ marketSearchInput.addEventListener("input",renderMarketPrices);
+ marketSearchInput.addEventListener("search",renderMarketPrices);
+ marketSearchInput.addEventListener("change",renderMarketPrices);
+ marketSearchInput.addEventListener("compositionend",renderMarketPrices);
 }
 document.getElementById("marketPriceRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-favorite]");if(button)toggleFavorite(button.dataset.favorite);});
 document.getElementById("favoriteRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-unfavorite]");if(button)toggleFavorite(button.dataset.unfavorite);});
@@ -760,18 +765,18 @@ import("./native-back.bundle.js").catch(error => console.error("Native back hand
  document.getElementById("languageEnglish")?.addEventListener("click",()=>apply("en"));
  let saved="fa";try{saved=localStorage.getItem(KEY)||"fa"}catch{}
  apply(saved);
+ // Observe inserted UI only. Watching characterData here caused a feedback loop:
+ // translated text was translated back and forth on every mutation, freezing the
+ // dashboard as soon as search results or live prices re-rendered.
  const observer=new MutationObserver(records=>{
   for(const record of records){
-   if(record.type==="characterData"){
-    const node=record.target, current=String(node.nodeValue||""), trimmed=current.trim();
-    if(reverse[trimmed])originals.set(node,current.replace(trimmed,reverse[trimmed]));
-    else originals.set(node,current);
-    walk(node.parentNode);
+   for(const added of record.addedNodes||[]){
+    if(added.nodeType===Node.ELEMENT_NODE)walk(added);
+    else if(added.nodeType===Node.TEXT_NODE)walk(added.parentNode);
    }
-   for(const added of record.addedNodes||[])if(added.nodeType===Node.ELEMENT_NODE)walk(added);else if(added.nodeType===Node.TEXT_NODE)walk(added.parentNode);
   }
  });
- observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+ observer.observe(document.body,{subtree:true,childList:true,characterData:false});
 })();
 </script>
 </body>
@@ -917,4 +922,40 @@ body[data-theme="light"] :is(.muted,.market-source,.market-empty,.stat .label,.s
 }
 </style>
 
+
+<style id="final-contrast-and-search-hardening">
+/* High-contrast text that remains readable in both themes. */
+body[data-theme="dark"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
+.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
+.legend,.field label,.font-controls>span,.admin-profile-label){
+ color:#d5e1ef!important;opacity:1!important;font-weight:700!important;
+}
+body[data-theme="light"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
+.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
+.legend,.field label,.font-controls>span,.admin-profile-label){
+ color:#263d56!important;opacity:1!important;font-weight:700!important;
+}
+.market-toolbar{position:relative;z-index:20;isolation:isolate}
+#marketSearch.market-search{
+ display:block!important;position:relative!important;z-index:21!important;
+ flex:1 1 220px;min-width:180px;min-height:46px;width:auto;
+ opacity:1!important;pointer-events:auto!important;visibility:visible!important;
+ user-select:text!important;-webkit-user-select:text!important;
+ -webkit-app-region:no-drag!important;cursor:text!important;
+ color:var(--text)!important;background:var(--panel2)!important;
+ border:2px solid #7890aa!important;font-weight:700!important;
+}
+#marketSearch.market-search:focus{
+ outline:3px solid rgba(85,214,194,.3)!important;outline-offset:1px;
+ border-color:#55d6c2!important;box-shadow:0 0 0 4px rgba(85,214,194,.16)!important;
+}
+body[data-theme="light"] #marketSearch.market-search{
+ color:#17263a!important;background:#fff!important;border-color:#526b85!important;
+}
+#marketSearch::placeholder{color:#aebed1!important;opacity:1!important}
+body[data-theme="light"] #marketSearch::placeholder{color:#536980!important}
+.language-switch,.language-switch button{position:relative;z-index:3;pointer-events:auto!important}
+</style>
 </html>
