@@ -1,0 +1,57 @@
+{
+  "name": "bnb-flash-manager-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BNB Flash Manager native and desktop app wrappers",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "app:android": "cap sync android",
+    "app:ios": "cap sync ios",
+    "desktop:win": "electron-builder --win nsis",
+    "desktop:mac": "electron-builder --mac dmg",
+    "desktop:linux": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3",
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/ios": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "electron": "^37.2.6",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.mdani20.bnbflashmanager",
+    "productName": "BNB Flash Manager",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "BNB-Flash-Manager-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "artifactName": "BNB-Flash-Manager-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "artifactName": "BNB-Flash-Manager-${version}.${ext}"
+    }
+  }
+}
