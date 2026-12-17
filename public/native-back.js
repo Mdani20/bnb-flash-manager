@@ -43,7 +43,7 @@ function showExitToast() {
 
 function isDashboardHome() {
   const path = window.location.pathname.replace(/\/+$/, "");
-  const isMainDocument = path === "" || path.endsWith("/index.html");
+  const isMainDocument = !/(?:^|\\/)(?:admin|scanner)\\.html$/i.test(path) && (!/\\.html$/i.test(path) || path.endsWith("/index.html"));
   return isMainDocument && !window.location.hash;
 }
 
