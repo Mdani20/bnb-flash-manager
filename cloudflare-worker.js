@@ -272,7 +272,8 @@ export default {
     // Public, read-only bridge from the app to the separately deployed Venus indexer.
     // Candidate data is never labeled profitable by this relay.
     if (url.pathname === "/opportunity-radar" && request.method === "GET") {
-      const configured = String(env.VENUS_INDEXER_URL || "").trim().replace(/\\/+$/, "");
+      let configured = String(env.VENUS_INDEXER_URL || "").trim();
+      while (configured.endsWith("/")) configured = configured.slice(0, -1);
       if (!configured) {
         return json({
           status: "not_configured", connected: false, chainId: 56, candidates: [],
@@ -288,7 +289,8 @@ export default {
         return json({ status: "invalid_configuration", connected: false, message: error.message }, 500);
       }
       try {
-        const prefix = base.pathname.replace(/\\/$/, "");
+        let prefix = base.pathname;
+        while (prefix.endsWith("/")) prefix = prefix.slice(0, -1);
         const paths = ["/health", "/status", "/coverage", "/health-candidates?limit=10"];
         const responses = await Promise.all(paths.map(path => fetch(base.origin + prefix + path, {
           method: "GET", headers: { "accept": "application/json" }, redirect: "error"
