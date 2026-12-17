@@ -174,9 +174,28 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     throw new Error("Checkpoint manifest fingerprint does not match; refusing to mix market coverage");
   }
   checkpoint.manifestFingerprint = manifestFingerprint;
+  // The discovery job has already verified every deployment boundary against
+  // this exact finalized block. Reuse those explicit per-market proofs instead
+  // of issuing another 2 * marketCount historical eth_getCode calls immediately
+  // before scanning. Older or incomplete manifests retain live verification.
+  const deploymentProofsMatch = manifest?.status === "verified" &&
+    manifest.chainId === 56 &&
+    manifest.deploymentBoundaryMethod === "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1" &&
+    manifest.pinMethod === "finalized" &&
+    manifest.pinnedBlock === safeBlock &&
+    markets.every(market => {
+      const proof = manifest.markets.find(item => String(item?.address || "").toLowerCase() === market.address);
+      return proof &&
+        proof.verificationBlock === safeBlock &&
+        proof.codeAtDeployment === true &&
+        proof.previousBlockHasCode === false &&
+        Number.isSafeInteger(proof.deploymentBlock) &&
+        proof.deploymentBlock === market.deploymentBlock;
+    });
+
   const reports = [];
   for (const market of markets) {
-    await verifyMarketDeployment(rpc, market);
+    if (!deploymentProofsMatch) await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
     const scanStartBlock = scanStartBlocks.get(market.address);
     let cursor = scanStartBlock - 1;
