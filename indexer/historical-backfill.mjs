@@ -257,19 +257,32 @@ async function main() {
   const rpcUrl = [process.env.BSC_RPC_URLS, process.env.BSC_RPC_URL].filter(Boolean).join(",");
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
-  if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
-  const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
-  let safeBlock;
-  try {
-    const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
-    safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
-  } catch { safeBlock = NaN; }
-  if (!Number.isSafeInteger(safeBlock)) {
-    const depth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
-    safeBlock = Math.max(0, latest - depth);
-  }
-  if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
+  if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
+
+  // The discovery workflow pins the manifest to a finalized block and verifies
+  // every market's deployment boundary against that same block. Reuse that
+  // verified pin instead of asking the scan RPC for eth_blockNumber first:
+  // archive providers may serve historical state/logs while throttling head
+  // queries, and a fresh head query is unnecessary for a fixed-block backfill.
+  let safeBlock = Number.isSafeInteger(manifest.pinnedBlock) &&
+    manifest.pinMethod === "finalized" ? manifest.pinnedBlock : NaN;
+
+  // Backward-compatible fallback for manifests created before finalized pins
+  // were recorded. Do not silently use a stale/unverified manifest pin.
+  if (!Number.isSafeInteger(safeBlock)) {
+    const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
+    try {
+      const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
+      safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
+    } catch { safeBlock = NaN; }
+    if (!Number.isSafeInteger(safeBlock)) {
+      const depth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
+      safeBlock = Math.max(0, latest - depth);
+    }
+    if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
+  }
+
   const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, fromBlock, eventNames });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
