@@ -33,6 +33,8 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
  <div class="brand"><div class="brandmark">BNB</div><div><strong>FLASH MANAGER</strong><small>Venus · BNB Chain · مرکز کنترل</small></div></div>
  <nav class="nav" aria-label="ناوبری اصلی">
   <a class="active" href="#overview"><span class="ico">⌂</span>نمای کلی</a>
+  <a href="#market-prices"><span class="ico">＄</span>قیمت ارزها</a>
+  <a href="#charts"><span class="ico">▥</span>نمودارها</a>
   <a href="#opportunities"><span class="ico">◎</span>فرصت‌یاب</a>
   <a href="#profit"><span class="ico">∑</span>موتور سود</a>
   <a href="#indexer"><span class="ico">▤</span>اسکن تاریخی</a>
@@ -47,7 +49,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 <main class="main">
 <header class="top" id="overview">
  <div class="admin-profile" aria-label="پروفایل مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="انتخاب تصویر پروفایل مدیر" title="انتخاب تصویر پروفایل"><span id="adminAvatarFallback">مد</span></button><div class="admin-profile-meta"><strong>مدیر سیستم</strong><small>پروفایل مدیر</small><div class="admin-profile-actions"><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف</button></div></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
- <div><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1>مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
+ <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
  <div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
@@ -64,7 +66,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
  <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="6" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
  <div class="notice">منبع قیمت: Binance Spot public market data. قیمت‌ها مرجع بازار هستند، نه قیمت تضمین‌شدهٔ اجرای معامله یا قیمت دقیق وثیقه در Venus. نمادهای فاقد جفت معاملاتی معتبر بدون قیمت نمایش داده نمی‌شوند.</div>
 </section>
-<section class="section grid charts" aria-label="نمودارهای وضعیت پروژه">
+<section class="section grid charts" id="charts" aria-label="نمودارهای وضعیت پروژه">
  <div class="panel chartpanel">
   <div class="sectionhead"><div><h2>ترکیب وضعیت موتور</h2><p>نمای گرافیکی مراحل عملیاتی</p></div><span class="chartbadge">بدون داده زنده</span></div>
   <div class="chartbody">
@@ -353,9 +355,8 @@ function calculate(){
 ["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
 
 function showDashboardPage(page,updateHistory=true){
- const requestedPage=page;
- const requestedTarget=document.getElementById(requestedPage);
- page=(requestedPage==="overview"||!requestedTarget)?"overview":requestedPage;
+ const requestedTarget=document.getElementById(page);
+ if(page!=="overview"&&!requestedTarget)page="overview";
  const currentPage=location.hash.slice(1)||"overview";
  if(updateHistory&&page!==currentPage){
   const nextUrl=page==="overview"?location.pathname+location.search:"#"+page;
@@ -364,22 +365,23 @@ function showDashboardPage(page,updateHistory=true){
  const sections=[...document.querySelectorAll("main > .section")];
  const banner=document.querySelector(".banner"),stats=document.querySelector(".stats"),charts=document.querySelector(".charts");
  const back=document.getElementById("viewBack"),title=document.getElementById("currentPageLabel");
- const labels={overview:"نمای کلی",opportunities:"فرصت‌یابی",profit:"موتور سود",indexer:"اسکن تاریخی",rpc:"مرکز RPC",dex:"DEX و نقدشوندگی",alerts:"هشدارها",membership:"مدیریت اعضا",security:"امنیت و کنترل اجرا",profile:"پروفایل مدیر"};
- document.querySelectorAll(".nav a[href^=\"#\"]").forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});
- const target=document.getElementById(page);
- if(page==="overview"||!target){
-  sections.forEach(x=>{x.hidden=false;x.querySelectorAll(".panel").forEach(p=>p.hidden=false);});
-  [banner,stats,charts].forEach(x=>{if(x)x.hidden=false;});
+ const labels={overview:"مرکز کنترل پروژه","market-prices":"قیمت لحظه‌ای ارزها",charts:"نمودارهای پروژه",opportunities:"فرصت‌یابی",profit:"موتور سود",indexer:"اسکن تاریخی",rpc:"مرکز RPC",dex:"DEX و نقدشوندگی",alerts:"هشدارها",membership:"مدیریت اعضا",security:"امنیت و کنترل اجرا",profile:"پروفایل مدیر"};
+ document.querySelectorAll('.nav a[href^="#"]').forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});
+ if(page==="overview"){
+  sections.forEach(section=>{section.hidden=!["market-prices","modules"].includes(section.id);section.querySelectorAll(".panel").forEach(panel=>panel.hidden=false);});
+  [banner,stats,charts].forEach(el=>{if(el)el.hidden=false;});
   back.classList.remove("show");
-  window.scrollTo({top:0,behavior:"smooth"});return;
+ }else{
+  [banner,stats,charts].forEach(el=>{if(el)el.hidden=true;});
+  sections.forEach(section=>{section.hidden=true;section.querySelectorAll(".panel").forEach(panel=>panel.hidden=false);});
+  const target=document.getElementById(page),section=target?.closest(".section");
+  if(section){section.hidden=false;const directPanels=[...section.querySelectorAll(":scope > .panel")];if(target.classList.contains("panel")&&directPanels.length>1)directPanels.forEach(panel=>panel.hidden=panel!==target);}
+  back.classList.add("show");
  }
- [banner,stats,charts].forEach(x=>{if(x)x.hidden=true;});
- sections.forEach(x=>{x.hidden=true;x.querySelectorAll(".panel").forEach(p=>p.hidden=false);});
- const section=target.closest(".section");
- if(section){section.hidden=false;const panels=[...section.querySelectorAll(":scope > .panel")];if(panels.length>1)panels.forEach(p=>p.hidden=p!==target);}
- back.classList.add("show");title.textContent=labels[page]||page;
+ title.textContent=labels[page]||page;
  window.scrollTo({top:0,behavior:"smooth"});
 }
+document.getElementById("viewBack")?.addEventListener("click",()=>showDashboardPage("overview"));
 document.querySelectorAll('.nav a[href^="#"],.module[href^="#"]').forEach(link=>link.addEventListener("click",event=>{event.preventDefault();showDashboardPage(link.getAttribute("href").slice(1));}));
 window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)||"overview",false));
 
