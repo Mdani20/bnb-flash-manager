@@ -26,23 +26,36 @@ export function validateManifest(manifest) {
   });
 }
 
-let rpcRequestId = 0;
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Reuse one paced RPC client per endpoint set and fetch implementation.
+// Recreating the client for every JSON-RPC call would reset the 429 cooldown
+// and request pacing, causing long backfills to hammer a single archive provider.
+const rpcRequesterCache = new WeakMap();
+
+function getCachedRpcRequester(endpoints, fetchImpl) {
+  let byEndpointSet = rpcRequesterCache.get(fetchImpl);
+  if (!byEndpointSet) {
+    byEndpointSet = new Map();
+    rpcRequesterCache.set(fetchImpl, byEndpointSet);
+  }
+  const key = endpoints.join("\\n");
+  let rpc = byEndpointSet.get(key);
+  if (!rpc) {
+    rpc = createRpcRequester({
+      urls: endpoints,
+      fetchImpl,
+      minIntervalMs: 350,
+      maxAttempts: Math.max(2, endpoints.length * 2),
+      timeoutMs: 20000
+    });
+    byEndpointSet.set(key, rpc);
+  }
+  return rpc;
+}
 
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
   if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
-  // Use the same per-provider cooldown and paced failover as deployment discovery.
-  // In particular, a lone archive endpoint gets a real cooldown after HTTP 429
-  // rather than two near-immediate retries that repeat the same throttling.
-  const rpc = createRpcRequester({
-    urls: endpoints,
-    fetchImpl,
-    minIntervalMs: 350,
-    maxAttempts: Math.max(2, endpoints.length * 2),
-    timeoutMs: 20000
-  });
-  return rpc(method, params);
+  return getCachedRpcRequester(endpoints, fetchImpl)(method, params);
 }
 
 const hexBlock = value => "0x" + value.toString(16);
