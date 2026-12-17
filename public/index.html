@@ -24,6 +24,19 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 .top{position:relative;padding-left:190px}.top>.admin-profile{position:absolute;left:0;top:0;z-index:2;box-shadow:0 8px 24px #0005}.admin-profile{display:flex;align-items:center;gap:9px;padding:5px 8px 5px 11px;border:1px solid var(--line);border-radius:13px;background:#101d2e;min-width:158px}.admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:2px solid #55d6c2;background:linear-gradient(135deg,#1d927f,#2464b2);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;overflow:hidden;padding:0;cursor:pointer}.admin-avatar img{width:100%;height:100%;object-fit:cover}.admin-profile-meta{min-width:0;display:grid;line-height:1.5}.admin-profile-meta strong{font-size:11px;color:var(--text)}.admin-profile-meta small{font-size:9px;color:var(--muted)}.admin-profile-actions{display:flex;gap:5px}.admin-profile-actions button{border:0;background:transparent;color:var(--cyan);font-size:10px;padding:0;cursor:pointer}.admin-profile-actions button.remove{color:#ff9292}.admin-profile input{display:none}@media(max-width:760px){.top{padding-left:0;padding-top:58px}.top>.admin-profile{top:0;left:0}.admin-profile{min-width:0}.admin-profile-meta{display:none}.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-profile-actions button{font-size:9px}}
 
 .market-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.market-search{background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:9px 11px;min-width:180px;outline:none}.market-table td.price{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.market-change.up{color:var(--green)}.market-change.down{color:var(--red)}.market-source{font-size:10px;color:var(--muted)}.market-empty{padding:16px;color:var(--muted);text-align:center;font-size:12px}.market-refresh{white-space:nowrap}.favorite-star{border:1px solid #52657b;background:#17283d;color:#f2c66d;border-radius:8px;padding:4px 9px;cursor:pointer}.favorite-star.active{background:#3b321b;border-color:#9b7b34}.favorite-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:9px 2px;border-bottom:1px solid #203249;font-size:12px}.favorite-row:last-child{border-bottom:0}.favorite-price{direction:ltr;font-weight:700;font-variant-numeric:tabular-nums}.favorite-change{direction:ltr;font-size:11px}.favorite-remove{border:0;background:transparent;color:#ff9292;cursor:pointer;font-size:11px}
+/* Clearer market identity and moderately larger live prices. */
+.coin-identity{display:inline-flex;align-items:center;gap:9px;min-width:0}
+.coin-icon{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:inline-grid;place-items:center;overflow:hidden;background:linear-gradient(135deg,#254c70,#176b71);color:#fff;font-size:11px;font-weight:800;letter-spacing:-.04em}
+.coin-icon img{width:100%;height:100%;object-fit:contain;background:#fff;border-radius:50%}
+.coin-name{display:grid;gap:1px;min-width:0}
+.coin-name strong{font-size:12px;line-height:1.4}
+.coin-name .muted{font-size:10px}
+.market-table td.price{font-size:14px;font-weight:800;letter-spacing:.01em}
+.favorite-row{grid-template-columns:1fr auto auto auto}
+.favorite-price{font-size:14px;font-weight:800}
+body[data-theme="light"] .coin-icon{background:linear-gradient(135deg,#dceafa,#c9e9e5);color:#18334b}
+@media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}}
+
 
 .font-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px solid var(--line);border-radius:11px;background:#0b1928}
 .font-controls>span{font-size:10px;color:var(--muted);white-space:nowrap}
@@ -446,7 +459,7 @@ function renderMarketPrices(){
  if(count)count.textContent=favorites.length.toLocaleString("fa-IR")+" ارز";
  if(favoriteHost)favoriteHost.innerHTML=selected.length?selected.map(x=>{
   const change=Number(x.change),cls=change>0?"up":change<0?"down":"";
-  return '<div class="favorite-row"><strong>'+escapeMarketText(x.symbol)+'</strong><span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
+  return '<div class="favorite-row">'+coinIdentityHtml(x)+'<span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
  }).join(""):'<div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div>';
  const rows=marketPriceRows.filter(x=>!query||x.symbol.includes(query)||x.name.toUpperCase().includes(query));
  if(!rows.length){body.innerHTML='<tr><td colspan="6" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
@@ -455,8 +468,14 @@ function renderMarketPrices(){
   const changeText=Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—";
   const cls=Number.isFinite(change)?(change>0?"up":change<0?"down":""):"";
   const active=favorites.includes(x.symbol);
-  return '<tr><td><strong>'+escapeMarketText(x.symbol)+'</strong><div class="muted">'+escapeMarketText(x.name)+'</div></td><td class="price">'+formatUsd(x.price)+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td><td><button class="favorite-star '+(active?"active":"")+'" type="button" data-favorite="'+escapeMarketText(x.symbol)+'" aria-label="'+(active?"حذف از":"افزودن به")+' علاقه‌مندی‌ها">'+(active?"★":"☆")+'</button></td></tr>';
+  return '<tr><td>'+coinIdentityHtml(x)+'</td><td class="price">'+formatUsd(x.price)+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td><td><button class="favorite-star '+(active?"active":"")+'" type="button" data-favorite="'+escapeMarketText(x.symbol)+'" aria-label="'+(active?"حذف از":"افزودن به")+' علاقه‌مندی‌ها">'+(active?"★":"☆")+'</button></td></tr>';
  }).join("");
+}
+function coinIdentityHtml(coin){
+ const symbol=String(coin.symbol||"").toUpperCase();
+ const safe=escapeMarketText(symbol);
+ const iconUrl="https://assets.coincap.io/assets/icons/"+encodeURIComponent(symbol.toLowerCase())+"@2x.png";
+ return '<span class="coin-identity"><span class="coin-icon" aria-hidden="true">'+safe.slice(0,1)+'<img src="'+iconUrl+'" alt="" loading="lazy" onerror="this.hidden=true"></span><span class="coin-name"><strong>'+safe+'</strong><span class="muted">'+escapeMarketText(coin.name||symbol)+'</span></span></span>';
 }
 function escapeMarketText(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function refreshMarketPrices(){
