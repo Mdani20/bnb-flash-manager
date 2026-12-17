@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const html = readFileSync(resolve(root, "index.html"), "utf8");
+
+test("central dashboard exposes all requested operational sections", () => {
+  for (const id of [
+    "overview", "opportunities", "profit", "indexer", "rpc",
+    "dex", "alerts", "membership", "security"
+  ]) assert.match(html, new RegExp('id="' + id + '"'));
+});
+
+test("dashboard links to existing scanner and membership admin pages", () => {
+  assert.ok(existsSync(resolve(root, "scanner.html")));
+  assert.ok(existsSync(resolve(root, "admin.html")));
+  assert.match(html, /href="scanner\.html"/);
+  assert.match(html, /href="admin\.html"/);
+});
+
+test("live status reads only existing health, database and markets endpoints", () => {
+  assert.match(html, /getJson\("\/health"\)/);
+  assert.match(html, /getJson\("\/db-status"\)/);
+  assert.match(html, /getJson\("\/markets\?limit=100&page=0"\)/);
+});
+
+test("profit calculator requires explicit inputs for every modeled cost", () => {
+  for (const id of ["seized", "repay", "flash", "gas", "dexfee", "slippage"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(html, /val\("seized"\)-val\("repay"\)-val\("flash"\)-val\("gas"\)-val\("dexfee"\)-val\("slippage"\)/);
+});
+
+test("dashboard does not expose wallet signing or transaction submission controls", () => {
+  assert.doesNotMatch(html, /eth_sendRawTransaction|window\.ethereum|privateKey|signTransaction/i);
+  assert.match(html, /اجرای خودکار/);
+  assert.match(html, /غیرفعال/);
+});
+
+test("dashboard is responsive and marks disconnected telemetry rather than inventing metrics", () => {
+  assert.match(html, /@media\(max-width:760px\)/);
+  assert.match(html, /اتصال گزارش workflow و artifact/);
+  assert.match(html, /هیچ quote زنده‌ای/);
+});
