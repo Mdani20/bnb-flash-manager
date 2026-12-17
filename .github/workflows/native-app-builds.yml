@@ -6,6 +6,7 @@ on:
     branches:
       - "feature/central-dashboard-ui"
       - "feature/in-app-updater"
+      - "fix/windows-coin-search"
       - "fix/native-dashboard-worker-api"
       - "feature/admin-profile-avatar"
       - "feature/central-dashboard-ui"
