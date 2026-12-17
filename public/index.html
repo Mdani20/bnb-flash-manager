@@ -78,15 +78,15 @@ body[data-theme="light"] .linechart g text{fill:#52677f}
 body[data-theme="light"] .linechart rect{fill:#edf3f9;stroke:#cbd7e5}
 body[data-theme="light"] .linechart>text{fill:#344b63}
 .theme-icon-button{width:42px;min-width:42px;padding:5px;font-size:22px;line-height:1}
-.admin-profile{position:relative;min-width:0;width:58px;height:58px;padding:5px;justify-content:center}
-.admin-avatar{width:44px;height:44px;flex:0 0 44px;font-size:25px}
+.admin-profile{position:relative;min-width:0;width:76px;height:auto;min-height:58px;padding:5px;justify-content:center;flex-direction:column;gap:2px}
+.admin-avatar{width:44px;height:44px;flex:0 0 44px;font-size:25px}.admin-profile-label{font-size:11px;line-height:1.35;color:var(--muted);white-space:nowrap}
 .admin-avatar-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:20;min-width:135px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:11px;box-shadow:0 10px 28px #0003;display:grid;gap:4px}
 .admin-avatar-menu[hidden]{display:none}
 .admin-avatar-menu button{border:0;background:transparent;color:var(--text);text-align:right;padding:8px 10px;border-radius:7px;font-size:11px;cursor:pointer}
 .admin-avatar-menu button:hover{background:rgba(85,214,194,.12)}
 .admin-avatar-menu button.remove{color:#d84d58}
-body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea}
-@media(max-width:760px){.top{padding-top:16px}.top>.admin-profile{top:0;left:auto;right:0}.top{padding-right:78px}.admin-profile{width:54px;height:54px}.admin-avatar{width:42px;height:42px;flex-basis:42px}}
+body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea}body[data-theme="light"] .admin-profile-label{color:#536980}
+@media(max-width:760px){.top{padding-top:16px}.top>.admin-profile{top:0;left:auto;right:0}.top{padding-right:78px}.admin-profile{width:76px;height:auto;min-height:54px}.admin-avatar{width:42px;height:42px;flex-basis:42px}}
 </style>
 </head>
 <body>
@@ -110,7 +110,7 @@ body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea
 </aside>
 <main class="main">
 <header class="top" id="overview">
- <div class="admin-profile" aria-label="تصویر مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="افزودن تصویر مدیر" title="افزودن تصویر"><span id="adminAvatarFallback">＋</span></button><div class="admin-avatar-menu" id="adminAvatarMenu" hidden><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف تصویر</button></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+ <div class="admin-profile" aria-label="تصویر مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="افزودن تصویر مدیر" title="افزودن تصویر"><span id="adminAvatarFallback">＋</span></button><span class="admin-profile-label">مدیر سیستم</span><div class="admin-avatar-menu" id="adminAvatarMenu" hidden><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف تصویر</button></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
  <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
  <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
