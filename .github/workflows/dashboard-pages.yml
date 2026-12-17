@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "feature/central-dashboard-ui"
+      - "feature/admin-profile-avatar"
     paths:
       - "public/**"
       - ".github/workflows/dashboard-pages.yml"
