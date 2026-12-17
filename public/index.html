@@ -12,7 +12,7 @@
 <title>BNB Flash Manager | مرکز کنترل</title>
 <style>
 :root{color-scheme:dark;--bg:#08111f;--panel:#111e30;--panel2:#0d1929;--line:#263950;--text:#e9f1fc;--muted:#91a5bf;--cyan:#55d6c2;--blue:#6ca8ff;--amber:#f2c66d;--red:#ff7777;--green:#68d6a5}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#17314b 0,transparent 42%),var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;line-height:1.7}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#17314b 0,transparent 42%),var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif;line-height:1.7}
 a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}.side{position:sticky;top:0;height:100vh;padding:22px 16px;background:#0a1524;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:20px}.brand{display:flex;gap:12px;align-items:center;padding:5px 8px 18px;border-bottom:1px solid var(--line)}.brandmark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,#1d927f,#2464b2);font-weight:900;font-size:18px}.brand strong{display:block;font-size:15px;direction:ltr;text-align:right}.brand small{color:var(--muted);font-size:11px}.nav{display:grid;gap:6px}.nav a{padding:10px 12px;border-radius:10px;color:#afc0d5;font-size:13px;display:flex;gap:10px;align-items:center}.nav a:hover,.nav a.active{background:#172b42;color:#fff}.nav .ico{width:22px;text-align:center;color:var(--cyan)}.sidefoot{margin-top:auto;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:11px;color:var(--muted)}.main{min-width:0;padding:26px clamp(14px,3vw,38px) 50px;max-width:1600px;width:100%;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.eyebrow{color:var(--cyan);font-size:11px;letter-spacing:.08em}.top h1{font-size:25px;margin:2px 0 0}.top p{margin:2px 0;color:var(--muted);font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{border:1px solid var(--line);border-radius:10px;background:#17283d;color:var(--text);padding:9px 13px;cursor:pointer;font-size:12px}.btn.primary{background:#176b71;border-color:#258b89}.btn:hover{filter:brightness(1.15)}.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:11px}.dot{width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
 .banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid #5d4a28;background:#211d16;border-radius:14px;color:#ead7ac;margin-bottom:18px;font-size:12px}.banner b{color:#ffe4a6}.banner .symbol{font-size:19px}
 .grid{display:grid;gap:14px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px}.stat,.panel,.module{background:linear-gradient(180deg,#132238,#101c2d);border:1px solid var(--line);border-radius:15px}.stat{padding:16px}.stat .label{font-size:11px;color:var(--muted)}.stat .value{font-size:23px;font-weight:700;margin:6px 0 2px;direction:ltr;text-align:right}.stat .hint{font-size:10px;color:var(--muted)}.section{margin:26px 0;scroll-margin-top:20px}.sectionhead{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:12px}.sectionhead h2{font-size:17px;margin:0}.sectionhead p{font-size:11px;color:var(--muted);margin:2px 0 0}.panel{padding:17px}.two{grid-template-columns:1.2fr .8fr}.modules{grid-template-columns:repeat(4,minmax(0,1fr))}.module{padding:16px;display:flex;flex-direction:column;gap:7px;min-height:145px;transition:.15s}.module:hover{transform:translateY(-2px);border-color:#47708d}.module .glyph{font-size:21px;color:var(--cyan)}.module strong{font-size:13px}.module p{margin:0;color:var(--muted);font-size:11px}.module .state{margin-top:auto;font-size:10px;color:var(--amber)}.module .state.ready{color:var(--green)}.list{display:grid;gap:10px}.rowline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #203249;font-size:12px}.rowline:last-child{border-bottom:0}.muted{color:var(--muted)}.status{font-size:11px;color:var(--muted)}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #23354a;white-space:nowrap}th{color:#9eb2cc;font-weight:500}.tag{font-size:10px;border-radius:6px;padding:3px 7px;background:#302b1d;color:var(--amber)}.tag.good{background:#15352e;color:var(--green)}.tag.bad{background:#3b2028;color:var(--red)}
@@ -114,7 +114,7 @@ body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea
 /* Windows/Electron Persian typography: prefer native Segoe UI shaping and remove fake bold blur. */
 :root{font-synthesis:none;text-rendering:optimizeLegibility}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body,body *{font-family:"Segoe UI Variable","Segoe UI",Tahoma,Arial,sans-serif}
+body,body *{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif}
 body{font-weight:500;letter-spacing:normal;font-kerning:normal;font-feature-settings:"kern","liga","calt"}
 body :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.font-controls>span,th,td){
   font-size:12px!important;
@@ -874,7 +874,7 @@ body :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,
 .language-switch{display:inline-flex;align-items:center;gap:5px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .language-flag{min-width:38px;min-height:36px;padding:3px 7px;font-size:20px;line-height:1;border-color:transparent}
 .language-flag.active{background:#176b71;border-color:#55d6c2;box-shadow:0 0 0 1px #55d6c255}
-body[data-lang="en"]{direction:ltr;font-family:Arial,"Segoe UI",sans-serif}
+body[data-lang="en"]{direction:ltr;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif}
 body[data-lang="en"] .side{border-left:0;border-right:1px solid var(--line)}
 body[data-lang="en"] .brand strong{text-align:left}
 body[data-lang="en"] .nav a{direction:ltr;text-align:left}
@@ -977,5 +977,11 @@ body[data-theme="light"] #marketSearch.market-search{
 #marketSearch::placeholder{color:#aebed1!important;opacity:1!important}
 body[data-theme="light"] #marketSearch::placeholder{color:#536980!important}
 .language-switch,.language-switch button{position:relative;z-index:3;pointer-events:auto!important}
+</style>
+
+<style id="chatgpt-style-typography">
+/* Clean system sans-serif typography: native Segoe UI on Windows, system UI elsewhere. */
+html,body{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif!important;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;}
+body,button,input,select,textarea{font-family:inherit;}
 </style>
 </html>
