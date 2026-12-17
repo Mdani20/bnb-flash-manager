@@ -124,22 +124,26 @@ input,textarea{border-radius:10px!important;border-color:rgba(129,160,194,.28)!i
  *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
 
-/* Clean shared typography: no blanket extra-bold, synthetic strokes or text shadows. */
-html,body,button,input,select,textarea{
-  font-family:Tahoma,"Segoe UI","Noto Sans Arabic",Arial,sans-serif;
+/* Windows desktop: restore the original system font and use only a modest weight increase. */
+html.electron-windows body,
+html.electron-windows body button,
+html.electron-windows body input,
+html.electron-windows body select,
+html.electron-windows body textarea{
+  font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif;
 }
-body,body *{
-  -webkit-text-stroke:0!important;
-  text-shadow:none!important;
-  font-synthesis:none!important;
-}
-:where(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+html.electron-windows body :where(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
 .market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
 .stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
 .admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend){
-  font-weight:600;
+  font-weight:500;
 }
-:where(h1,h2,h3,h4,strong,b,.stat .value,.market-table td.price,.favorite-price,
+html.electron-windows body :where(h1,h2,h3,h4,strong,b,.stat .value,.market-table td.price,.favorite-price,
 .module strong,.sectionhead h2){
   font-weight:600;
+}
+html.electron-windows body *{
+  -webkit-text-stroke:0;
+  text-shadow:none;
+  font-synthesis:none;
 }
