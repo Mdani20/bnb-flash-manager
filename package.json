@@ -17,7 +17,8 @@
     "@capacitor/ios": "^7.4.3",
     "@capacitor/core": "^7.4.3",
     "electron": "^37.2.6",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "@capacitor/app": "^7.0.1"
   },
   "build": {
     "appId": "com.mdani20.bnbflashmanager",
