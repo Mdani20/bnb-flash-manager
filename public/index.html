@@ -47,6 +47,14 @@ body{--ui-small-text-scale:1}
 body.ui-font-scaled :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.btn,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.market-search,.chartbadge){font-size:calc(var(--ui-base-font, 12px) * var(--ui-small-text-scale))!important}
 .nav a{--ui-base-font:13px}.brand small{--ui-base-font:11px}.sidefoot{--ui-base-font:11px}.eyebrow{--ui-base-font:11px}.top p{--ui-base-font:12px}.btn{--ui-base-font:12px}.pill{--ui-base-font:11px}.banner{--ui-base-font:12px}.stat .label{--ui-base-font:11px}.stat .hint{--ui-base-font:10px}.sectionhead p{--ui-base-font:11px}.module p{--ui-base-font:11px}.module .state{--ui-base-font:10px}.rowline{--ui-base-font:12px}.status{--ui-base-font:11px}.notice{--ui-base-font:10px}.empty{--ui-base-font:12px}.market-source{--ui-base-font:10px}.market-empty{--ui-base-font:12px}.favorite-row{--ui-base-font:12px}.favorite-remove{--ui-base-font:11px}.field label{--ui-base-font:10px}.chartnote{--ui-base-font:10px}.legend{--ui-base-font:11px}.tag{--ui-base-font:10px}.admin-profile-meta small{--ui-base-font:9px}.footer{--ui-base-font:10px}.market-search{--ui-base-font:13px}.chartbadge{--ui-base-font:10px}
 @media(max-width:760px){.font-controls{width:100%;justify-content:flex-start}.font-controls>span{margin-left:auto}}
+/* Windows/Electron input hit-target and legibility hardening. */
+.market-toolbar{position:relative;z-index:4}
+.market-search{position:relative;z-index:5;pointer-events:auto!important;user-select:text!important;-webkit-user-select:text!important;-webkit-app-region:no-drag!important;cursor:text;min-height:44px}
+.market-search:focus{border-color:var(--cyan)!important;box-shadow:0 0 0 3px rgba(85,214,194,.16)}
+/* Slightly stronger weight and contrast for compact labels and helper text. */
+:is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.font-controls>span){font-weight:600}
+.muted{font-weight:500}
+body[data-theme="light"] :is(.nav a,.brand small,.sidefoot,.top p,.stat .label,.stat .hint,.sectionhead p,.module p,.rowline,.status,.notice,.market-source,.market-empty,.field label,.chartnote,.footer,.muted){color:#465d76}
 </style>
 
 <link rel="stylesheet" href="./ui.css">
@@ -135,7 +143,7 @@ body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea
  <article class="stat"><div class="label">اجرای خودکار</div><div class="value">خاموش</div><div class="hint">هیچ تراکنش یا امضایی انجام نمی‌شود</div></article>
 </section>
 <section class="section panel" id="market-prices" aria-label="قیمت لحظه‌ای ارزها">
- <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" placeholder="جست‌وجوی نماد ارز…"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
+ <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="جست‌وجوی ارز بر اساس نماد یا نام" placeholder="جست‌وجوی نماد ارز…" tabindex="0"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
  <div class="rowline"><span class="market-source" id="marketPriceSource">در حال دریافت فهرست بازارها و قیمت‌ها…</span><span class="market-source" id="marketPriceUpdated">—</span></div>
  <div class="panel" style="margin:12px 0;background:#0b1928"><div class="sectionhead"><div><h2>★ علاقه‌مندی‌ها و واچ‌لیست</h2><p>ارزهای منتخب برای رصد سریع قیمت</p></div><div class="favorite-meta"><span class="tag good" id="favoriteCount">۰ ارز</span><span class="market-source" id="favoriteLimitNote">تا ۲۰ ارز قابل انتخاب</span></div></div><div id="favoriteRows" class="list"><div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div></div></div>
  <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="6" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
@@ -524,9 +532,11 @@ async function refreshMarketPrices(){
 }
 const marketSearchInput=document.getElementById("marketSearch");
 if(marketSearchInput){
+ marketSearchInput.disabled=false;marketSearchInput.readOnly=false;
  marketSearchInput.setAttribute("autocomplete","off");
  marketSearchInput.setAttribute("autocapitalize","off");
  marketSearchInput.setAttribute("spellcheck","false");
+ marketSearchInput.addEventListener("pointerdown",()=>{if(!marketSearchInput.disabled&&!marketSearchInput.readOnly)marketSearchInput.focus();});
  ["input","keyup","change","search"].forEach(eventName=>marketSearchInput.addEventListener(eventName,renderMarketPrices));
 }
 document.getElementById("marketPriceRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-favorite]");if(button)toggleFavorite(button.dataset.favorite);});
