@@ -73,6 +73,11 @@ function makeReaders(overrides = {}) {
       return {status: "verified", blockTag, amountInRaw: "20", amountOutMinRaw: "30",
         tokenIn: collateralToken, tokenOut: debtToken, feesIncluded: true, slippageIncluded: true};
     },
+    simulateExactCallAtBlock: async args => {
+      calls.push(["simulation", args.blockTag]);
+      return {status: "simulated", success: true, chainId: 56, blockTag,
+        from: args.transaction.from, to: args.transaction.to};
+    },
     estimateTransactionGasAtBlock: async args => {
       calls.push(["gas", args.blockTag]);
       return {status: "verified", blockTag, gasLimit: "100000", maxFeePerGasWei: "3000000000",
@@ -103,8 +108,9 @@ test("composes every reader at one pinned block and keeps result non-verified/no
   assert.equal(result.verified, false);
   assert.equal(result.alertEligible, false);
   assert.equal(result.transactionSubmitted, false);
+  assert.equal(result.callSimulation.status, "simulated");
   assert.deepEqual(calls.map(c => c[0]), [
-    "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "gas", "screen"
+    "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "simulation", "gas", "screen"
   ]);
   assert.ok(calls.every(c => c[1] === blockTag));
   assert.equal(calls.find(c => c[0] === "quote")[2], "20");
@@ -137,4 +143,27 @@ test("rejects mismatched DEX path endpoints before quoting", async () => {
   assert.equal(result.status, "rejected");
   assert.match(result.rejections[0], /path endpoints/);
   assert.equal(calls.some(c => c[0] === "quote"), false);
+});
+
+
+test("rejects a reverting exact executor call before gas estimation", async () => {
+  const {readers, calls} = makeReaders({
+    simulateExactCallAtBlock: async args => {
+      calls.push(["simulation", args.blockTag]);
+      throw new Error("execution reverted: insufficient flash liquidity");
+    }
+  });
+  const result = await screenBnbCoreCandidate({
+    rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
+    collateralMarket, executor, router, allowedRouters: [router],
+    swapPath: [collateralToken, debtToken], nativeGasMarket,
+    maxFeePerGasWei: "3000000000",
+    transactionBuilder: async () => ({from: borrower, to: executor, data: "0x1234", value: "0"}),
+    readers
+  });
+  assert.equal(result.status, "rejected");
+  assert.equal(result.verified, false);
+  assert.equal(result.alertEligible, false);
+  assert.match(result.rejections[0], /insufficient flash liquidity/);
+  assert.equal(calls.some(call => call[0] === "gas"), false);
 });
