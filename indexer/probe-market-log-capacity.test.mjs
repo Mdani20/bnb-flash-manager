@@ -52,3 +52,24 @@ test("market capacity probe rejects incomplete or invalid manifests", async () =
     /verified BNB market manifest/
   );
 });
+
+
+test("market capacity probe selects the oldest verified market regardless of manifest order", async () => {
+  const later = { address: "0x2222222222222222222222222222222222222222", symbol: "vLATER", deploymentBlock: 190000 };
+  const earlier = { address: "0x3333333333333333333333333333333333333333", symbol: "vEARLIER", deploymentBlock: 1000 };
+  const result = await probeMarketLogCapacity({
+    rpcUrls: "https://rpc.example/token",
+    manifest: { ...manifest, markets: [later, earlier] },
+    probeRanges: [100000],
+    fetchImpl: async (_url, options) => {
+      const filter = JSON.parse(options.body).params[0];
+      assert.equal(Number(BigInt(filter.fromBlock)), 100001);
+      assert.equal(Number(BigInt(filter.toBlock)), 200000);
+      assert.equal(filter.address, earlier.address);
+      return { ok: true, status: 200, json: async () => ({ result: [] }) };
+    }
+  });
+  assert.equal(result.market, earlier.address);
+  assert.equal(result.deploymentBlock, 1000);
+  assert.equal(result.endpoints[0].maxRangeBlocks, 100000);
+});
