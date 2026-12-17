@@ -15,11 +15,16 @@ export async function probeMarketLogCapacity({
       !Array.isArray(manifest.markets) || !manifest.markets.length) {
     throw new Error("A verified BNB market manifest with pinnedBlock is required");
   }
-  const market = manifest.markets.find(x =>
-    /^0x[a-fA-F0-9]{40}$/.test(String(x?.address || "")) &&
-    Number.isSafeInteger(x.deploymentBlock) && x.deploymentBlock > 0 &&
-    x.deploymentBlock <= manifest.pinnedBlock
-  );
+  // Probe the oldest verified market so the requested ranges measure the
+  // broadest available historical window rather than depending on API order.
+  const market = manifest.markets
+    .filter(x =>
+      /^0x[a-fA-F0-9]{40}$/.test(String(x?.address || "")) &&
+      Number.isSafeInteger(x.deploymentBlock) && x.deploymentBlock > 0 &&
+      x.deploymentBlock <= manifest.pinnedBlock
+    )
+    .sort((a, b) => a.deploymentBlock - b.deploymentBlock ||
+      String(a.address).localeCompare(String(b.address)))[0];
   if (!market) throw new Error("Manifest contains no market with a valid deployment boundary");
   if (!Array.isArray(probeRanges) || !probeRanges.length ||
       probeRanges.some(n => !Number.isSafeInteger(n) || n < 1) ||
@@ -77,6 +82,7 @@ export async function probeMarketLogCapacity({
     pinnedBlock: manifest.pinnedBlock,
     market: market.address,
     symbol: market.symbol || "unknown",
+    deploymentBlock: market.deploymentBlock,
     topicSet: "Borrow,RepayBorrow",
     verifiedRpcUrls: verified.map(x => endpoints[results.indexOf(x)]),
     endpoints: results
