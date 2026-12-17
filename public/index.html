@@ -448,8 +448,14 @@ function toggleFavorite(symbol){
  }
  renderMarketPrices();
 }
+function normalizeMarketSearchText(value){
+ return String(value??"").normalize("NFKC").trim().toLocaleUpperCase("en-US")
+  .replace(/[يى]/g,"ی").replace(/ك/g,"ک")
+  .replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+  .replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
 function renderMarketPrices(){
- const query=(document.getElementById("marketSearch")?.value||"").trim().toUpperCase();
+ const query=normalizeMarketSearchText(document.getElementById("marketSearch")?.value||"");
  const body=document.getElementById("marketPriceRows");if(!body)return;
  const favorites=getFavorites();
  const bySymbol=new Map(marketPriceRows.map(x=>[x.symbol,x]));
@@ -461,7 +467,11 @@ function renderMarketPrices(){
   const change=Number(x.change),cls=change>0?"up":change<0?"down":"";
   return '<div class="favorite-row">'+coinIdentityHtml(x)+'<span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
  }).join(""):'<div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div>';
- const rows=marketPriceRows.filter(x=>!query||x.symbol.includes(query)||x.name.toUpperCase().includes(query));
+ const rows=marketPriceRows.filter(x=>{
+  if(!query)return true;
+  const searchable=[x.symbol,x.name,x.pair].map(normalizeMarketSearchText);
+  return searchable.some(value=>value.includes(query));
+ });
  if(!rows.length){body.innerHTML='<tr><td colspan="6" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
  body.innerHTML=rows.map(x=>{
   const change=Number(x.change);
@@ -512,7 +522,13 @@ async function refreshMarketPrices(){
   marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
  }
 }
-document.getElementById("marketSearch")?.addEventListener("input",renderMarketPrices);
+const marketSearchInput=document.getElementById("marketSearch");
+if(marketSearchInput){
+ marketSearchInput.setAttribute("autocomplete","off");
+ marketSearchInput.setAttribute("autocapitalize","off");
+ marketSearchInput.setAttribute("spellcheck","false");
+ ["input","keyup","change","search"].forEach(eventName=>marketSearchInput.addEventListener(eventName,renderMarketPrices));
+}
 document.getElementById("marketPriceRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-favorite]");if(button)toggleFavorite(button.dataset.favorite);});
 document.getElementById("favoriteRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-unfavorite]");if(button)toggleFavorite(button.dataset.unfavorite);});
 
