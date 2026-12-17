@@ -22,6 +22,8 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 @media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{padding:12px}.stat .value{font-size:19px}.modules{grid-template-columns:1fr 1fr}.module{padding:12px;min-height:150px}.formgrid{grid-template-columns:1fr}}
 .charts{grid-template-columns:1fr 1.35fr;margin:18px 0 22px}.chartpanel{min-height:250px}.chartbody{display:flex;align-items:center;gap:20px;min-height:170px}.donut{width:150px;height:150px;flex:0 0 150px;position:relative}.donut svg{width:100%;height:100%;transform:rotate(-90deg)}.donut .center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.donut .center strong{font-size:22px}.donut .center small{font-size:10px;color:var(--muted)}.legend{display:grid;gap:9px;font-size:11px;flex:1}.legend span{display:flex;align-items:center;gap:8px;color:#b7c7da}.swatch{width:8px;height:8px;border-radius:50%;display:inline-block}.linechart{width:100%;height:170px;display:block}.chartnote{font-size:10px;color:var(--muted);margin-top:8px}.chartbadge{font-size:10px;color:var(--amber);border:1px solid #59492c;border-radius:99px;padding:3px 8px;white-space:nowrap}@media(max-width:760px){.charts{grid-template-columns:1fr}.chartbody{gap:12px}.donut{width:125px;height:125px;flex-basis:125px}}
 .admin-profile{display:flex;align-items:center;gap:9px;padding:5px 8px 5px 11px;border:1px solid var(--line);border-radius:13px;background:#101d2e;min-width:158px}.admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:2px solid #55d6c2;background:linear-gradient(135deg,#1d927f,#2464b2);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;overflow:hidden;padding:0;cursor:pointer}.admin-avatar img{width:100%;height:100%;object-fit:cover}.admin-profile-meta{min-width:0;display:grid;line-height:1.5}.admin-profile-meta strong{font-size:11px;color:var(--text)}.admin-profile-meta small{font-size:9px;color:var(--muted)}.admin-profile-actions{display:flex;gap:5px}.admin-profile-actions button{border:0;background:transparent;color:var(--cyan);font-size:10px;padding:0;cursor:pointer}.admin-profile-actions button.remove{color:#ff9292}.admin-profile input{display:none}@media(max-width:760px){.admin-profile{min-width:0}.admin-profile-meta{display:none}.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-profile-actions button{font-size:9px}}
+
+.market-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.market-search{background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:9px 11px;min-width:180px;outline:none}.market-table td.price{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.market-change.up{color:var(--green)}.market-change.down{color:var(--red)}.market-source{font-size:10px;color:var(--muted)}.market-empty{padding:16px;color:var(--muted);text-align:center;font-size:12px}.market-refresh{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -52,6 +54,12 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
  <article class="stat"><div class="label">بازارهای ذخیره‌شده در D1</div><div class="value" id="marketMetric">—</div><div class="hint" id="marketHint">منبع: دیتابیس پروژه</div></article>
  <article class="stat"><div class="label">فرصت‌های تأییدشده</div><div class="value">۰</div><div class="hint">تا زمان اثبات سود خالص، فرصت تأییدشده ثبت نمی‌شود</div></article>
  <article class="stat"><div class="label">اجرای خودکار</div><div class="value">خاموش</div><div class="hint">هیچ تراکنش یا امضایی انجام نمی‌شود</div></article>
+</section>
+<section class="section panel" id="market-prices" aria-label="قیمت لحظه‌ای ارزها">
+ <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" placeholder="جست‌وجوی نماد ارز…"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
+ <div class="rowline"><span class="market-source" id="marketPriceSource">در حال دریافت فهرست بازارها و قیمت‌ها…</span><span class="market-source" id="marketPriceUpdated">—</span></div>
+ <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="5" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
+ <div class="notice">منبع قیمت: Binance Spot public market data. قیمت‌ها مرجع بازار هستند، نه قیمت تضمین‌شدهٔ اجرای معامله یا قیمت دقیق وثیقه در Venus. نمادهای فاقد جفت معاملاتی معتبر بدون قیمت نمایش داده نمی‌شوند.</div>
 </section>
 <section class="section grid charts" aria-label="نمودارهای وضعیت پروژه">
  <div class="panel chartpanel">
@@ -257,6 +265,64 @@ async function refreshAll(){
  }else if(db.status==="rejected"){setText("marketHint","اطلاعات بازار در دسترس نیست");}
  button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
 }
+const MARKET_PRICE_API = "https://data-api.binance.vision/api/v3/ticker/24hr";
+let marketPriceRows = [];
+let marketPriceBusy = false;
+function formatUsd(value){
+ const n=Number(value);if(!Number.isFinite(n))return "—";
+ return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?8:4});
+}
+function formatVolume(value){
+ const n=Number(value);if(!Number.isFinite(n))return "—";
+ return "$"+n.toLocaleString("en-US",{maximumFractionDigits:0});
+}
+function renderMarketPrices(){
+ const query=(document.getElementById("marketSearch")?.value||"").trim().toUpperCase();
+ const body=document.getElementById("marketPriceRows");if(!body)return;
+ const rows=marketPriceRows.filter(x=>!query||x.symbol.includes(query)||x.name.toUpperCase().includes(query));
+ if(!rows.length){body.innerHTML='<tr><td colspan="5" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
+ body.innerHTML=rows.map(x=>{
+  const change=Number(x.change);
+  const changeText=Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—";
+  const cls=Number.isFinite(change)?(change>0?"up":change<0?"down":""):"";
+  return '<tr><td><strong>'+escapeMarketText(x.symbol)+'</strong><div class="muted">'+escapeMarketText(x.name)+'</div></td><td class="price">'+formatUsd(x.price)+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td></tr>';
+ }).join("");
+}
+function escapeMarketText(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function refreshMarketPrices(){
+ if(marketPriceBusy)return;marketPriceBusy=true;
+ const button=document.getElementById("marketRefresh");if(button){button.disabled=true;button.textContent="در حال دریافت…";}
+ const source=document.getElementById("marketPriceSource");
+ try{
+  const markets=await getJson("/markets?limit=100&page=0");
+  const symbols=[...new Set((markets.markets||[]).map(m=>String(m.symbol||"").trim().toUpperCase()).filter(s=>/^[A-Z0-9]{2,15}$/.test(s)&&s!=="UNKNOWN"&&!s.startsWith("V")))];
+  const response=await fetch(MARKET_PRICE_API,{cache:"no-store",headers:{accept:"application/json"}});
+  if(!response.ok)throw new Error("Price API HTTP "+response.status);
+  const tickers=await response.json();
+  if(!Array.isArray(tickers))throw new Error("Invalid price response");
+  const byPair=new Map(tickers.map(t=>[t.symbol,t]));
+  const btc=byPair.get("BTCUSDT");
+  marketPriceRows=symbols.map(symbol=>{
+   const candidates=[symbol+"USDT",symbol+"USDC",symbol+"BUSD"];
+   let pair=candidates.find(p=>byPair.has(p)),ticker=pair?byPair.get(pair):null;
+   if(!ticker&&byPair.has(symbol+"BTC")&&btc){pair=symbol+"BTC";ticker=byPair.get(pair);return {symbol,name:symbol,price:Number(ticker.lastPrice)*Number(btc.lastPrice),change:Number(ticker.priceChangePercent)+Number(btc.priceChangePercent),volume:Number(ticker.quoteVolume)*Number(btc.lastPrice),pair};}
+   if(!ticker)return null;
+   const divisor=pair.endsWith("USDC")?1:1;
+   return {symbol,name:symbol,price:Number(ticker.lastPrice)*divisor,change:Number(ticker.priceChangePercent),volume:Number(ticker.quoteVolume),pair};
+  }).filter(x=>x&&Number.isFinite(x.price)&&x.price>0).sort((a,b)=>a.symbol.localeCompare(b.symbol));
+  renderMarketPrices();
+  if(source)source.textContent="منبع: Binance Spot · "+marketPriceRows.length+" نماد دارای جفت معاملاتی";
+  setText("marketPriceUpdated","آخرین دریافت: "+new Date().toLocaleTimeString("fa-IR"));
+ }catch(error){
+  if(source)source.textContent="دریافت قیمت زنده ناموفق بود: "+String(error.message||error);
+  const body=document.getElementById("marketPriceRows");
+  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="5" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
+ }finally{
+  marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
+ }
+}
+document.getElementById("marketSearch")?.addEventListener("input",renderMarketPrices);
+
 function calculate(){
  const val=id=>Math.max(0,Number(document.getElementById(id).value)||0);
  const net=val("seized")-val("repay")-val("flash")-val("gas")-val("dexfee")-val("slippage");
@@ -286,7 +352,7 @@ function showDashboardPage(page){
 document.querySelectorAll('.nav a[href^="#"],.module[href^="#"]').forEach(link=>link.addEventListener("click",event=>{event.preventDefault();showDashboardPage(link.getAttribute("href").slice(1));}));
 window.addEventListener("hashchange",()=>showDashboardPage(location.hash.slice(1)||"overview"));
 
-setupAdminAvatar();refreshAll();calculate();showDashboardPage(location.hash.slice(1)||"overview");
+setupAdminAvatar();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview");
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
 </script>
 </body>
