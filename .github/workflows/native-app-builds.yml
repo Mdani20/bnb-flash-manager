@@ -9,7 +9,7 @@ on:
       - "fix/windows-coin-search"
       - "fix/native-dashboard-worker-api"
       - "feature/admin-profile-avatar"
-      - "feature/central-dashboard-ui"
+      - "feature/commercial-membership-checkout"
     paths:
       - "package.json"
       - "capacitor.config.json"
