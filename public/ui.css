@@ -124,20 +124,22 @@ input,textarea{border-radius:10px!important;border-color:rgba(129,160,194,.28)!i
  *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
 
-/* Readability pass: strengthen compact labels, metadata and helper copy. */
+/* Clean shared typography: no blanket extra-bold, synthetic strokes or text shadows. */
+html,body,button,input,select,textarea{
+  font-family:Tahoma,"Segoe UI","Noto Sans Arabic",Arial,sans-serif;
+}
+body,body *{
+  -webkit-text-stroke:0!important;
+  text-shadow:none!important;
+  font-synthesis:none!important;
+}
 :where(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
 .market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
 .stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
 .admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend){
-  font-weight:700!important;
-  text-shadow:0 0 .01px currentColor;
+  font-weight:600;
 }
-:where(small,.hint,.label,.muted,.meta,.subtitle,.status,.market-source,.market-empty,
-.module p,.stat .label,.stat .hint,.sectionhead p,.top p,.footer,.chartnote,.legend){
-  color:#b9c9dc;
+:where(h1,h2,h3,h4,strong,b,.stat .value,.market-table td.price,.favorite-price,
+.module strong,.sectionhead h2){
+  font-weight:600;
 }
-.market-source,.admin-profile-meta small{color:#b9c9dc!important}
-/* Requested extra-bold typography across shared dashboard modules. */
-body,body *{font-weight:800!important}
-/* Clean medium-bold typography without outlines or shadows. */
-body,body *{font-weight:700!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-synthesis:none!important}
