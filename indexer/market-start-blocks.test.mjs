@@ -74,3 +74,24 @@ test("rejects unsafe concurrency and invalid addresses", async () => {
     /Concurrency/
   );
 });
+
+test("runs market boundary discovery with a bounded two-request worker pool", async () => {
+  let active = 0;
+  let peak = 0;
+  const rpc = async (_method, [_address, blockTag]) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    active--;
+    return Number(BigInt(blockTag)) >= 8 ? "0x6001" : "0x";
+  };
+  const markets = [1, 2, 3, 4].map(n => ({
+    address: "0x" + String(n).padStart(40, "0"),
+    symbol: "v" + n
+  }));
+  const result = await discoverMarketDeploymentBlocks({
+    rpc, markets, latestBlock: 16, concurrency: 2
+  });
+  assert.equal(result.length, 4);
+  assert.equal(peak, 2);
+});
