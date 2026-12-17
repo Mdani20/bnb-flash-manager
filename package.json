@@ -1,13 +1,13 @@
 {
   "name": "bnb-flash-manager-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "BNB Flash Manager native and desktop app wrappers",
   "main": "desktop/main.cjs",
   "scripts": {
     "app:android": "cap sync android",
     "app:ios": "cap sync ios",
-    "desktop:win": "electron-builder --win nsis --publish never",
+    "desktop:win": "electron-builder --win nsis",
     "desktop:mac": "electron-builder --mac dmg --publish never",
     "desktop:linux": "electron-builder --linux AppImage --publish never",
     "build:native-back": "esbuild public/native-back.js --bundle --format=esm --platform=browser --outfile=public/native-back.bundle.js"
@@ -20,8 +20,7 @@
     "electron": "^37.2.6",
     "electron-builder": "^26.0.12",
     "@capacitor/app": "^7.0.1",
-    "esbuild": "^0.25.5",
-    "electron-updater": "^6.6.2"
+    "esbuild": "^0.25.5"
   },
   "build": {
     "appId": "com.mdani20.bnbflashmanager",
@@ -65,5 +64,8 @@
         "releaseType": "release"
       }
     ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
   }
 }
