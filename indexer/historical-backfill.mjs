@@ -2,6 +2,7 @@ import { readFile, writeFile, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
+import { createRpcRequester } from "./rpc-retry-policy.mjs";
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
@@ -31,36 +32,17 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
   if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
-  let lastError;
-  const endpointErrors = [];
-  // Rotate across providers quickly; do not spend the 45-minute job retrying one
-  // throttled or pruned endpoint while the historical checkpoint barely advances.
-  const maxAttempts = Math.max(2, endpoints.length * 2);
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const endpoint = endpoints[attempt % endpoints.length];
-    try {
-      const response = await fetchImpl(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params }),
-        // A stalled provider must not hold the sequential backfill indefinitely.
-        signal: AbortSignal.timeout(20000)
-      });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const payload = await response.json();
-      if (payload.error) throw new Error(method + " RPC error: " + (payload.error.message || JSON.stringify(payload.error)));
-      if (!("result" in payload)) throw new Error(method + " returned no result");
-      return payload.result;
-    } catch (error) {
-      lastError = error;
-      endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
-      if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
-      const retryAfter = Number(error?.retryAfterSeconds || 0);
-      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** Math.floor(attempt / endpoints.length), 8000)));
-    }
-  }
-  throw new Error(method + " failed across configured RPC endpoints: " +
-    (endpointErrors.join(" | ") || String(lastError)));
+  // Use the same per-provider cooldown and paced failover as deployment discovery.
+  // In particular, a lone archive endpoint gets a real cooldown after HTTP 429
+  // rather than two near-immediate retries that repeat the same throttling.
+  const rpc = createRpcRequester({
+    urls: endpoints,
+    fetchImpl,
+    minIntervalMs: 350,
+    maxAttempts: Math.max(2, endpoints.length * 2),
+    timeoutMs: 20000
+  });
+  return rpc(method, params);
 }
 
 const hexBlock = value => "0x" + value.toString(16);
