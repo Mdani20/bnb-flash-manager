@@ -129,6 +129,222 @@ body.ui-font-scaled :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.btn,.pill
 }
 body :is(.stat .value,.top h1,.sectionhead h2,.module strong,.coin-name strong,.market-table td.price,.favorite-price){font-weight:700!important;text-shadow:none!important}
 </style>
+<style>
+/* Mobile native-app header layout: keep profile and controls from overlapping. */
+@media(max-width:760px){
+ .top{padding-left:0;padding-right:78px;padding-top:16px;}
+ .top>.admin-profile{left:auto;right:0;top:0;}
+ .font-controls{width:100%;justify-content:flex-start;}
+ .font-controls>span{margin-left:auto;}
+ .font-controls .btn{min-height:38px;min-width:38px;}
+ .top .actions{width:100%;}
+}
+@media(max-width:420px){
+ .font-controls{gap:5px;padding:6px;}
+ .font-controls .btn{padding:5px 7px;min-width:36px;}
+ .font-controls output{min-width:38px;}
+}
+</style>
+
+<style>
+/* Fix clipped coin artwork: keep the fallback glyph underneath one contained image. */
+.coin-icon{position:relative;isolation:isolate;overflow:hidden}
+.coin-icon img{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);object-fit:contain;border-radius:50%;background:#fff}
+.coin-icon img[hidden]{display:none!important}
+/* Keep the avatar image in the circular button instead of a clipped implicit grid row. */
+.admin-avatar{position:relative;isolation:isolate}
+.admin-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+/* On narrow screens the avatar menu opens inward and stays inside the viewport. */
+@media(max-width:760px){
+ .top>.admin-profile{left:auto;right:0;overflow:visible}
+ .admin-profile{overflow:visible}
+ .admin-avatar-menu{left:auto;right:0;top:calc(100% + 8px);width:min(180px,calc(100vw - 32px));min-width:0;max-width:calc(100vw - 32px);box-sizing:border-box}
+ .admin-avatar-menu button{width:100%;white-space:normal;text-align:right;overflow-wrap:anywhere}
+}
+@media(max-width:360px){
+ .admin-avatar-menu{width:calc(100vw - 24px);max-width:calc(100vw - 24px)}
+}
+</style>
+
+<style>
+/* Mobile readability: strengthen compact text in Android and narrow layouts. */
+@media(max-width:760px){
+ :where(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+ .market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
+ .stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
+ .admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend){
+   font-weight:700!important;
+   text-shadow:0 0 .01px currentColor;
+ }
+ :where(small,.hint,.label,.muted,.meta,.subtitle,.status,.market-source,.market-empty,
+ .module p,.stat .label,.stat .hint,.sectionhead p,.top p,.footer,.chartnote,.legend){
+   color:#b9c9dc!important;
+ }
+ .market-source,.admin-profile-meta small{color:#b9c9dc!important}
+}
+</style>
+
+
+<style id="readability-language-fix">
+/* Strong, visible small-text weight across desktop and Android. */
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
+.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
+.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
+.font-controls>span,.admin-profile-label,.market-search,.favorite-remove){
+  font-weight:700!important;
+  -webkit-text-stroke:.16px currentColor;
+  font-synthesis:weight;
+}
+body :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,
+.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,
+.field label,.admin-profile-meta small,.sidefoot){color:var(--muted)}
+.language-switch{display:inline-flex;align-items:center;gap:5px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.language-flag{min-width:38px;min-height:36px;padding:3px 7px;font-size:20px;line-height:1;border-color:transparent}
+.language-flag.active{background:#176b71;border-color:#55d6c2;box-shadow:0 0 0 1px #55d6c255}
+body[data-lang="en"]{direction:ltr;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif}
+body[data-lang="en"] .side{border-left:0;border-right:1px solid var(--line)}
+body[data-lang="en"] .brand strong{text-align:left}
+body[data-lang="en"] .nav a{direction:ltr;text-align:left}
+body[data-lang="en"] td,body[data-lang="en"] th{text-align:left}
+body[data-lang="en"] .stat .value,body[data-lang="en"] .market-table td.price{text-align:left}
+body[data-lang="en"] .top{direction:ltr}
+body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
+body[data-lang="en"] .top{padding-left:190px;padding-right:22px}
+body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
+body[data-lang="en"] .admin-avatar-menu button{text-align:left}
+body[data-lang="en"] .market-toolbar{direction:ltr}
+body[data-lang="en"] .favorite-row{direction:ltr}
+body[data-lang="en"] .font-controls{direction:ltr}
+@media(max-width:760px){
+ body[data-lang="en"] .top{padding-left:78px;padding-right:0}
+ body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
+ body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
+ body[data-lang="en"] .side{border-right:0}
+ body[data-lang="en"] .nav{direction:ltr}
+ body[data-lang="en"] .font-controls{direction:ltr}
+}
+
+</style>
+<style id="strong-small-type-v2">
+/* Make compact labels and secondary text visibly heavier without enlarging them. */
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
+.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
+.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
+.font-controls>span,.admin-profile-label,.market-search,.favorite-remove,
+button,.nav a,.pill,.chip,.metric-label,.table-note,.help-text,.description) {
+  font-weight:800!important;
+  -webkit-text-stroke:.28px currentColor!important;
+  text-shadow:0 0 .18px currentColor;
+}
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,
+.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,
+.sidefoot,.notice,.chartnote,.legend,.field label,.help-text,.description) {
+  color:var(--muted);
+  opacity:1!important;
+}
+</style>
+
+<style id="final-language-contrast-fix">
+/* Explicit language controls: visible text labels, not emoji-only icons. */
+.language-switch{display:inline-flex!important;align-items:center;gap:6px;padding:5px 7px!important;min-height:42px;flex-wrap:nowrap}
+.language-caption{font-size:12px!important;font-weight:800!important;color:var(--text)!important;white-space:nowrap}
+.language-switch .language-flag{display:inline-flex!important;align-items:center;justify-content:center;min-width:54px!important;min-height:34px!important;padding:5px 9px!important;font-size:12px!important;font-weight:800!important;color:var(--text)!important;border:1px solid #7890aa!important;background:#1a3048!important;white-space:nowrap}
+.language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#62e4d0!important}
+body[data-theme="light"] .language-caption{color:#17263a!important}
+body[data-theme="light"] .language-switch .language-flag{background:#fff!important;color:#17263a!important;border-color:#72869d!important}
+body[data-theme="light"] .language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#087f78!important}
+/* Raise actual foreground contrast for secondary/background copy in both themes. */
+body[data-theme="dark"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
+ color:#d0dced!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
+}
+body[data-theme="light"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
+ color:#344b63!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
+}
+@media(max-width:760px){
+ .top .actions{display:flex!important;align-items:center;gap:7px;flex-wrap:wrap}
+ .language-switch{width:auto!important;max-width:100%;order:0}
+ .language-caption{display:none}
+ .language-switch .language-flag{min-width:50px!important}
+}
+</style>
+
+
+<style id="final-contrast-and-search-hardening">
+/* High-contrast text that remains readable in both themes. */
+body[data-theme="dark"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
+.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
+.legend,.field label,.font-controls>span,.admin-profile-label){
+ color:#d5e1ef!important;opacity:1!important;font-weight:700!important;
+}
+body[data-theme="light"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
+.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
+.legend,.field label,.font-controls>span,.admin-profile-label){
+ color:#263d56!important;opacity:1!important;font-weight:700!important;
+}
+.market-toolbar{position:relative;z-index:20;isolation:isolate}
+#marketSearch.market-search{
+ display:block!important;position:relative!important;z-index:21!important;
+ flex:1 1 220px;min-width:180px;min-height:46px;width:auto;
+ opacity:1!important;pointer-events:auto!important;visibility:visible!important;
+ user-select:text!important;-webkit-user-select:text!important;
+ -webkit-app-region:no-drag!important;cursor:text!important;
+ color:var(--text)!important;background:var(--panel2)!important;
+ border:2px solid #7890aa!important;font-weight:700!important;
+}
+#marketSearch.market-search:focus{
+ outline:3px solid rgba(85,214,194,.3)!important;outline-offset:1px;
+ border-color:#55d6c2!important;box-shadow:0 0 0 4px rgba(85,214,194,.16)!important;
+}
+body[data-theme="light"] #marketSearch.market-search{
+ color:#17263a!important;background:#fff!important;border-color:#526b85!important;
+}
+#marketSearch::placeholder{color:#aebed1!important;opacity:1!important}
+body[data-theme="light"] #marketSearch::placeholder{color:#536980!important}
+.language-switch,.language-switch button{position:relative;z-index:3;pointer-events:auto!important}
+</style>
+
+<style id="chatgpt-style-typography">
+/* Clean system sans-serif typography: native Segoe UI on Windows, system UI elsewhere. */
+html,body{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif!important;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;}
+body,button,input,select,textarea{font-family:inherit;}
+</style>
+
+<style id="final-weight-800-mobile-language">
+/* Requested final typography weight: consistent extra-bold text throughout the dashboard. */
+body,body *{font-weight:800!important}
+/* Keep language selection visible as a separate control on narrow/mobile screens. */
+.top .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top .actions .language-switch{display:inline-flex!important;flex:0 0 auto;visibility:visible!important;opacity:1!important;position:relative;z-index:30}
+@media(max-width:760px){
+ .top .actions{width:100%;justify-content:flex-start;}
+ .top .actions .language-switch{order:-1;margin:0 0 4px 0;}
+ .top .actions .language-flag{min-width:58px!important;min-height:40px!important;font-size:13px!important;}
+}
+</style>
+
+<style id="clean-bold-typography">
+/* Clean medium-bold type: no synthetic outlines, strokes, or text shadows. */
+body,body *{font-weight:700!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-synthesis:none!important}
+</style>
+
+<style id="final-clean-typography">
+/* Windows: use native Tahoma for Persian glyphs; Android falls back to its native sans font. */
+html,body,body *{font-family:Tahoma,"Segoe UI","Noto Sans Arabic",Arial,sans-serif!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-synthesis:none!important}
+body,body *{font-weight:400!important}
+:is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,.market-table td.price,.favorite-price,.module strong,.sectionhead h2,.profile-large){font-weight:600!important}
+:is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.btn,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.font-controls>span,.admin-profile-label,th,td,.market-search,.language-switch .language-flag){font-weight:600!important}
+.language-switch{display:inline-flex!important;visibility:visible!important;opacity:1!important;align-items:center;gap:6px;flex-wrap:nowrap}
+.language-switch .language-flag{display:inline-flex!important;min-width:48px!important;min-height:38px!important;align-items:center;justify-content:center;font-size:13px!important;font-weight:600!important}
+@media(max-width:760px){
+ .top .actions{display:flex!important;width:100%!important;align-items:center;justify-content:flex-start!important;flex-wrap:wrap!important}
+ .top .actions .language-switch{display:inline-flex!important;visibility:visible!important;opacity:1!important;order:-1;flex:0 0 auto;margin:0 0 6px 0}
+ .top .actions .language-flag{min-width:54px!important;min-height:40px!important}
+}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -800,205 +1016,3 @@ import("./native-back.bundle.js").catch(error => console.error("Native back hand
 })();
 </script>
 </body>
-
-<style>
-/* Mobile native-app header layout: keep profile and controls from overlapping. */
-@media(max-width:760px){
- .top{padding-left:0;padding-right:78px;padding-top:16px;}
- .top>.admin-profile{left:auto;right:0;top:0;}
- .font-controls{width:100%;justify-content:flex-start;}
- .font-controls>span{margin-left:auto;}
- .font-controls .btn{min-height:38px;min-width:38px;}
- .top .actions{width:100%;}
-}
-@media(max-width:420px){
- .font-controls{gap:5px;padding:6px;}
- .font-controls .btn{padding:5px 7px;min-width:36px;}
- .font-controls output{min-width:38px;}
-}
-</style>
-
-<style>
-/* Fix clipped coin artwork: keep the fallback glyph underneath one contained image. */
-.coin-icon{position:relative;isolation:isolate;overflow:hidden}
-.coin-icon img{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);object-fit:contain;border-radius:50%;background:#fff}
-.coin-icon img[hidden]{display:none!important}
-/* Keep the avatar image in the circular button instead of a clipped implicit grid row. */
-.admin-avatar{position:relative;isolation:isolate}
-.admin-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
-/* On narrow screens the avatar menu opens inward and stays inside the viewport. */
-@media(max-width:760px){
- .top>.admin-profile{left:auto;right:0;overflow:visible}
- .admin-profile{overflow:visible}
- .admin-avatar-menu{left:auto;right:0;top:calc(100% + 8px);width:min(180px,calc(100vw - 32px));min-width:0;max-width:calc(100vw - 32px);box-sizing:border-box}
- .admin-avatar-menu button{width:100%;white-space:normal;text-align:right;overflow-wrap:anywhere}
-}
-@media(max-width:360px){
- .admin-avatar-menu{width:calc(100vw - 24px);max-width:calc(100vw - 24px)}
-}
-</style>
-
-<style>
-/* Mobile readability: strengthen compact text in Android and narrow layouts. */
-@media(max-width:760px){
- :where(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
- .market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
- .stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
- .admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend){
-   font-weight:700!important;
-   text-shadow:0 0 .01px currentColor;
- }
- :where(small,.hint,.label,.muted,.meta,.subtitle,.status,.market-source,.market-empty,
- .module p,.stat .label,.stat .hint,.sectionhead p,.top p,.footer,.chartnote,.legend){
-   color:#b9c9dc!important;
- }
- .market-source,.admin-profile-meta small{color:#b9c9dc!important}
-}
-</style>
-
-
-<style id="readability-language-fix">
-/* Strong, visible small-text weight across desktop and Android. */
-body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
-.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
-.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
-.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
-.font-controls>span,.admin-profile-label,.market-search,.favorite-remove){
-  font-weight:700!important;
-  -webkit-text-stroke:.16px currentColor;
-  font-synthesis:weight;
-}
-body :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,
-.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,
-.field label,.admin-profile-meta small,.sidefoot){color:var(--muted)}
-.language-switch{display:inline-flex;align-items:center;gap:5px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
-.language-flag{min-width:38px;min-height:36px;padding:3px 7px;font-size:20px;line-height:1;border-color:transparent}
-.language-flag.active{background:#176b71;border-color:#55d6c2;box-shadow:0 0 0 1px #55d6c255}
-body[data-lang="en"]{direction:ltr;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif}
-body[data-lang="en"] .side{border-left:0;border-right:1px solid var(--line)}
-body[data-lang="en"] .brand strong{text-align:left}
-body[data-lang="en"] .nav a{direction:ltr;text-align:left}
-body[data-lang="en"] td,body[data-lang="en"] th{text-align:left}
-body[data-lang="en"] .stat .value,body[data-lang="en"] .market-table td.price{text-align:left}
-body[data-lang="en"] .top{direction:ltr}
-body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
-body[data-lang="en"] .top{padding-left:190px;padding-right:22px}
-body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
-body[data-lang="en"] .admin-avatar-menu button{text-align:left}
-body[data-lang="en"] .market-toolbar{direction:ltr}
-body[data-lang="en"] .favorite-row{direction:ltr}
-body[data-lang="en"] .font-controls{direction:ltr}
-@media(max-width:760px){
- body[data-lang="en"] .top{padding-left:78px;padding-right:0}
- body[data-lang="en"] .top>.admin-profile{left:0;right:auto}
- body[data-lang="en"] .admin-avatar-menu{left:0;right:auto}
- body[data-lang="en"] .side{border-right:0}
- body[data-lang="en"] .nav{direction:ltr}
- body[data-lang="en"] .font-controls{direction:ltr}
-}
-
-</style>
-<style id="strong-small-type-v2">
-/* Make compact labels and secondary text visibly heavier without enlarging them. */
-body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
-.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
-.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
-.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
-.font-controls>span,.admin-profile-label,.market-search,.favorite-remove,
-button,.nav a,.pill,.chip,.metric-label,.table-note,.help-text,.description) {
-  font-weight:800!important;
-  -webkit-text-stroke:.28px currentColor!important;
-  text-shadow:0 0 .18px currentColor;
-}
-body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,
-.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,
-.sidefoot,.notice,.chartnote,.legend,.field label,.help-text,.description) {
-  color:var(--muted);
-  opacity:1!important;
-}
-</style>
-
-<style id="final-language-contrast-fix">
-/* Explicit language controls: visible text labels, not emoji-only icons. */
-.language-switch{display:inline-flex!important;align-items:center;gap:6px;padding:5px 7px!important;min-height:42px;flex-wrap:nowrap}
-.language-caption{font-size:12px!important;font-weight:800!important;color:var(--text)!important;white-space:nowrap}
-.language-switch .language-flag{display:inline-flex!important;align-items:center;justify-content:center;min-width:54px!important;min-height:34px!important;padding:5px 9px!important;font-size:12px!important;font-weight:800!important;color:var(--text)!important;border:1px solid #7890aa!important;background:#1a3048!important;white-space:nowrap}
-.language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#62e4d0!important}
-body[data-theme="light"] .language-caption{color:#17263a!important}
-body[data-theme="light"] .language-switch .language-flag{background:#fff!important;color:#17263a!important;border-color:#72869d!important}
-body[data-theme="light"] .language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#087f78!important}
-/* Raise actual foreground contrast for secondary/background copy in both themes. */
-body[data-theme="dark"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
- color:#d0dced!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
-}
-body[data-theme="light"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
- color:#344b63!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
-}
-@media(max-width:760px){
- .top .actions{display:flex!important;align-items:center;gap:7px;flex-wrap:wrap}
- .language-switch{width:auto!important;max-width:100%;order:0}
- .language-caption{display:none}
- .language-switch .language-flag{min-width:50px!important}
-}
-</style>
-
-
-<style id="final-contrast-and-search-hardening">
-/* High-contrast text that remains readable in both themes. */
-body[data-theme="dark"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
-.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
-.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
-.legend,.field label,.font-controls>span,.admin-profile-label){
- color:#d5e1ef!important;opacity:1!important;font-weight:700!important;
-}
-body[data-theme="light"] :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
-.market-source,.market-empty,.favorite-change,.module p,.module .state,.stat .label,.stat .hint,
-.sectionhead p,.top p,.sidefoot,.footer,.rowline,.admin-profile-meta small,th,.notice,.chartnote,
-.legend,.field label,.font-controls>span,.admin-profile-label){
- color:#263d56!important;opacity:1!important;font-weight:700!important;
-}
-.market-toolbar{position:relative;z-index:20;isolation:isolate}
-#marketSearch.market-search{
- display:block!important;position:relative!important;z-index:21!important;
- flex:1 1 220px;min-width:180px;min-height:46px;width:auto;
- opacity:1!important;pointer-events:auto!important;visibility:visible!important;
- user-select:text!important;-webkit-user-select:text!important;
- -webkit-app-region:no-drag!important;cursor:text!important;
- color:var(--text)!important;background:var(--panel2)!important;
- border:2px solid #7890aa!important;font-weight:700!important;
-}
-#marketSearch.market-search:focus{
- outline:3px solid rgba(85,214,194,.3)!important;outline-offset:1px;
- border-color:#55d6c2!important;box-shadow:0 0 0 4px rgba(85,214,194,.16)!important;
-}
-body[data-theme="light"] #marketSearch.market-search{
- color:#17263a!important;background:#fff!important;border-color:#526b85!important;
-}
-#marketSearch::placeholder{color:#aebed1!important;opacity:1!important}
-body[data-theme="light"] #marketSearch::placeholder{color:#536980!important}
-.language-switch,.language-switch button{position:relative;z-index:3;pointer-events:auto!important}
-</style>
-
-<style id="chatgpt-style-typography">
-/* Clean system sans-serif typography: native Segoe UI on Windows, system UI elsewhere. */
-html,body{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif!important;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;}
-body,button,input,select,textarea{font-family:inherit;}
-</style>
-
-<style id="final-weight-800-mobile-language">
-/* Requested final typography weight: consistent extra-bold text throughout the dashboard. */
-body,body *{font-weight:800!important}
-/* Keep language selection visible as a separate control on narrow/mobile screens. */
-.top .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.top .actions .language-switch{display:inline-flex!important;flex:0 0 auto;visibility:visible!important;opacity:1!important;position:relative;z-index:30}
-@media(max-width:760px){
- .top .actions{width:100%;justify-content:flex-start;}
- .top .actions .language-switch{order:-1;margin:0 0 4px 0;}
- .top .actions .language-flag{min-width:58px!important;min-height:40px!important;font-size:13px!important;}
-}
-</style>
-</html>
-<style id="clean-bold-typography">
-/* Clean medium-bold type: no synthetic outlines, strokes, or text shadows. */
-body,body *{font-weight:700!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-synthesis:none!important}
-</style>
