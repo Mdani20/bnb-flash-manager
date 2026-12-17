@@ -98,8 +98,11 @@ test("dashboard has persistent controls to enlarge and reduce small text", () =>
 test("dashboard supports persistent light and dark themes with sun and moon controls", () => {
   assert.match(html, /id="themeToggle"/);
   assert.match(html, /id="themeIcon"/);
-  assert.match(html, /☀️/);
-  assert.match(html, /🌙/);
+  assert.match(html, /selected==="dark"\?"☀":"☾"/);
+  assert.match(html, /class="btn theme-icon-button" id="themeToggle"/);
+  assert.doesNotMatch(html, /id="themeLabel"/);
+  assert.match(html, /High-contrast light theme/);
+  assert.match(html, /body\[data-theme="light"\] \.top\{/);
   assert.match(html, /body\[data-theme="light"\]/);
   assert.match(html, /const THEME_KEY="bnbfm_dashboard_theme_v1"/);
   assert.match(html, /localStorage\.setItem\(THEME_KEY/);
@@ -143,11 +146,16 @@ test("dashboard navigation updates the active module state", () => {
 
 
 
-test("admin avatar is pinned to the top-left of the dashboard header", () => {
+test("admin avatar is an add-first image control with change and remove actions after upload", () => {
   assert.ok(html.includes('<header class="top" id="overview">\n <div class="admin-profile"'));
-  assert.ok(html.includes(".top>.admin-profile{position:absolute;left:0;top:0"));
-  assert.ok(html.includes(".top{position:relative;padding-left:190px}"));
-  assert.ok(html.includes("@media(max-width:760px){.top{padding-left:0;padding-top:58px}"));
+  assert.match(html, /id="adminAvatarFallback">＋/);
+  assert.match(html, /id="adminAvatarMenu" hidden/);
+  assert.match(html, /id="chooseAdminAvatar"/);
+  assert.match(html, /id="removeAdminAvatar"/);
+  assert.match(html, /if\(!hasImage\)\{openAdminAvatarPicker\(\);return;\}/);
+  assert.match(html, /menu\.hidden=!menu\.hidden/);
+  assert.doesNotMatch(html, /مدیر سیستم/);
+  assert.match(html, /\.admin-profile\{position:relative;min-width:0;width:58px/);
 });
 
 test("homepage keeps live prices, charts and module cards visible while hiding module detail pages", () => {
