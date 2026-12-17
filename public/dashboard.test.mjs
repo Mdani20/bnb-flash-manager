@@ -114,7 +114,7 @@ test("dashboard navigation updates the active module state", () => {
 test("admin avatar is pinned to the top-left of the dashboard header", () => {
   assert.ok(html.includes('<header class="top" id="overview">\n <div class="admin-profile"'));
   assert.ok(html.includes(".top>.admin-profile{position:absolute;left:0;top:0"));
-  assert.ok(html.includes(".top{padding-left:190px}"));
+  assert.ok(html.includes(".top{position:relative;padding-left:190px}"));
   assert.ok(html.includes("@media(max-width:760px){.top{padding-left:0;padding-top:58px}"));
 });
 
