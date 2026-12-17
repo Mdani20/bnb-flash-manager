@@ -39,7 +39,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
     urls: endpoints,
     fetchImpl,
     minIntervalMs: 350,
-    maxAttempts: Math.max(4, endpoints.length * 4),
+    maxAttempts: Math.max(4, endpoints.length * 2),
     timeoutMs: 20000
   });
   return rpc(method, params);
