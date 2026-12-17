@@ -109,6 +109,26 @@ body[data-theme="light"] .linechart>text{fill:#344b63}
 body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea}body[data-theme="light"] .admin-profile-label{color:#536980}
 @media(max-width:760px){.top{padding-top:16px}.top>.admin-profile{top:0;left:auto;right:0}.top{padding-right:78px}.admin-profile{width:76px;height:auto;min-height:54px}.admin-avatar{width:42px;height:42px;flex-basis:42px}}
 </style>
+
+<style id="windows-persian-font-quality-fix">
+/* Windows/Electron Persian typography: prefer native Segoe UI shaping and remove fake bold blur. */
+:root{font-synthesis:none;text-rendering:optimizeLegibility}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body,body *{font-family:"Segoe UI Variable","Segoe UI",Tahoma,Arial,sans-serif}
+body{font-weight:500;letter-spacing:normal;font-kerning:normal;font-feature-settings:"kern","liga","calt"}
+body :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.font-controls>span,th,td){
+  font-size:12px!important;
+  font-weight:600!important;
+  line-height:1.85;
+  text-shadow:none!important;
+}
+body :is(.nav a,.btn,.market-search,.market-refresh,.font-controls output,.favorite-remove){font-size:13px!important}
+body .stat .hint,body .module p,body .sectionhead p,body .top p,body .market-source,body .notice,body .chartnote,body .footer,body .field label{font-size:12px!important}
+body.ui-font-scaled :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.btn,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.market-search,.chartbadge,th,td){
+  font-size:max(12px,calc(var(--ui-base-font,12px)*var(--ui-small-text-scale)))!important;
+}
+body :is(.stat .value,.top h1,.sectionhead h2,.module strong,.coin-name strong,.market-table td.price,.favorite-price){font-weight:700!important;text-shadow:none!important}
+</style>
 </head>
 <body>
 <div class="shell">
