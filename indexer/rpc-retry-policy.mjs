@@ -85,6 +85,13 @@ export function createRpcRequester({
         return payload.result;
       } catch (error) {
         errors.push(new URL(endpoint).host + ": " + String(error).slice(0,180));
+        // Missing historical trie state is a provider-local capability failure,
+        // not a reason to abort while another configured archive endpoint may work.
+        if (isPermanentlyUnavailableRpcError(error)) {
+          if (endpoints.length === 1 || attempt === maxAttempts - 1) break;
+          cooldownUntil.set(endpoint, Date.now() + 60000);
+          continue;
+        }
         if (!isTransientRpcError(error) || attempt === maxAttempts - 1) break;
         if (!cooldownUntil.get(endpoint) || cooldownUntil.get(endpoint) < Date.now()) {
           cooldownUntil.set(endpoint, Date.now() + Math.min(1000 * (2 ** attempt), 10000));
