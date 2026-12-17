@@ -9,7 +9,8 @@
     "app:ios": "cap sync ios",
     "desktop:win": "electron-builder --win nsis --publish never",
     "desktop:mac": "electron-builder --mac dmg --publish never",
-    "desktop:linux": "electron-builder --linux AppImage --publish never"
+    "desktop:linux": "electron-builder --linux AppImage --publish never",
+    "build:native-back": "esbuild public/native-back.js --bundle --format=esm --platform=browser --outfile=public/native-back.bundle.js"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
@@ -17,7 +18,9 @@
     "@capacitor/ios": "^7.4.3",
     "@capacitor/core": "^7.4.3",
     "electron": "^37.2.6",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "@capacitor/app": "^7.0.1",
+    "esbuild": "^0.25.5"
   },
   "build": {
     "appId": "com.mdani20.bnbflashmanager",

@@ -16,11 +16,50 @@
 a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}.side{position:sticky;top:0;height:100vh;padding:22px 16px;background:#0a1524;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:20px}.brand{display:flex;gap:12px;align-items:center;padding:5px 8px 18px;border-bottom:1px solid var(--line)}.brandmark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,#1d927f,#2464b2);font-weight:900;font-size:18px}.brand strong{display:block;font-size:15px;direction:ltr;text-align:right}.brand small{color:var(--muted);font-size:11px}.nav{display:grid;gap:6px}.nav a{padding:10px 12px;border-radius:10px;color:#afc0d5;font-size:13px;display:flex;gap:10px;align-items:center}.nav a:hover,.nav a.active{background:#172b42;color:#fff}.nav .ico{width:22px;text-align:center;color:var(--cyan)}.sidefoot{margin-top:auto;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:11px;color:var(--muted)}.main{min-width:0;padding:26px clamp(14px,3vw,38px) 50px;max-width:1600px;width:100%;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.eyebrow{color:var(--cyan);font-size:11px;letter-spacing:.08em}.top h1{font-size:25px;margin:2px 0 0}.top p{margin:2px 0;color:var(--muted);font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{border:1px solid var(--line);border-radius:10px;background:#17283d;color:var(--text);padding:9px 13px;cursor:pointer;font-size:12px}.btn.primary{background:#176b71;border-color:#258b89}.btn:hover{filter:brightness(1.15)}.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:11px}.dot{width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
 .banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid #5d4a28;background:#211d16;border-radius:14px;color:#ead7ac;margin-bottom:18px;font-size:12px}.banner b{color:#ffe4a6}.banner .symbol{font-size:19px}
 .grid{display:grid;gap:14px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px}.stat,.panel,.module{background:linear-gradient(180deg,#132238,#101c2d);border:1px solid var(--line);border-radius:15px}.stat{padding:16px}.stat .label{font-size:11px;color:var(--muted)}.stat .value{font-size:23px;font-weight:700;margin:6px 0 2px;direction:ltr;text-align:right}.stat .hint{font-size:10px;color:var(--muted)}.section{margin:26px 0;scroll-margin-top:20px}.sectionhead{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:12px}.sectionhead h2{font-size:17px;margin:0}.sectionhead p{font-size:11px;color:var(--muted);margin:2px 0 0}.panel{padding:17px}.two{grid-template-columns:1.2fr .8fr}.modules{grid-template-columns:repeat(4,minmax(0,1fr))}.module{padding:16px;display:flex;flex-direction:column;gap:7px;min-height:145px;transition:.15s}.module:hover{transform:translateY(-2px);border-color:#47708d}.module .glyph{font-size:21px;color:var(--cyan)}.module strong{font-size:13px}.module p{margin:0;color:var(--muted);font-size:11px}.module .state{margin-top:auto;font-size:10px;color:var(--amber)}.module .state.ready{color:var(--green)}.list{display:grid;gap:10px}.rowline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #203249;font-size:12px}.rowline:last-child{border-bottom:0}.muted{color:var(--muted)}.status{font-size:11px;color:var(--muted)}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #23354a;white-space:nowrap}th{color:#9eb2cc;font-weight:500}.tag{font-size:10px;border-radius:6px;padding:3px 7px;background:#302b1d;color:var(--amber)}.tag.good{background:#15352e;color:var(--green)}.tag.bad{background:#3b2028;color:var(--red)}
-.formgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.field label{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}.field input{width:100%;background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:10px;outline:none}.field input:focus{border-color:var(--cyan)}.resultbox{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-top:14px;padding:13px;background:#0a1726;border:1px solid var(--line);border-radius:11px}.resultbox strong{font-size:22px;direction:ltr}.notice{font-size:10px;color:var(--muted);margin-top:10px}.empty{padding:20px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #344b63;border-radius:10px}.footer{border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:10px;margin-top:32px}
+.formgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.field label{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}.field input{width:100%;background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:10px;outline:none}.field input:focus{border-color:var(--cyan)}.resultbox{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-top:14px;padding:13px;background:#0a1726;border:1px solid var(--line);border-radius:11px}.resultbox strong{font-size:22px;direction:ltr}.notice{font-size:10px;color:var(--muted);margin-top:10px}.empty{padding:20px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #344b63;border-radius:10px}.view-back{display:none;margin:0 0 16px}.view-back.show{display:flex}.section[hidden],.panel[hidden],.stat[hidden],.banner[hidden]{display:none!important}.profile-card{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.profile-large{width:88px;height:88px;flex:0 0 88px;border-radius:50%;overflow:hidden;border:3px solid var(--cyan);display:grid;place-items:center;background:linear-gradient(135deg,#1d927f,#2464b2);font-size:27px;font-weight:800}.profile-large img{width:100%;height:100%;object-fit:cover}.footer{border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:10px;margin-top:32px}
 @media(max-width:1100px){.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.shell{display:block}.side{position:relative;height:auto;padding:12px;border-left:0;border-bottom:1px solid var(--line)}.brand{padding-bottom:10px}.nav{display:flex;overflow:auto}.nav a{white-space:nowrap;padding:8px 10px}.sidefoot{display:none}.main{padding:18px 13px 35px}.top{align-items:flex-start;flex-direction:column}.top h1{font-size:21px}.two{grid-template-columns:1fr}.formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{padding:12px}.stat .value{font-size:19px}.modules{grid-template-columns:1fr 1fr}.module{padding:12px;min-height:150px}.formgrid{grid-template-columns:1fr}}
 .charts{grid-template-columns:1fr 1.35fr;margin:18px 0 22px}.chartpanel{min-height:250px}.chartbody{display:flex;align-items:center;gap:20px;min-height:170px}.donut{width:150px;height:150px;flex:0 0 150px;position:relative}.donut svg{width:100%;height:100%;transform:rotate(-90deg)}.donut .center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.donut .center strong{font-size:22px}.donut .center small{font-size:10px;color:var(--muted)}.legend{display:grid;gap:9px;font-size:11px;flex:1}.legend span{display:flex;align-items:center;gap:8px;color:#b7c7da}.swatch{width:8px;height:8px;border-radius:50%;display:inline-block}.linechart{width:100%;height:170px;display:block}.chartnote{font-size:10px;color:var(--muted);margin-top:8px}.chartbadge{font-size:10px;color:var(--amber);border:1px solid #59492c;border-radius:99px;padding:3px 8px;white-space:nowrap}@media(max-width:760px){.charts{grid-template-columns:1fr}.chartbody{gap:12px}.donut{width:125px;height:125px;flex-basis:125px}}
+.top{position:relative;padding-left:190px}.top>.admin-profile{position:absolute;left:0;top:0;z-index:2;box-shadow:0 8px 24px #0005}.admin-profile{display:flex;align-items:center;gap:9px;padding:5px 8px 5px 11px;border:1px solid var(--line);border-radius:13px;background:#101d2e;min-width:158px}.admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:2px solid #55d6c2;background:linear-gradient(135deg,#1d927f,#2464b2);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;overflow:hidden;padding:0;cursor:pointer}.admin-avatar img{width:100%;height:100%;object-fit:cover}.admin-profile-meta{min-width:0;display:grid;line-height:1.5}.admin-profile-meta strong{font-size:11px;color:var(--text)}.admin-profile-meta small{font-size:9px;color:var(--muted)}.admin-profile-actions{display:flex;gap:5px}.admin-profile-actions button{border:0;background:transparent;color:var(--cyan);font-size:10px;padding:0;cursor:pointer}.admin-profile-actions button.remove{color:#ff9292}.admin-profile input{display:none}@media(max-width:760px){.top{padding-left:0;padding-top:58px}.top>.admin-profile{top:0;left:0}.admin-profile{min-width:0}.admin-profile-meta{display:none}.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-profile-actions button{font-size:9px}}
+
+.market-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.market-search{background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:9px 11px;min-width:180px;outline:none}.market-table td.price{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.market-change.up{color:var(--green)}.market-change.down{color:var(--red)}.market-source{font-size:10px;color:var(--muted)}.market-empty{padding:16px;color:var(--muted);text-align:center;font-size:12px}.market-refresh{white-space:nowrap}.favorite-star{border:1px solid #52657b;background:#17283d;color:#f2c66d;border-radius:8px;padding:4px 9px;cursor:pointer}.favorite-star.active{background:#3b321b;border-color:#9b7b34}.favorite-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:9px 2px;border-bottom:1px solid #203249;font-size:12px}.favorite-row:last-child{border-bottom:0}.favorite-price{direction:ltr;font-weight:700;font-variant-numeric:tabular-nums}.favorite-change{direction:ltr;font-size:11px}.favorite-remove{border:0;background:transparent;color:#ff9292;cursor:pointer;font-size:11px}
+
+.font-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px solid var(--line);border-radius:11px;background:#0b1928}
+.font-controls>span{font-size:10px;color:var(--muted);white-space:nowrap}
+.font-controls .btn{min-height:32px;padding:4px 9px;font-size:12px}
+.font-controls output{min-width:42px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums;color:var(--cyan)}
+.favorite-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+body{--ui-small-text-scale:1}
+body.ui-font-scaled :is(.nav a,.brand small,.sidefoot,.eyebrow,.top p,.btn,.pill,.banner,.stat .label,.stat .hint,.sectionhead p,.module p,.module .state,.rowline,.status,.notice,.empty,.market-source,.market-empty,.favorite-row,.favorite-remove,.field label,.chartnote,.legend,.tag,.admin-profile-meta small,.footer,.market-search,.chartbadge){font-size:calc(var(--ui-base-font, 12px) * var(--ui-small-text-scale))!important}
+.nav a{--ui-base-font:13px}.brand small{--ui-base-font:11px}.sidefoot{--ui-base-font:11px}.eyebrow{--ui-base-font:11px}.top p{--ui-base-font:12px}.btn{--ui-base-font:12px}.pill{--ui-base-font:11px}.banner{--ui-base-font:12px}.stat .label{--ui-base-font:11px}.stat .hint{--ui-base-font:10px}.sectionhead p{--ui-base-font:11px}.module p{--ui-base-font:11px}.module .state{--ui-base-font:10px}.rowline{--ui-base-font:12px}.status{--ui-base-font:11px}.notice{--ui-base-font:10px}.empty{--ui-base-font:12px}.market-source{--ui-base-font:10px}.market-empty{--ui-base-font:12px}.favorite-row{--ui-base-font:12px}.favorite-remove{--ui-base-font:11px}.field label{--ui-base-font:10px}.chartnote{--ui-base-font:10px}.legend{--ui-base-font:11px}.tag{--ui-base-font:10px}.admin-profile-meta small{--ui-base-font:9px}.footer{--ui-base-font:10px}.market-search{--ui-base-font:13px}.chartbadge{--ui-base-font:10px}
+@media(max-width:760px){.font-controls{width:100%;justify-content:flex-start}.font-controls>span{margin-left:auto}}
+</style>
+
+<link rel="stylesheet" href="./ui.css">
+<style>
+/* User-selectable light theme */
+body[data-theme="light"]{color-scheme:light;--bg:#f2f6fb;--panel:#ffffff;--panel2:#edf3f9;--line:#d4deea;--text:#17263a;--muted:#5d7189;background:radial-gradient(ellipse at 80% -20%,#dceafa 0,transparent 42%),var(--bg);color:var(--text)}
+body[data-theme="light"] .side{background:#e8eff7;border-color:var(--line)}
+body[data-theme="light"] .nav a{color:#405570}
+body[data-theme="light"] .nav a:hover,body[data-theme="light"] .nav a.active{background:#d5e4f4;color:#14263b}
+body[data-theme="light"] .stat,body[data-theme="light"] .panel,body[data-theme="light"] .module{background:#fff;border-color:var(--line);color:var(--text)}
+body[data-theme="light"] .btn,body[data-theme="light"] .admin-profile,body[data-theme="light"] .font-controls{background:#e7eef7;color:#1b2d43;border-color:var(--line)}
+body[data-theme="light"] .field input,body[data-theme="light"] .market-search{background:#fff;color:#17263a;border-color:#c3d0df}
+body[data-theme="light"] .resultbox,body[data-theme="light"] .sidefoot,body[data-theme="light"] .font-controls{background:#edf3f9;border-color:var(--line)}
+body[data-theme="light"] td,body[data-theme="light"] th,body[data-theme="light"] .rowline,body[data-theme="light"] .favorite-row{border-color:#e0e7ef}
+body[data-theme="light"] th,body[data-theme="light"] .legend span{color:#52677f}
+body[data-theme="light"] .banner{background:#fff7e6;border-color:#e8d29e;color:#70531c}
+body[data-theme="light"] .banner b{color:#65470f}
+body[data-theme="light"] .favorite-star{background:#edf3f9;color:#8a6410;border-color:#c6d2df}
+body[data-theme="light"] .favorite-star.active{background:#fff1c9;border-color:#d6b45b}
+body[data-theme="light"] .tag{background:#fff1d4;color:#805d17}
+body[data-theme="light"] .tag.good{background:#e0f5eb;color:#176b4a}
+body[data-theme="light"] .tag.bad{background:#fde7e7;color:#a33a3a}
+body[data-theme="light"] .nav .ico{color:#087d78}
+body[data-theme="light"] .module:hover{border-color:#7b9dbd}
+body[data-theme="light"] .admin-profile{box-shadow:0 8px 24px #23364a22}
+body[data-theme="light"] .market-source,body[data-theme="light"] .muted{color:#61758d}
 </style>
 </head>
 <body>
@@ -29,6 +68,8 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
  <div class="brand"><div class="brandmark">BNB</div><div><strong>FLASH MANAGER</strong><small>Venus · BNB Chain · مرکز کنترل</small></div></div>
  <nav class="nav" aria-label="ناوبری اصلی">
   <a class="active" href="#overview"><span class="ico">⌂</span>نمای کلی</a>
+  <a href="#market-prices"><span class="ico">＄</span>قیمت ارزها</a>
+  <a href="#charts"><span class="ico">▥</span>نمودارها</a>
   <a href="#opportunities"><span class="ico">◎</span>فرصت‌یاب</a>
   <a href="#profit"><span class="ico">∑</span>موتور سود</a>
   <a href="#indexer"><span class="ico">▤</span>اسکن تاریخی</a>
@@ -36,13 +77,15 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
   <a href="#alerts"><span class="ico">♧</span>هشدارها</a>
   <a href="#membership"><span class="ico">♙</span>اعضا</a>
   <a href="#security"><span class="ico">⛨</span>امنیت</a>
+  <a href="#profile"><span class="ico">◉</span>پروفایل مدیر</a>
  </nav>
  <div class="sidefoot">حالت عملیاتی: فقط خواندنی<br>اجرای تراکنش: غیرفعال<br>شبکه هدف: BNB Smart Chain (56)</div>
 </aside>
 <main class="main">
 <header class="top" id="overview">
- <div><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1>مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
- <div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+ <div class="admin-profile" aria-label="پروفایل مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="انتخاب تصویر پروفایل مدیر" title="انتخاب تصویر پروفایل"><span id="adminAvatarFallback">مد</span></button><div class="admin-profile-meta"><strong>مدیر سیستم</strong><small>پروفایل مدیر</small><div class="admin-profile-actions"><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف</button></div></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+ <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
+ <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn" id="themeToggle" type="button" aria-label="تغییر پوسته" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀️</span><span id="themeLabel">حالت روشن</span></button><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
 <section class="grid stats">
@@ -51,7 +94,14 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
  <article class="stat"><div class="label">فرصت‌های تأییدشده</div><div class="value">۰</div><div class="hint">تا زمان اثبات سود خالص، فرصت تأییدشده ثبت نمی‌شود</div></article>
  <article class="stat"><div class="label">اجرای خودکار</div><div class="value">خاموش</div><div class="hint">هیچ تراکنش یا امضایی انجام نمی‌شود</div></article>
 </section>
-<section class="section grid charts" aria-label="نمودارهای وضعیت پروژه">
+<section class="section panel" id="market-prices" aria-label="قیمت لحظه‌ای ارزها">
+ <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" placeholder="جست‌وجوی نماد ارز…"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
+ <div class="rowline"><span class="market-source" id="marketPriceSource">در حال دریافت فهرست بازارها و قیمت‌ها…</span><span class="market-source" id="marketPriceUpdated">—</span></div>
+ <div class="panel" style="margin:12px 0;background:#0b1928"><div class="sectionhead"><div><h2>★ علاقه‌مندی‌ها و واچ‌لیست</h2><p>ارزهای منتخب برای رصد سریع قیمت</p></div><div class="favorite-meta"><span class="tag good" id="favoriteCount">۰ ارز</span><span class="market-source" id="favoriteLimitNote">تا ۲۰ ارز قابل انتخاب</span></div></div><div id="favoriteRows" class="list"><div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div></div></div>
+ <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="6" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
+ <div class="notice">منبع قیمت: Binance Spot public market data. قیمت‌ها مرجع بازار هستند، نه قیمت تضمین‌شدهٔ اجرای معامله یا قیمت دقیق وثیقه در Venus. نمادهای فاقد جفت معاملاتی معتبر بدون قیمت نمایش داده نمی‌شوند.</div>
+</section>
+<section class="section grid charts" id="charts" aria-label="نمودارهای وضعیت پروژه">
  <div class="panel chartpanel">
   <div class="sectionhead"><div><h2>ترکیب وضعیت موتور</h2><p>نمای گرافیکی مراحل عملیاتی</p></div><span class="chartbadge">بدون داده زنده</span></div>
   <div class="chartbody">
@@ -77,7 +127,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 <section class="section" id="modules">
  <div class="sectionhead"><div><h2>ماژول‌های اصلی</h2><p>دسترسی یکپارچه از همین آدرس</p></div><span class="tag good">پنل مرکزی</span></div>
  <div class="grid modules">
-  <a class="module" href="scanner.html"><span class="glyph">◎</span><strong>Opportunity Scanner</strong><p>کشف Borrower و بررسی Shortfall حساب‌ها</p><span class="state ready">اسکنر موجود · Read-only</span></a>
+  <a class="module" href="#opportunities"><span class="glyph">◎</span><strong>Opportunity Scanner</strong><p>کشف Borrower و بررسی Shortfall حساب‌ها</p><span class="state ready">اسکنر موجود · Read-only</span></a>
   <a class="module" href="#profit"><span class="glyph">∑</span><strong>Profit Engine</strong><p>محاسبه سود تخمینی پس از هزینه‌ها</p><span class="state ready">ماشین‌حساب محلی فعال</span></a>
   <a class="module" href="#indexer"><span class="glyph">▤</span><strong>Historical Indexer</strong><p>پوشش رویدادها، checkpoint و بک‌فیل</p><span class="state">اتصال گزارش زنده در انتظار</span></a>
   <a class="module" href="#rpc"><span class="glyph">⌁</span><strong>RPC Control Center</strong><p>سلامت endpointها و خطاهای شبکه</p><span class="state">نمایش telemetry در انتظار</span></a>
@@ -89,11 +139,13 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 </section>
 <section class="section grid two">
  <div class="panel" id="opportunities">
-  <div class="sectionhead"><div><h2>فرصت‌های لیکوییدیشن</h2><p>فقط فرصت‌هایی نمایش داده می‌شوند که همه بررسی‌های لازم را گذرانده باشند.</p></div><a class="btn" href="scanner.html">باز کردن اسکنر</a></div>
-  <div class="empty">در حال حاضر هیچ فرصت سودآور و قابل اجرای تأییدشده‌ای ثبت نشده است.<br>Shortfall به‌تنهایی اثبات‌کننده سود یا امکان اجرای لیکوییدیشن نیست.</div>
-  <div class="rowline"><span>حساب‌های تاریخی شناسایی‌شده</span><span class="tag">در انتظار گزارش بک‌فیل</span></div>
-  <div class="rowline"><span>وضعیت بدهی و وثیقه هم‌بلاک</span><span class="tag">نیازمند تکمیل/تأیید</span></div>
-  <div class="rowline"><span>ارزیابی امکان لیکوییدیشن</span><span class="tag">پس از اعتبارسنجی</span></div>
+  <div class="sectionhead"><div><h2>فرصت‌یاب Venus</h2><p>دادهٔ واقعی فقط از اسکنر read-only و در بلاک ثابت نمایش داده می‌شود.</p></div><a class="btn" href="scanner.html">باز کردن اسکنر کامل</a><button class="btn" type="button" id="refreshOpportunityBtn">بروزرسانی اسکن</button></div>
+  <div class="empty" id="opportunityConnection" role="status" aria-live="polite">وضعیت اتصال موتور فرصت‌یاب در حال بررسی است…</div>
+  <div class="rowline"><span>کاندیداهای بدهی + وثیقه + Shortfall</span><strong id="opportunityCandidateCount">—</strong></div>
+  <div class="rowline"><span>بلاک ارزیابی</span><strong id="opportunityBlock">—</strong></div>
+  <div class="rowline"><span>پوشش تاریخی ایندکسر</span><strong id="opportunityCoverage">—</strong></div>
+  <div id="opportunityCandidateList" class="list"><div class="rowline"><span>فهرست کاندیداها</span><span class="tag">در انتظار اتصال</span></div></div>
+  <div class="notice">Shortfall به‌تنهایی فرصت سودآور نیست. تا پیش از بررسی مجوز Liquidator، مقدار قابل بازپرداخت، وثیقهٔ قابل برداشت، مسیر DEX، گس و شبیه‌سازی تراکنش، هیچ موردی «قابل اجرا» یا «سودآور» اعلام نمی‌شود.</div>
  </div>
  <div class="panel" id="risk">
   <div class="sectionhead"><div><h2>دروازه‌های تأیید فرصت</h2><p>یک فرصت تنها پس از عبور از همه مراحل معتبر است.</p></div></div>
@@ -172,11 +224,15 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
   </div>
  </div>
 </section>
+<section class="section panel" id="profile" hidden>
+ <div class="sectionhead"><div><h2>پروفایل مدیر</h2><p>تنظیم تصویر و نمایه محلی مدیر در همین دستگاه</p></div><span class="tag good">پروفایل محلی</span></div>
+ <div class="profile-card"><div class="profile-large" id="profileLargeAvatar">مد</div><div><strong>مدیر سیستم</strong><p class="muted">تصویر پروفایل در حافظه همین مرورگر یا نصب برنامه ذخیره می‌شود و به سرور ارسال نمی‌شود.</p><button class="btn primary" type="button" onclick="openAdminAvatarPicker()">انتخاب یا بارگذاری تصویر</button> <button class="btn" type="button" onclick="document.getElementById('removeAdminAvatar').click()">حذف تصویر</button></div></div>
+</section>
 <footer class="footer">BNB Flash Manager · داشبورد مرکزی · داده‌های زنده فقط از endpointهای موجود Worker خوانده می‌شوند. هیچ تراکنش یا تغییری در D1 از این صفحه انجام نمی‌شود.</footer>
 </main>
 </div>
 <script>
-const API_BASE = "";
+const API_BASE = "https://purple-resonance-8bf6.mohsendani20.workers.dev";
 async function getJson(path){
  const response=await fetch(API_BASE+path,{cache:"no-store",headers:{"accept":"application/json"}});
  const body=await response.json().catch(()=>({}));
@@ -184,13 +240,108 @@ async function getJson(path){
  return body;
 }
 function setText(id,value){const el=document.getElementById(id);if(el)el.textContent=value;}
+const ADMIN_AVATAR_KEY = "bnbfm_admin_avatar_v1";
+function renderAdminAvatar(dataUrl){
+ const avatar=document.getElementById("adminAvatar");
+ const fallback=document.getElementById("adminAvatarFallback");
+ if(!avatar||!fallback)return;
+ const previous=avatar.querySelector("img");
+ if(previous)previous.remove();
+ const large=document.getElementById("profileLargeAvatar");if(large){large.replaceChildren();if(dataUrl){const big=document.createElement("img");big.alt="تصویر پروفایل مدیر";big.src=dataUrl;large.appendChild(big);}else{large.textContent="مد";}}
+ if(dataUrl){const img=document.createElement("img");img.alt="تصویر پروفایل مدیر";img.src=dataUrl;avatar.appendChild(img);fallback.hidden=true;}
+ else{fallback.hidden=false;}
+}
+function openAdminAvatarPicker(){document.getElementById("adminAvatarFile")?.click();}
+function loadAdminAvatar(){
+ try{renderAdminAvatar(localStorage.getItem(ADMIN_AVATAR_KEY));}
+ catch{renderAdminAvatar(null);}
+}
+function setupAdminAvatar(){
+ const fileInput=document.getElementById("adminAvatarFile");
+ document.getElementById("adminAvatar")?.addEventListener("click",openAdminAvatarPicker);
+ document.getElementById("chooseAdminAvatar")?.addEventListener("click",openAdminAvatarPicker);
+ document.getElementById("removeAdminAvatar")?.addEventListener("click",()=>{
+  try{localStorage.removeItem(ADMIN_AVATAR_KEY);renderAdminAvatar(null);}
+  catch{alert("حذف تصویر از حافظه مرورگر ممکن نشد.");}
+ });
+ fileInput?.addEventListener("change",()=>{
+  const file=fileInput.files?.[0];if(!file)return;
+  if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)){alert("فقط فایل تصویری PNG، JPG، WEBP یا GIF انتخاب کنید.");fileInput.value="";return;}
+  if(file.size>8*1024*1024){alert("حجم تصویر باید کمتر از ۸ مگابایت باشد.");fileInput.value="";return;}
+  const reader=new FileReader();
+  reader.onerror=()=>alert("خواندن تصویر ناموفق بود.");
+  reader.onload=()=>{
+   const source=new Image();
+   source.onerror=()=>alert("فایل تصویر معتبر نیست.");
+   source.onload=()=>{
+    const scale=Math.min(1,512/Math.max(source.width,source.height));
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+    const ctx=canvas.getContext("2d");ctx.drawImage(source,0,0,canvas.width,canvas.height);
+    const compact=canvas.toDataURL("image/jpeg",0.82);
+    try{localStorage.setItem(ADMIN_AVATAR_KEY,compact);renderAdminAvatar(compact);}
+    catch{alert("فضای ذخیره‌سازی مرورگر کافی نیست؛ تصویر کوچک‌تری انتخاب کنید.");}
+   };
+   source.src=String(reader.result);
+  };
+  reader.readAsDataURL(file);
+  fileInput.value="";
+ });
+ loadAdminAvatar();
+}
+async function refreshOpportunityRadar(){
+ const status=document.getElementById("opportunityConnection");
+ const list=document.getElementById("opportunityCandidateList");
+ const button=document.getElementById("refreshOpportunityBtn");
+ if(button){button.disabled=true;button.textContent="در حال دریافت…";}
+ if(status)status.textContent="در حال اتصال به موتور فرصت‌یاب Venus…";
+ try{
+  const response=await fetch(API_BASE+"/opportunity-radar",{cache:"no-store",headers:{accept:"application/json"}});
+  const data=await response.json().catch(()=>({}));
+  if(data.status==="not_configured"){
+   if(status)status.textContent="موتور تاریخی هنوز به Worker اصلی متصل نشده است؛ هیچ فرصت ساختگی نمایش داده نمی‌شود.";
+   setText("opportunityCandidateCount","۰");
+   setText("opportunityBlock","در انتظار راه‌اندازی");
+   setText("opportunityCoverage","تنظیم نشده");
+   if(list)list.textContent="پس از استقرار ایندکسر و تنظیم VENUS_INDEXER_URL، کاندیداهای واقعی اینجا نمایش داده می‌شوند.";
+   return;
+  }
+  if(!response.ok||data.status!=="connected")throw new Error(data.message||("HTTP "+response.status));
+  const candidates=Array.isArray(data.candidates)?data.candidates:[];
+  setText("opportunityCandidateCount",Number(data.candidateCount??candidates.length).toLocaleString("en-US"));
+  setText("opportunityBlock",String(data.indexerStatus?.cursorBlock??"—"));
+  const start=data.coverage?.configuredStartBlock,through=data.coverage?.indexedThroughBlock;
+  setText("opportunityCoverage",start==null||through==null?"ناقص":Number(start).toLocaleString("en-US")+" تا "+Number(through).toLocaleString("en-US"));
+  if(status)status.textContent="ایندکسر متصل است؛ موارد زیر فقط کاندیدای نیازمند بررسی‌اند، نه فرصت سودآور تأییدشده.";
+  if(list){
+   list.replaceChildren();
+   if(!candidates.length)list.textContent="در این اسکن کاندیدای Shortfall همراه با بدهی و وثیقه پیدا نشد.";
+   for(const candidate of candidates.slice(0,10)){
+    const row=document.createElement("div");row.className="rowline";
+    const address=document.createElement("span");address.textContent=String(candidate.address||"آدرس نامشخص");
+    const detail=document.createElement("span");detail.className="tag";
+    detail.textContent="بلاک "+String(candidate.block_number??"—")+" · بدهی "+String(candidate.debt_market_count??"—")+" بازار · وثیقه "+String(candidate.collateral_market_count??"—")+" بازار";
+    row.append(address,detail);list.appendChild(row);
+   }
+  }
+ }catch(error){
+  if(status)status.textContent="اتصال به ایندکسر برقرار نشد: "+String(error.message||error);
+  setText("opportunityCandidateCount","—");
+  setText("opportunityBlock","—");
+  setText("opportunityCoverage","نامشخص");
+  if(list)list.textContent="تا زمان برقراری اتصال، هیچ داده‌ای به‌عنوان فرصت نمایش داده نمی‌شود.";
+ }finally{
+  if(button){button.disabled=false;button.textContent="بروزرسانی اسکن";}
+ }
+}
+document.getElementById("refreshOpportunityBtn")?.addEventListener("click",refreshOpportunityRadar);
+
 async function refreshAll(){
  const button=document.getElementById("refreshBtn");button.disabled=true;button.textContent="در حال بروزرسانی…";
  setText("healthLabel","در حال بررسی سرویس");document.getElementById("healthDot").className="dot";
  const checks=await Promise.allSettled([getJson("/health"),getJson("/db-status"),getJson("/markets?limit=100&page=0")]);
  const [health,db,markets]=checks;
  if(health.status==="fulfilled"){
-  const h=health.value;setText("workerMetric",h.ok?"OK":"WARN");setText("workerHint",h.service||h.mode||"Worker پاسخ داد");setText("healthLabel",h.ok?"Worker در دسترس":"Worker پاسخ غیرعادی");document.getElementById("healthDot").className="dot "+(h.ok?"ok":"bad");setText("rpcApiState","API پاسخ می‌دهد");
+  const h=health.value;const healthy=h.ok===true||h.status==="ok";setText("workerMetric",healthy?"OK":"WARN");setText("workerHint",h.service||h.mode||"Worker پاسخ داد");setText("healthLabel",healthy?"Worker در دسترس":"Worker پاسخ غیرعادی");document.getElementById("healthDot").className="dot "+(healthy?"ok":"bad");setText("rpcApiState","API پاسخ می‌دهد");
  }else{
   setText("workerMetric","خطا");setText("workerHint",health.reason.message);setText("healthLabel","عدم دسترسی به Worker");document.getElementById("healthDot").className="dot bad";setText("rpcApiState","API در دسترس نیست");
  }
@@ -201,16 +352,252 @@ async function refreshAll(){
  if(markets.status==="fulfilled"){
   const m=markets.value;const rows=m.markets||[];const total=m.total??rows.length;setText("marketHint",total+" ردیف بازار از D1؛ اعداد مالی بازار تا اعتبارسنجی استفاده نمی‌شوند");
  }else if(db.status==="rejected"){setText("marketHint","اطلاعات بازار در دسترس نیست");}
- button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
+ await refreshOpportunityRadar();
+  button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
 }
+const MARKET_PRICE_APIS = [{url:"https://api.binance.com/api/v3/ticker/24hr",name:"Binance Spot",kind:"binance"},{url:"https://data-api.binance.vision/api/v3/ticker/24hr",name:"Binance Spot backup",kind:"binance"},{url:"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false",name:"CoinGecko fallback",kind:"coingecko"}];
+let marketPriceRows = [];
+let marketPriceBusy = false;
+function formatUsd(value){
+ const n=Number(value);if(!Number.isFinite(n))return "—";
+ return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?8:4});
+}
+function formatVolume(value){
+ const n=Number(value);if(!Number.isFinite(n))return "—";
+ return "$"+n.toLocaleString("en-US",{maximumFractionDigits:0});
+}
+const FAVORITES_KEY="bnbfm_market_favorites_v1";
+const MAX_FAVORITES=20;
+function getFavorites(){
+ try{
+  const value=JSON.parse(localStorage.getItem(FAVORITES_KEY)||"[]");
+  if(!Array.isArray(value))return [];
+  return [...new Set(value.filter(x=>typeof x==="string").map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z0-9]{2,20}$/.test(x)))].slice(0,MAX_FAVORITES);
+ }catch{return [];}
+}
+function saveFavorites(items){
+ try{localStorage.setItem(FAVORITES_KEY,JSON.stringify([...new Set(items)].slice(0,MAX_FAVORITES)));return true;}
+ catch{alert("ذخیره علاقه‌مندی‌ها در این مرورگر ممکن نشد.");return false;}
+}
+function toggleFavorite(symbol){
+ const normalized=String(symbol||"").trim().toUpperCase();
+ if(!/^[A-Z0-9]{2,20}$/.test(normalized))return;
+ const favorites=getFavorites();
+ if(favorites.includes(normalized)){
+  saveFavorites(favorites.filter(item=>item!==normalized));
+ }else{
+  if(favorites.length>=MAX_FAVORITES){
+   const note=document.getElementById("favoriteLimitNote");
+   if(note)note.textContent="حداکثر ۲۰ ارز؛ ابتدا یکی را حذف کن";
+   return;
+  }
+  saveFavorites([...favorites,normalized]);
+ }
+ renderMarketPrices();
+}
+function renderMarketPrices(){
+ const query=(document.getElementById("marketSearch")?.value||"").trim().toUpperCase();
+ const body=document.getElementById("marketPriceRows");if(!body)return;
+ const favorites=getFavorites();
+ const bySymbol=new Map(marketPriceRows.map(x=>[x.symbol,x]));
+ const selected=favorites.map(x=>bySymbol.get(x)).filter(Boolean);
+ const favoriteHost=document.getElementById("favoriteRows");
+ const count=document.getElementById("favoriteCount");
+ if(count)count.textContent=favorites.length.toLocaleString("fa-IR")+" ارز";
+ if(favoriteHost)favoriteHost.innerHTML=selected.length?selected.map(x=>{
+  const change=Number(x.change),cls=change>0?"up":change<0?"down":"";
+  return '<div class="favorite-row"><strong>'+escapeMarketText(x.symbol)+'</strong><span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
+ }).join(""):'<div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div>';
+ const rows=marketPriceRows.filter(x=>!query||x.symbol.includes(query)||x.name.toUpperCase().includes(query));
+ if(!rows.length){body.innerHTML='<tr><td colspan="6" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
+ body.innerHTML=rows.map(x=>{
+  const change=Number(x.change);
+  const changeText=Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—";
+  const cls=Number.isFinite(change)?(change>0?"up":change<0?"down":""):"";
+  const active=favorites.includes(x.symbol);
+  return '<tr><td><strong>'+escapeMarketText(x.symbol)+'</strong><div class="muted">'+escapeMarketText(x.name)+'</div></td><td class="price">'+formatUsd(x.price)+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td><td><button class="favorite-star '+(active?"active":"")+'" type="button" data-favorite="'+escapeMarketText(x.symbol)+'" aria-label="'+(active?"حذف از":"افزودن به")+' علاقه‌مندی‌ها">'+(active?"★":"☆")+'</button></td></tr>';
+ }).join("");
+}
+function escapeMarketText(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function refreshMarketPrices(){
+ if(marketPriceBusy)return;marketPriceBusy=true;
+ const button=document.getElementById("marketRefresh");if(button){button.disabled=true;button.textContent="در حال دریافت…";}
+ const source=document.getElementById("marketPriceSource");
+ try{
+  let tickers=null,lastPriceError=null,priceSourceName="Binance Spot";
+  for(const endpoint of MARKET_PRICE_APIS){
+   try{
+    const response=await fetch(endpoint.url,{cache:"no-store",headers:{accept:"application/json"}});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const payload=await response.json();
+    if(!Array.isArray(payload)||!payload.length)throw new Error("پاسخ قیمت خالی یا نامعتبر است");
+    tickers=endpoint.kind==="coingecko"?payload.map(coin=>({symbol:String(coin.symbol||"").toUpperCase()+"USDT",lastPrice:coin.current_price,priceChangePercent:coin.price_change_percentage_24h,quoteVolume:coin.total_volume})):payload;
+    priceSourceName=endpoint.name;break;
+   }catch(error){lastPriceError=error;}
+  }
+  if(!tickers)throw new Error("همه مسیرهای Binance در دسترس نیستند: "+String(lastPriceError?.message||lastPriceError));
+  const nameMap=new Map();
+  try{const markets=await getJson("/markets?limit=100&page=0");(markets.markets||[]).forEach(m=>{const symbol=String(m.symbol||"").trim().toUpperCase();if(symbol&&symbol!=="UNKNOWN")nameMap.set(symbol,String(m.name||symbol));});}catch{}
+  marketPriceRows=tickers.filter(t=>typeof t.symbol==="string"&&t.symbol.endsWith("USDT")&&Number(t.lastPrice)>0)
+   .map(t=>{const symbol=t.symbol.slice(0,-4);return {symbol,name:nameMap.get(symbol)||symbol,price:Number(t.lastPrice),change:Number(t.priceChangePercent),volume:Number(t.quoteVolume),pair:t.symbol};})
+   .filter(x=>/^[A-Z0-9]{2,20}$/.test(x.symbol)&&!/(UP|DOWN|BULL|BEAR)$/.test(x.symbol)&&Number.isFinite(x.price))
+   .sort((a,b)=>a.symbol.localeCompare(b.symbol));
+  renderMarketPrices();
+  if(source)source.textContent="منبع قیمت: "+priceSourceName+" · "+marketPriceRows.length+" نماد";
+  setText("marketPriceUpdated","آخرین دریافت: "+new Date().toLocaleTimeString("fa-IR"));
+ }catch(error){
+  if(source)source.textContent="دریافت قیمت زنده ناموفق بود: "+String(error.message||error);
+  const body=document.getElementById("marketPriceRows");
+  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="6" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
+ }finally{
+  marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
+ }
+}
+document.getElementById("marketSearch")?.addEventListener("input",renderMarketPrices);
+document.getElementById("marketPriceRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-favorite]");if(button)toggleFavorite(button.dataset.favorite);});
+document.getElementById("favoriteRows")?.addEventListener("click",event=>{const button=event.target.closest("[data-unfavorite]");if(button)toggleFavorite(button.dataset.unfavorite);});
+
+const FONT_SCALE_KEY="bnbfm_dashboard_font_scale_v1";
+const FONT_SCALE_STEPS=[0.85,0.95,1,1.1,1.2,1.3,1.4];
+function applyFontScale(value,save=true){
+ const scale=FONT_SCALE_STEPS.includes(Number(value))?Number(value):1;
+ document.body.style.setProperty("--ui-small-text-scale",String(scale));
+ document.body.classList.add("ui-font-scaled");
+ const label=document.getElementById("fontScaleLabel");
+ if(label)label.textContent=Math.round(scale*100).toLocaleString("fa-IR")+"٪";
+ if(save){try{localStorage.setItem(FONT_SCALE_KEY,String(scale));}catch{}}
+}
+function setupFontScale(){
+ let saved=1;
+ try{const value=Number(localStorage.getItem(FONT_SCALE_KEY));if(FONT_SCALE_STEPS.includes(value))saved=value;}catch{}
+ applyFontScale(saved,false);
+ const step=delta=>{
+  const current=Number(document.body.style.getPropertyValue("--ui-small-text-scale"))||1;
+  const index=FONT_SCALE_STEPS.indexOf(current);
+  applyFontScale(FONT_SCALE_STEPS[Math.max(0,Math.min(FONT_SCALE_STEPS.length-1,index+delta))]);
+ };
+ document.getElementById("fontDecrease")?.addEventListener("click",()=>step(-1));
+ document.getElementById("fontIncrease")?.addEventListener("click",()=>step(1));
+ document.getElementById("fontReset")?.addEventListener("click",()=>applyFontScale(1));
+}
+
+const THEME_KEY="bnbfm_dashboard_theme_v1";
+function applyTheme(theme,save=true){
+ const selected=theme==="light"?"light":"dark";
+ document.body.dataset.theme=selected;
+ const icon=document.getElementById("themeIcon"),label=document.getElementById("themeLabel"),button=document.getElementById("themeToggle");
+ if(icon)icon.textContent=selected==="dark"?"☀️":"🌙";
+ if(label)label.textContent=selected==="dark"?"حالت روشن":"حالت تاریک";
+ if(button)button.setAttribute("aria-label",selected==="dark"?"فعال‌کردن حالت روشن":"فعال‌کردن حالت تاریک");
+ const meta=document.querySelector('meta[name="theme-color"]');
+ if(meta)meta.content=selected==="dark"?"#08111f":"#f2f6fb";
+ if(save){try{localStorage.setItem(THEME_KEY,selected);}catch{}}
+}
+async function checkAppUpdate(){
+ const button=document.getElementById("appUpdateCheck");
+ if(button){button.disabled=true;button.textContent="در حال بررسی…";}
+ try{
+  if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)){
+   alert("به‌روزرسانی آنلاین در این اجرای آفلاین در دسترس نیست. اتصال اینترنت را برقرار و برنامه را دوباره باز کنید.");
+   return;
+  }
+  const registration=await navigator.serviceWorker.getRegistration("./")||await navigator.serviceWorker.register("./sw.js");
+  let controllerChanged=false;
+  const onControllerChange=()=>{controllerChanged=true;location.reload();};
+  navigator.serviceWorker.addEventListener("controllerchange",onControllerChange,{once:true});
+  await registration.update();
+  if(registration.waiting){
+   registration.waiting.postMessage({type:"SKIP_WAITING"});
+  }
+  const installing=registration.installing;
+  if(installing){
+   await new Promise(resolve=>{
+    const timeout=setTimeout(resolve,10000);
+    installing.addEventListener("statechange",()=>{
+     if(installing.state==="activated"||installing.state==="redundant"){clearTimeout(timeout);resolve();}
+    });
+   });
+  }
+  if(controllerChanged)return;
+  navigator.serviceWorker.removeEventListener("controllerchange",onControllerChange);
+  if(registration.active){
+   alert("بررسی انجام شد. داشبورد آنلاین از آخرین نسخهٔ منتشرشده استفاده می‌کند. اگر نسخهٔ جدیدی منتشر شده باشد، پس از فعال‌شدن خودکار بارگذاری می‌شود.");
+  }else{
+   alert("سرویس به‌روزرسانی هنوز فعال نشده است. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
+  }
+ }catch(error){
+  console.error("App update failed",error);
+  alert("دریافت نسخهٔ جدید انجام نشد. نسخهٔ ذخیره‌شده حفظ شده است؛ اتصال اینترنت را بررسی کنید.");
+ }finally{
+  if(button){button.disabled=false;button.textContent="⟳ بررسی به‌روزرسانی";}
+ }
+}
+function setupTheme(){
+ let saved="dark";
+ try{const value=localStorage.getItem(THEME_KEY);if(value==="light"||value==="dark")saved=value;}catch{}
+ applyTheme(saved,false);
+ document.getElementById("themeToggle")?.addEventListener("click",()=>applyTheme(document.body.dataset.theme==="dark"?"light":"dark"));
+}
+
 function calculate(){
  const val=id=>Math.max(0,Number(document.getElementById(id).value)||0);
  const net=val("seized")-val("repay")-val("flash")-val("gas")-val("dexfee")-val("slippage");
  const el=document.getElementById("netProfit");el.textContent=(net<0?"−":"")+"$"+Math.abs(net).toFixed(2);el.style.color=net>0?"var(--green)":net<0?"var(--red)":"var(--text)";
 }
 ["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
-refreshAll();calculate();
+
+function showDashboardPage(page,updateHistory=true){
+ const requestedTarget=document.getElementById(page);
+ if(page!=="overview"&&!requestedTarget)page="overview";
+ const currentPage=location.hash.slice(1)||"overview";
+ if(updateHistory&&page!==currentPage){
+  const nextUrl=page==="overview"?location.pathname+location.search:"#"+page;
+  history.pushState({dashboardPage:page},"",nextUrl);
+ }
+ const sections=[...document.querySelectorAll("main > .section")];
+ const banner=document.querySelector(".banner"),stats=document.querySelector(".stats"),charts=document.querySelector(".charts");
+ const back=document.getElementById("viewBack"),title=document.getElementById("currentPageLabel");
+ const labels={overview:"مرکز کنترل پروژه","market-prices":"قیمت لحظه‌ای ارزها",charts:"نمودارهای پروژه",opportunities:"فرصت‌یابی",profit:"موتور سود",indexer:"اسکن تاریخی",rpc:"مرکز RPC",dex:"DEX و نقدشوندگی",alerts:"هشدارها",membership:"مدیریت اعضا",security:"امنیت و کنترل اجرا",profile:"پروفایل مدیر"};
+ document.querySelectorAll('.nav a[href^="#"]').forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});
+ if(page==="overview"){
+  sections.forEach(section=>{section.hidden=!["market-prices","modules"].includes(section.id);section.querySelectorAll(".panel").forEach(panel=>panel.hidden=false);});
+  [banner,stats,charts].forEach(el=>{if(el)el.hidden=false;});
+  back.classList.remove("show");
+ }else{
+  [banner,stats,charts].forEach(el=>{if(el)el.hidden=true;});
+  sections.forEach(section=>{section.hidden=true;section.querySelectorAll(".panel").forEach(panel=>panel.hidden=false);});
+  const target=document.getElementById(page),section=target?.closest(".section");
+  if(section){section.hidden=false;const directPanels=[...section.querySelectorAll(":scope > .panel")];if(target.classList.contains("panel")&&directPanels.length>1)directPanels.forEach(panel=>panel.hidden=panel!==target);}
+  back.classList.add("show");
+ }
+ title.textContent=labels[page]||page;
+ window.scrollTo({top:0,behavior:"smooth"});
+}
+document.getElementById("viewBack")?.addEventListener("click",()=>showDashboardPage("overview"));
+document.querySelectorAll('.nav a[href^="#"],.module[href^="#"]').forEach(link=>link.addEventListener("click",event=>{event.preventDefault();showDashboardPage(link.getAttribute("href").slice(1));}));
+window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)||"overview",false));
+
+document.getElementById("appUpdateCheck")?.addEventListener("click",checkAppUpdate);
+setupAdminAvatar();setupFontScale();setupTheme();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview",false);
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
+import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error));
 </script>
 </body>
+
+<style>
+/* Mobile native-app header layout: keep profile and controls from overlapping. */
+@media(max-width:760px){
+ .top{padding-left:0;padding-top:58px;}
+ .top>.admin-profile{left:0;top:0;}
+ .font-controls{width:100%;justify-content:flex-start;}
+ .font-controls>span{margin-left:auto;}
+ .font-controls .btn{min-height:38px;min-width:38px;}
+ .top .actions{width:100%;}
+}
+@media(max-width:420px){
+ .font-controls{gap:5px;padding:6px;}
+ .font-controls .btn{padding:5px 7px;min-width:36px;}
+ .font-controls output{min-width:38px;}
+}
+</style>
 </html>
