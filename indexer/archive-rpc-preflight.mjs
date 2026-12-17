@@ -83,7 +83,9 @@ export async function probeArchiveRpc({ rpcUrl, blockNumber = DEFAULT_BLOCK, fet
     chainId: 56,
     blockNumber,
     contract: UNITROLLER,
-    codeBytes: verified[0].codeBytes
+    codeBytes: verified[0].codeBytes,
+    // Report provider-local failures without ever returning endpoint URLs or credentials.
+    rejected: failures
   };
 }
 
