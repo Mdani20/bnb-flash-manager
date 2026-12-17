@@ -5,10 +5,13 @@ on:
   push:
     branches:
       - "feature/central-dashboard-ui"
+      - "fix/native-dashboard-worker-api"
+      - "feature/admin-profile-avatar"
     paths:
       - "package.json"
       - "capacitor.config.json"
       - "desktop/**"
+      - "public/**"
       - ".github/workflows/native-app-builds.yml"
 
 permissions:
@@ -28,6 +31,8 @@ jobs:
           java-version: "21"
       - name: Install app tooling
         run: npm install
+      - name: Bundle native Android back handler
+        run: npm run build:native-back
       - name: Generate Android project
         run: npx cap add android
       - name: Sync dashboard into Android shell
