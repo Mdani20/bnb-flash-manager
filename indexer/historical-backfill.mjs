@@ -54,7 +54,15 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
     } catch (error) {
       lastError = error;
       endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
-      if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
+      // A range/response-size cap is often provider-specific. Try the next
+      // verified archive endpoint before recursively splitting this block range
+      // into hundreds of tiny requests. If every endpoint rejects the range,
+      // return the range error so getLogsAdaptive can split it safely.
+      const rangeLimited = method === "eth_getLogs" && RANGE_LIMIT.test(String(error));
+      const retryable = TRANSIENT.test(String(error)) || rangeLimited;
+      if (!retryable || attempt === maxAttempts - 1 ||
+          (rangeLimited && attempt >= endpoints.length - 1)) break;
+      if (rangeLimited) continue;
       const retryAfter = Number(error?.retryAfterSeconds || 0);
       await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** Math.floor(attempt / endpoints.length), 8000)));
     }
