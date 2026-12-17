@@ -20,7 +20,8 @@
     "electron": "^37.2.6",
     "electron-builder": "^26.0.12",
     "@capacitor/app": "^7.0.1",
-    "esbuild": "^0.25.5"
+    "esbuild": "^0.25.5",
+    "electron-updater": "^6.6.2"
   },
   "build": {
     "appId": "com.mdani20.bnbflashmanager",
@@ -55,6 +56,14 @@
         "AppImage"
       ],
       "artifactName": "BNB-Flash-Manager-${version}.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Mdani20",
+        "repo": "bnb-flash-manager",
+        "releaseType": "release"
+      }
+    ]
   }
 }
