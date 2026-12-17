@@ -28,7 +28,8 @@ function retryAfterMs(response) {
 }
 
 export function createRpcRequester({
-  urls, fetchImpl = fetch, minIntervalMs = 300, maxAttempts = 6, timeoutMs = 15000
+  urls, fetchImpl = fetch, minIntervalMs = 300, maxAttempts = 6, timeoutMs = 15000,
+  rateLimitBaseMs = 5000, rateLimitMaxMs = 60000
 }) {
   const endpoints = [...new Set((urls || []).map(value => String(value).trim()).filter(Boolean))];
   if (!endpoints.length) throw new Error("At least one RPC endpoint is required");
@@ -67,7 +68,7 @@ export function createRpcRequester({
           if (response.status === 429) {
             const count = (failures.get(endpoint) || 0) + 1;
             failures.set(endpoint, count);
-            const backoff = Math.min(5000 * (2 ** (count - 1)), 60000);
+            const backoff = Math.min(rateLimitBaseMs * (2 ** (count - 1)), rateLimitMaxMs);
             cooldownUntil.set(endpoint, Date.now() + Math.max(backoff, retryAfterMs(response)));
           }
           if (!isTransientRpcError(error) || attempt === maxAttempts - 1) {
