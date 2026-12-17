@@ -10,6 +10,8 @@ on:
       - "indexer/discover-market-start-blocks.mjs"
       - "indexer/market-start-blocks.js"
       - "indexer/historical-backfill.mjs"
+      - "indexer/rpc-retry-policy.mjs"
+      - "indexer/rpc-retry-policy.test.mjs"
   workflow_dispatch:
     inputs:
       from_block:
