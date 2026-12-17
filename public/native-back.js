@@ -1,6 +1,7 @@
 import { App } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
 
-const EXIT_CONFIRM_WINDOW_MS = 2200;
+const EXIT_CONFIRM_WINDOW_MS = 3000;
 let lastHomeBackAt = 0;
 let toastTimer = null;
 
@@ -43,18 +44,17 @@ function showExitToast() {
 
 function isDashboardHome() {
   const path = window.location.pathname.replace(/\/+$/, "");
-  const isMainDocument = !/(?:^|\/)(?:admin|scanner)\.html$/i.test(path) && (!/\.html$/i.test(path) || path.endsWith("/index.html"));
+  const isMainDocument = !/(?:^|\/)(?:admin|scanner)\.html$/i.test(path)
+    && (!/\.html$/i.test(path) || path.endsWith("/index.html"));
   return isMainDocument && !window.location.hash;
 }
 
 async function handleAndroidBack() {
   if (!isDashboardHome()) {
     lastHomeBackAt = 0;
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      window.location.assign("./index.html");
-    }
+    if (toastTimer) clearTimeout(toastTimer);
+    if (window.history.length > 1) window.history.back();
+    else window.location.assign("./index.html");
     return;
   }
 
@@ -70,6 +70,8 @@ async function handleAndroidBack() {
   showExitToast();
 }
 
-App.addListener("backButton", () => {
-  void handleAndroidBack();
-});
+if (Capacitor.isNativePlatform()) {
+  App.addListener("backButton", () => {
+    void handleAndroidBack();
+  }).catch(error => console.error("Android Back listener registration failed", error));
+}
