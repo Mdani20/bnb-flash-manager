@@ -1,0 +1,45 @@
+name: Publish BNB dashboard PWA preview
+
+on:
+  push:
+    branches:
+      - "feature/central-dashboard-ui"
+    paths:
+      - "public/**"
+      - ".github/workflows/dashboard-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dashboard-pages-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dashboard branch
+        uses: actions/checkout@v4
+      - name: Validate PWA assets and dashboard tests
+        run: |
+          test -s public/index.html
+          test -s public/manifest.webmanifest
+          test -s public/sw.js
+          test -s public/icon.svg
+          node --experimental-default-type=module --test public/*.test.mjs
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload static dashboard
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: Publish preview
+        id: deployment
+        uses: actions/deploy-pages@v4
