@@ -81,6 +81,7 @@ test("Android back handler is bundled before Capacitor creates the APK", () => {
 test("Binance price feed tries the primary and alternate official API hosts", () => {
   assert.match(html, /https:\/\/api\.binance\.com\/api\/v3\/ticker\/24hr/);
   assert.match(html, /https:\/\/data-api\.binance\.vision\/api\/v3\/ticker\/24hr/);
+  assert.match(html, /https:\/\/api\.coingecko\.com\/api\/v3\/coins\/markets/);
   assert.match(html, /for\(const endpoint of MARKET_PRICE_APIS\)/);
 });
 
