@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { quoteV2ExactInputAtBlock, estimateTransactionGasAtBlock } from "./pinned-dex-gas-adapters.js";
+import { quoteV2ExactInputAtBlock, estimateTransactionGasAtBlock, simulateExactCallAtBlock } from "./pinned-dex-gas-adapters.js";
 
 const blockTag = "0x123456";
 const router = "0x1111111111111111111111111111111111111111";
@@ -109,4 +109,39 @@ test("accepts native BNB as the gas asset without mislabeling it as WBNB", async
     }
   });
   assert.equal(result.nativeAsset, "native:BNB");
+});
+
+
+test("simulates the exact custom-executor call at the pinned BNB block without sending a transaction", async () => {
+  const calls = [];
+  const rpc = async (method, params) => {
+    calls.push({method, params});
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_call") return "0x1234";
+    throw new Error("unexpected RPC method " + method);
+  };
+  const result = await simulateExactCallAtBlock({
+    rpc, transaction: {from, to, data: "0xabcdef", value: "0"},
+    blockTag
+  });
+  assert.equal(result.status, "simulated");
+  assert.equal(result.success, true);
+  assert.equal(result.blockTag, blockTag);
+  assert.equal(result.calldataBytes, 3);
+  assert.equal(calls.find(call => call.method === "eth_call").params[1], blockTag);
+});
+
+test("fails closed when exact executor call simulation reverts or runs on the wrong chain", async () => {
+  const reverting = async method => {
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_call") throw new Error("execution reverted");
+    throw new Error("unexpected RPC method");
+  };
+  await assert.rejects(simulateExactCallAtBlock({
+    rpc: reverting, transaction: {from, to, data: "0x1234"}, blockTag
+  }), /execution reverted/);
+  const wrongChain = async () => "0x1";
+  await assert.rejects(simulateExactCallAtBlock({
+    rpc: wrongChain, transaction: {from, to, data: "0x1234"}, blockTag
+  }), /BNB Chain 56/);
 });

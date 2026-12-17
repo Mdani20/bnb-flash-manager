@@ -1,0 +1,51 @@
+name: Publish BNB dashboard PWA preview
+# Deploy the reviewed live-dashboard source from the dedicated Pages branch.
+
+on:
+  push:
+    branches:
+      - "feature/central-dashboard-ui"
+      - "feature/admin-profile-avatar"
+    paths:
+      - "public/**"
+      - ".github/workflows/dashboard-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dashboard-pages-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dashboard branch
+        uses: actions/checkout@v4
+      - name: Validate PWA assets and dashboard tests
+        run: |
+          test -s public/index.html
+          test -s public/manifest.webmanifest
+          test -s public/sw.js
+          test -s public/icon.svg
+          node --test public/*.test.mjs
+      - name: Install app tooling for the native back-handler bundle
+        run: npm install
+      - name: Build native back-handler bundle for hosted dashboard
+        run: npm run build:native-back
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload static dashboard
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: Publish preview
+        id: deployment
+        uses: actions/deploy-pages@v4

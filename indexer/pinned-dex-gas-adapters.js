@@ -168,3 +168,53 @@ export async function estimateTransactionGasAtBlock({
     ]
   };
 }
+
+
+/**
+ * Execute an eth_call of the exact custom-executor transaction at a pinned
+ * BNB block. This is a read-only EVM call simulation, not a local fork test
+ * and not a guarantee that a later transaction will succeed.
+ */
+export async function simulateExactCallAtBlock({ rpc, transaction, blockTag }) {
+  if (typeof rpc !== "function" || !BLOCK.test(blockTag || "")) {
+    throw new Error("RPC and fixed blockTag are required for exact-call simulation");
+  }
+  if (!transaction || !ADDRESS.test(transaction.from || "") || !ADDRESS.test(transaction.to || "")) {
+    throw new Error("Exact-call simulation requires explicit transaction from/to addresses");
+  }
+  if (typeof transaction.data !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(transaction.data)) {
+    throw new Error("Exact-call simulation requires explicit even-length calldata");
+  }
+  const chain = await rpcCall(rpc, "eth_chainId", []);
+  if (typeof chain !== "string" || !UINT.test(chain) || BigInt(chain) !== 56n) {
+    throw new Error("Exact-call simulation RPC is not BNB Chain 56");
+  }
+  const tx = {
+    from: transaction.from.toLowerCase(),
+    to: transaction.to.toLowerCase(),
+    data: transaction.data,
+    value: "0x" + uint(transaction.value ?? "0", "Transaction value").toString(16)
+  };
+  if (transaction.gas !== undefined) {
+    tx.gas = "0x" + uint(transaction.gas, "Transaction gas limit").toString(16);
+  }
+  const returnData = await rpcCall(rpc, "eth_call", [tx, blockTag]);
+  if (typeof returnData !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(returnData)) {
+    throw new Error("Exact-call simulation returned malformed data");
+  }
+  return {
+    status: "simulated",
+    success: true,
+    chainId: 56,
+    blockTag,
+    from: tx.from,
+    to: tx.to,
+    calldataBytes: (tx.data.length - 2) / 2,
+    returnDataBytes: (returnData.length - 2) / 2,
+    method: "eth_call",
+    limitations: [
+      "This is a pinned-block eth_call, not a local fork or transaction inclusion guarantee.",
+      "State may change before broadcast; re-simulate immediately before any separately authorized execution."
+    ]
+  };
+}

@@ -1,18 +1,21 @@
-name: Venus indexer tests
+name: Venus indexer and dashboard tests
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "indexer/**"
+      - "public/**"
       - ".github/workflows/venus-indexer-tests.yml"
   push:
     branches:
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
       - "feature/recent-venus-borrower-discovery"
+      - "feature/central-dashboard-ui"
     paths:
       - "indexer/**"
+      - "public/**"
       - ".github/workflows/venus-indexer-tests.yml"
 
 jobs:
@@ -38,8 +41,8 @@ jobs:
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
           node --experimental-default-type=module --check indexer/market-start-blocks.js
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
-      - name: Unit tests
-        run: node --experimental-default-type=module --test indexer/*.test.mjs
+      - name: Unit and dashboard tests
+        run: node --experimental-default-type=module --test indexer/*.test.mjs public/*.test.mjs
       - name: Read-only BNB Core Unitroller verification
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
       - name: Read-only BNB Core Liquidator verification
