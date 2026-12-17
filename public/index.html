@@ -544,3 +544,17 @@ import("./native-back.bundle.js").catch(error => console.error("Native back hand
 </script>
 </body>
 </html>
+/* Mobile native-app header layout: keep profile and controls from overlapping. */
+@media(max-width:760px){
+ .top{padding-left:0;padding-top:58px;}
+ .top>.admin-profile{left:0;top:0;}
+ .font-controls{width:100%;justify-content:flex-start;}
+ .font-controls>span{margin-left:auto;}
+ .font-controls .btn{min-height:38px;min-width:38px;}
+ .top .actions{width:100%;}
+}
+@media(max-width:420px){
+ .font-controls{gap:5px;padding:6px;}
+ .font-controls .btn{padding:5px 7px;min-width:36px;}
+ .font-controls output{min-width:38px;}
+}
