@@ -4,7 +4,6 @@ const { autoUpdater } = require("electron-updater");
 
 const DASHBOARD_FILE = path.join(__dirname, "..", "public", "index.html");
 const PRELOAD_FILE = path.join(__dirname, "preload.cjs");
-const DASHBOARD_URL = process.env.BNB_DASHBOARD_URL || "https://mdani20.github.io/bnb-flash-manager/";
 let mainWindow = null;
 
 function sendUpdateStatus(status) {
@@ -85,15 +84,10 @@ function createWindow() {
   mainWindow = win;
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
 
-  let usedLocalFallback = false;
   win.once("ready-to-show", () => win.show());
-  win.webContents.on("did-fail-load", (_event, errorCode, _description, _validatedURL, isMainFrame) => {
-    if (isMainFrame && !usedLocalFallback && errorCode !== -3) {
-      usedLocalFallback = true;
-      win.loadFile(DASHBOARD_FILE);
-    }
-  });
-  win.loadURL(DASHBOARD_URL);
+  // Always load the dashboard bundled with this installer. Loading GitHub Pages
+  // first can silently show an older dashboard and hide features shipped in the app.
+  win.loadFile(DASHBOARD_FILE);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
