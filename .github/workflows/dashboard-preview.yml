@@ -1,0 +1,37 @@
+name: BNB dashboard preview artifact
+
+on:
+  pull_request:
+    branches:
+      - "feature/recent-venus-borrower-discovery"
+    paths:
+      - "public/**"
+      - ".github/workflows/dashboard-preview.yml"
+  push:
+    branches:
+      - "feature/central-dashboard-ui"
+    paths:
+      - "public/**"
+      - ".github/workflows/dashboard-preview.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate dashboard entry points
+        run: |
+          test -s public/index.html
+          test -s public/scanner.html
+          test -s public/admin.html
+          node --experimental-default-type=module --test public/*.test.mjs
+      - name: Package isolated static preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: bnb-flash-manager-dashboard-preview
+          path: public/
+          if-no-files-found: error
+          retention-days: 7
