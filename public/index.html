@@ -85,7 +85,7 @@ body[data-theme="light"] .market-source,body[data-theme="light"] .muted{color:#6
 <header class="top" id="overview">
  <div class="admin-profile" aria-label="پروفایل مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="انتخاب تصویر پروفایل مدیر" title="انتخاب تصویر پروفایل"><span id="adminAvatarFallback">مد</span></button><div class="admin-profile-meta"><strong>مدیر سیستم</strong><small>پروفایل مدیر</small><div class="admin-profile-actions"><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف</button></div></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
  <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
- <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn" id="themeToggle" type="button" aria-label="تغییر پوسته" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀️</span><span id="themeLabel">حالت روشن</span></button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+ <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn" id="themeToggle" type="button" aria-label="تغییر پوسته" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀️</span><span id="themeLabel">حالت روشن</span></button><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
 <section class="grid stats">
@@ -493,6 +493,34 @@ function applyTheme(theme,save=true){
  if(meta)meta.content=selected==="dark"?"#08111f":"#f2f6fb";
  if(save){try{localStorage.setItem(THEME_KEY,selected);}catch{}}
 }
+async function checkAppUpdate(){
+ const button=document.getElementById("appUpdateCheck");
+ if(button){button.disabled=true;button.textContent="در حال بررسی…";}
+ try{
+  const isNative=Boolean(window.Capacitor?.isNativePlatform?.())||/Capacitor/i.test(navigator.userAgent);
+  if(isNative){
+   alert("نسخهٔ نصب‌شدهٔ اندروید هنوز کانال دریافت و نصب خودکار APK ندارد. این دکمه فعلاً وضعیت داشبورد را بررسی می‌کند؛ برای به‌روزرسانی کامل برنامه باید بستهٔ APK امضاشده و کانال انتشار رسمی آماده شود.");
+   return;
+  }
+  if(!("serviceWorker" in navigator)){
+   alert("این محیط از به‌روزرسانی خودکار داشبورد پشتیبانی نمی‌کند. برنامه را از نشانی رسمی وب باز کنید.");
+   return;
+  }
+  const registration=await navigator.serviceWorker.getRegistration("./")||await navigator.serviceWorker.register("./sw.js");
+  await registration.update();
+  if(registration.waiting){
+   registration.waiting.postMessage({type:"SKIP_WAITING"});
+   alert("نسخهٔ جدید داشبورد دریافت شد. صفحه پس از فعال‌شدن نسخهٔ جدید بازخوانی می‌شود.");
+   return;
+  }
+  alert("بررسی انجام شد؛ نسخهٔ جدیدی از داشبورد برای دریافت پیدا نشد.");
+ }catch(error){
+  console.error("App update check failed",error);
+  alert("بررسی به‌روزرسانی انجام نشد. اتصال اینترنت را بررسی کنید.");
+ }finally{
+  if(button){button.disabled=false;button.textContent="⟳ بررسی به‌روزرسانی";}
+ }
+}
 function setupTheme(){
  let saved="dark";
  try{const value=localStorage.getItem(THEME_KEY);if(value==="light"||value==="dark")saved=value;}catch{}
@@ -538,12 +566,14 @@ document.getElementById("viewBack")?.addEventListener("click",()=>showDashboardP
 document.querySelectorAll('.nav a[href^="#"],.module[href^="#"]').forEach(link=>link.addEventListener("click",event=>{event.preventDefault();showDashboardPage(link.getAttribute("href").slice(1));}));
 window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)||"overview",false));
 
+document.getElementById("appUpdateCheck")?.addEventListener("click",checkAppUpdate);
 setupAdminAvatar();setupFontScale();setupTheme();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview",false);
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
 import("./native-back.bundle.js").catch(error => console.error("Native back handler unavailable", error));
 </script>
 </body>
-</html>
+
+<style>
 /* Mobile native-app header layout: keep profile and controls from overlapping. */
 @media(max-width:760px){
  .top{padding-left:0;padding-top:58px;}
@@ -558,3 +588,5 @@ import("./native-back.bundle.js").catch(error => console.error("Native back hand
  .font-controls .btn{padding:5px 7px;min-width:36px;}
  .font-controls output{min-width:38px;}
 }
+</style>
+</html>
