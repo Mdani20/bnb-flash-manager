@@ -42,7 +42,9 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       const response = await fetchImpl(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params })
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params }),
+        // A stalled provider must not hold the sequential backfill indefinitely.
+        signal: AbortSignal.timeout(20000)
       });
       if (!response.ok) throw new Error("RPC HTTP " + response.status);
       const payload = await response.json();
@@ -247,7 +249,7 @@ async function main() {
   const value = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
-  const chunkBlocks = Number(value("--chunk-blocks") || 2000);
+  const chunkBlocks = Number(value("--chunk-blocks") || 100000);
   const fromBlockArg = value("--from-block");
   const fromBlock = fromBlockArg === null ? null : Number(fromBlockArg);
   const eventsArg = value("--events");
