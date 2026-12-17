@@ -345,6 +345,33 @@ body,body *{font-weight:400!important}
  .top .actions .language-flag{min-width:54px!important;min-height:40px!important}
 }
 </style>
+
+<style id="final-font-weight-refinement">
+/* Typography-only refinement: preserve layout, colors, controls and all other behavior. */
+html.electron-windows body,
+html.electron-windows body *{
+  font-weight:400!important;
+  -webkit-text-stroke:0!important;
+  text-shadow:none!important;
+  font-synthesis:none!important;
+}
+html.electron-windows body :is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,
+.market-table td.price,.favorite-price,.module strong,.sectionhead h2){
+  font-weight:500!important;
+}
+@media(max-width:760px){
+  body,body *{
+    font-weight:500!important;
+    -webkit-text-stroke:0!important;
+    text-shadow:none!important;
+    font-synthesis:none!important;
+  }
+  body :is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,.market-table td.price,
+  .favorite-price,.module strong,.sectionhead h2){
+    font-weight:600!important;
+  }
+}
+</style>
 </head>
 <body>
 <div class="shell">
