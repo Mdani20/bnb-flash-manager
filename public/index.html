@@ -104,11 +104,13 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 </section>
 <section class="section grid two">
  <div class="panel" id="opportunities">
-  <div class="sectionhead"><div><h2>فرصت‌های لیکوییدیشن</h2><p>فقط فرصت‌هایی نمایش داده می‌شوند که همه بررسی‌های لازم را گذرانده باشند.</p></div><a class="btn" href="scanner.html">باز کردن اسکنر</a></div>
-  <div class="empty">در حال حاضر هیچ فرصت سودآور و قابل اجرای تأییدشده‌ای ثبت نشده است.<br>Shortfall به‌تنهایی اثبات‌کننده سود یا امکان اجرای لیکوییدیشن نیست.</div>
-  <div class="rowline"><span>حساب‌های تاریخی شناسایی‌شده</span><span class="tag">در انتظار گزارش بک‌فیل</span></div>
-  <div class="rowline"><span>وضعیت بدهی و وثیقه هم‌بلاک</span><span class="tag">نیازمند تکمیل/تأیید</span></div>
-  <div class="rowline"><span>ارزیابی امکان لیکوییدیشن</span><span class="tag">پس از اعتبارسنجی</span></div>
+  <div class="sectionhead"><div><h2>فرصت‌یاب Venus</h2><p>دادهٔ واقعی فقط از اسکنر read-only و در بلاک ثابت نمایش داده می‌شود.</p></div><button class="btn" type="button" id="refreshOpportunityBtn">بروزرسانی اسکن</button></div>
+  <div class="empty" id="opportunityConnection" role="status" aria-live="polite">وضعیت اتصال موتور فرصت‌یاب در حال بررسی است…</div>
+  <div class="rowline"><span>کاندیداهای بدهی + وثیقه + Shortfall</span><strong id="opportunityCandidateCount">—</strong></div>
+  <div class="rowline"><span>بلاک ارزیابی</span><strong id="opportunityBlock">—</strong></div>
+  <div class="rowline"><span>پوشش تاریخی ایندکسر</span><strong id="opportunityCoverage">—</strong></div>
+  <div id="opportunityCandidateList" class="list"><div class="rowline"><span>فهرست کاندیداها</span><span class="tag">در انتظار اتصال</span></div></div>
+  <div class="notice">Shortfall به‌تنهایی فرصت سودآور نیست. تا پیش از بررسی مجوز Liquidator، مقدار قابل بازپرداخت، وثیقهٔ قابل برداشت، مسیر DEX، گس و شبیه‌سازی تراکنش، هیچ موردی «قابل اجرا» یا «سودآور» اعلام نمی‌شود.</div>
  </div>
  <div class="panel" id="risk">
   <div class="sectionhead"><div><h2>دروازه‌های تأیید فرصت</h2><p>یک فرصت تنها پس از عبور از همه مراحل معتبر است.</p></div></div>
@@ -251,6 +253,53 @@ function setupAdminAvatar(){
  });
  loadAdminAvatar();
 }
+async function refreshOpportunityRadar(){
+ const status=document.getElementById("opportunityConnection");
+ const list=document.getElementById("opportunityCandidateList");
+ const button=document.getElementById("refreshOpportunityBtn");
+ if(button){button.disabled=true;button.textContent="در حال دریافت…";}
+ if(status)status.textContent="در حال اتصال به موتور فرصت‌یاب Venus…";
+ try{
+  const response=await fetch(API_BASE+"/opportunity-radar",{cache:"no-store",headers:{accept:"application/json"}});
+  const data=await response.json().catch(()=>({}));
+  if(data.status==="not_configured"){
+   if(status)status.textContent="موتور تاریخی هنوز به Worker اصلی متصل نشده است؛ هیچ فرصت ساختگی نمایش داده نمی‌شود.";
+   setText("opportunityCandidateCount","۰");
+   setText("opportunityBlock","در انتظار راه‌اندازی");
+   setText("opportunityCoverage","تنظیم نشده");
+   if(list)list.textContent="پس از استقرار ایندکسر و تنظیم VENUS_INDEXER_URL، کاندیداهای واقعی اینجا نمایش داده می‌شوند.";
+   return;
+  }
+  if(!response.ok||data.status!=="connected")throw new Error(data.message||("HTTP "+response.status));
+  const candidates=Array.isArray(data.candidates)?data.candidates:[];
+  setText("opportunityCandidateCount",Number(data.candidateCount??candidates.length).toLocaleString("en-US"));
+  setText("opportunityBlock",String(data.indexerStatus?.cursorBlock??"—"));
+  const start=data.coverage?.configuredStartBlock,through=data.coverage?.indexedThroughBlock;
+  setText("opportunityCoverage",start==null||through==null?"ناقص":Number(start).toLocaleString("en-US")+" تا "+Number(through).toLocaleString("en-US"));
+  if(status)status.textContent="ایندکسر متصل است؛ موارد زیر فقط کاندیدای نیازمند بررسی‌اند، نه فرصت سودآور تأییدشده.";
+  if(list){
+   list.replaceChildren();
+   if(!candidates.length)list.textContent="در این اسکن کاندیدای Shortfall همراه با بدهی و وثیقه پیدا نشد.";
+   for(const candidate of candidates.slice(0,10)){
+    const row=document.createElement("div");row.className="rowline";
+    const address=document.createElement("span");address.textContent=String(candidate.address||"آدرس نامشخص");
+    const detail=document.createElement("span");detail.className="tag";
+    detail.textContent="بلاک "+String(candidate.block_number??"—")+" · بدهی "+String(candidate.debt_market_count??"—")+" بازار · وثیقه "+String(candidate.collateral_market_count??"—")+" بازار";
+    row.append(address,detail);list.appendChild(row);
+   }
+  }
+ }catch(error){
+  if(status)status.textContent="اتصال به ایندکسر برقرار نشد: "+String(error.message||error);
+  setText("opportunityCandidateCount","—");
+  setText("opportunityBlock","—");
+  setText("opportunityCoverage","نامشخص");
+  if(list)list.textContent="تا زمان برقراری اتصال، هیچ داده‌ای به‌عنوان فرصت نمایش داده نمی‌شود.";
+ }finally{
+  if(button){button.disabled=false;button.textContent="بروزرسانی اسکن";}
+ }
+}
+document.getElementById("refreshOpportunityBtn")?.addEventListener("click",refreshOpportunityRadar);
+
 async function refreshAll(){
  const button=document.getElementById("refreshBtn");button.disabled=true;button.textContent="در حال بروزرسانی…";
  setText("healthLabel","در حال بررسی سرویس");document.getElementById("healthDot").className="dot";
@@ -268,7 +317,8 @@ async function refreshAll(){
  if(markets.status==="fulfilled"){
   const m=markets.value;const rows=m.markets||[];const total=m.total??rows.length;setText("marketHint",total+" ردیف بازار از D1؛ اعداد مالی بازار تا اعتبارسنجی استفاده نمی‌شوند");
  }else if(db.status==="rejected"){setText("marketHint","اطلاعات بازار در دسترس نیست");}
- button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
+ await refreshOpportunityRadar();
+  button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
 }
 const MARKET_PRICE_APIS = [{url:"https://api.binance.com/api/v3/ticker/24hr",name:"Binance Spot",kind:"binance"},{url:"https://data-api.binance.vision/api/v3/ticker/24hr",name:"Binance Spot backup",kind:"binance"},{url:"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false",name:"CoinGecko fallback",kind:"coingecko"}];
 let marketPriceRows = [];
