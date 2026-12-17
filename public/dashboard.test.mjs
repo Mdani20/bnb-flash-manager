@@ -139,7 +139,7 @@ test("opportunity radar is wired to a read-only backend bridge and labels candid
   assert.match(html, /opportunityCandidateCount/);
   assert.match(html, /Shortfall به‌تنهایی فرصت سودآور نیست/);
   assert.match(html, /موتور تاریخی هنوز به Worker اصلی متصل نشده است/);
-  const worker = readFileSync(resolve(root, "..", "..", "cloudflare-worker.js"), "utf8");
+  const worker = readFileSync(resolve(root, "..", "cloudflare-worker.js"), "utf8");
   assert.match(worker, /url\.pathname === "\/opportunity-radar"/);
   assert.match(worker, /VENUS_INDEXER_URL/);
   assert.match(worker, /status: "not_configured"/);
