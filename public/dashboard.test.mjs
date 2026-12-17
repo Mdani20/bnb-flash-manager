@@ -65,7 +65,7 @@ test("Android back button returns from internal pages and requires a second pres
   assert.match(handler, /App\.addListener\("backButton"/);
   assert.match(handler, /window\.history\.back\(\)/);
   assert.match(handler, /window\.location\.assign\("\.\/index\.html"\)/);
-  assert.match(handler, /EXIT_CONFIRM_WINDOW_MS = 2200/);
+  assert.match(handler, /EXIT_CONFIRM_WINDOW_MS = 3000/);
   assert.match(handler, /برای خروج، یک بار دیگر دکمهٔ بازگشت را بزنید/);
   assert.match(handler, /await App\.exitApp\(\)/);
 });
@@ -73,10 +73,10 @@ test("Android back button returns from internal pages and requires a second pres
 test("Android back handler is bundled before Capacitor creates the APK", () => {
   const workflow = readFileSync(resolve(root, "..", ".github", "workflows", "native-app-builds.yml"), "utf8");
   assert.match(workflow, /npm run build:native-back/);
-  assert.match(html, /import\("\.\/native-back\.bundle\.js"\)/);
+  assert.match(html, /import\("\.\/native-back\.bundle\.js"\)/);\n  assert.doesNotMatch(html, /window\.Capacitor\?\.isNativePlatform/);\n  assert.match(handler, /Capacitor\.isNativePlatform\(\)/);
 });
 
-test("all dashboard surfaces use the shared responsive design system", () => {
+test("Binance price feed tries the primary and alternate official API hosts", () => {\n  assert.match(html, /https:\/\/api\.binance\.com\/api\/v3\/ticker\/24hr/);\n  assert.match(html, /https:\/\/data-api\.binance\.vision\/api\/v3\/ticker\/24hr/);\n  assert.match(html, /for\(const endpoint of MARKET_PRICE_APIS\)/);\n});\n\ntest("all dashboard surfaces use the shared responsive design system", () => {
   for (const page of ["index.html", "admin.html", "scanner.html"]) {
     const source = readFileSync(resolve(root, page), "utf8");
     assert.match(source, /href="\.\/ui\.css"/, page + " must load shared UI styles");
