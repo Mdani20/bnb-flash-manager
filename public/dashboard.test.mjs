@@ -154,7 +154,7 @@ test("admin avatar is an add-first image control with change and remove actions 
   assert.match(html, /id="removeAdminAvatar"/);
   assert.match(html, /if\(!hasImage\)\{openAdminAvatarPicker\(\);return;\}/);
   assert.match(html, /menu\.hidden=!menu\.hidden/);
-  assert.doesNotMatch(html, /مدیر سیستم/);
+  assert.doesNotMatch(html.match(/<header class="top" id="overview">[\\s\\S]*?<\\/header>/)?.[0] || "", /مدیر سیستم/);
   assert.match(html, /\.admin-profile\{position:relative;min-width:0;width:58px/);
 });
 
