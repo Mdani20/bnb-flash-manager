@@ -154,7 +154,7 @@ test("admin avatar is an add-first image control with change and remove actions 
   assert.match(html, /id="removeAdminAvatar"/);
   assert.match(html, /if\(!hasImage\)\{openAdminAvatarPicker\(\);return;\}/);
   assert.match(html, /menu\.hidden=!menu\.hidden/);
-  assert.match(html, /<span class="admin-profile-label">مدیر سیستم<\\/span>/);
+  assert.ok(html.includes('<span class="admin-profile-label">مدیر سیستم</span>'));
   assert.match(html, /\.admin-profile\{position:relative;min-width:0;width:76px/);
 });
 
