@@ -58,3 +58,20 @@ test("Android builds include the Capacitor App plugin for system Back handling",
   const packageJson = JSON.parse(readFileSync(resolve(root, "..", "package.json"), "utf8"));
   assert.ok(packageJson.devDependencies["@capacitor/app"]);
 });
+
+
+test("Android back button returns from internal pages and requires a second press to exit", () => {
+  const handler = readFileSync(resolve(root, "native-back.js"), "utf8");
+  assert.match(handler, /App\.addListener\("backButton"/);
+  assert.match(handler, /window\.history\.back\(\)/);
+  assert.match(handler, /window\.location\.assign\("\.\/index\.html"\)/);
+  assert.match(handler, /EXIT_CONFIRM_WINDOW_MS = 2200/);
+  assert.match(handler, /برای خروج، یک بار دیگر دکمهٔ بازگشت را بزنید/);
+  assert.match(handler, /await App\.exitApp\(\)/);
+});
+
+test("Android back handler is bundled before Capacitor creates the APK", () => {
+  const workflow = readFileSync(resolve(root, "..", ".github", "workflows", "native-app-builds.yml"), "utf8");
+  assert.match(workflow, /npm run build:native-back/);
+  assert.match(html, /import\("\.\/native-back\.bundle\.js"\)/);
+});
