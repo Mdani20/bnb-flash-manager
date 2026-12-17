@@ -378,8 +378,8 @@ export async function inspectVenusFlashLoanSources({rpc,blockTag,unitroller=UNIT
     /execution reverted|revert(?:ed)?|missing revert data|malformed ABI data|truncated ABI data/i.test(String(error));
   // Bound concurrency to reduce the time spent querying every Core market while
   // avoiding a single burst that would overwhelm public RPC providers.
-  for(let offset=0;offset<markets.length;offset+=8) {
-    const batch=await Promise.all(markets.slice(offset,offset+8).map(async market=>{
+  for(let offset=0;offset<markets.length;offset+=2) {
+    const batch=await Promise.all(markets.slice(offset,offset+2).map(async market=>{
       const item={market,underlying:null,isListed:null,enabled:null,feeMantissa:null,protocolShareMantissa:null,cashRaw:null,status:"unverified"};
       try {
         // vBNB is the native-BNB market and intentionally has no ERC-20 underlying() method.
