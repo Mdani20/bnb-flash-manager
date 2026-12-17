@@ -295,7 +295,7 @@ async function refreshMarketPrices(){
  const source=document.getElementById("marketPriceSource");
  try{
   const markets=await getJson("/markets?limit=100&page=0");
-  const symbols=[...new Set((markets.markets||[]).map(m=>String(m.symbol||"").trim().toUpperCase()).filter(s=>/^[A-Z0-9]{2,15}$/.test(s)&&s!=="UNKNOWN"&&!s.startsWith("V")))];
+  const symbols=[...new Set((markets.markets||[]).map(m=>String(m.symbol||"").trim().toUpperCase()).filter(s=>/^[A-Z0-9]{2,15}$/.test(s)&&s!=="UNKNOWN"))];
   const response=await fetch(MARKET_PRICE_API,{cache:"no-store",headers:{accept:"application/json"}});
   if(!response.ok)throw new Error("Price API HTTP "+response.status);
   const tickers=await response.json();
@@ -305,7 +305,7 @@ async function refreshMarketPrices(){
   marketPriceRows=symbols.map(symbol=>{
    const candidates=[symbol+"USDT",symbol+"USDC",symbol+"BUSD"];
    let pair=candidates.find(p=>byPair.has(p)),ticker=pair?byPair.get(pair):null;
-   if(!ticker&&byPair.has(symbol+"BTC")&&btc){pair=symbol+"BTC";ticker=byPair.get(pair);return {symbol,name:symbol,price:Number(ticker.lastPrice)*Number(btc.lastPrice),change:Number(ticker.priceChangePercent)+Number(btc.priceChangePercent),volume:Number(ticker.quoteVolume)*Number(btc.lastPrice),pair};}
+   if(!ticker&&byPair.has(symbol+"BTC")&&btc){pair=symbol+"BTC";ticker=byPair.get(pair);return {symbol,name:symbol,price:Number(ticker.lastPrice)*Number(btc.lastPrice),change:((1+Number(ticker.priceChangePercent)/100)*(1+Number(btc.priceChangePercent)/100)-1)*100,volume:Number(ticker.quoteVolume)*Number(btc.lastPrice),pair};}
    if(!ticker)return null;
    const divisor=pair.endsWith("USDC")?1:1;
    return {symbol,name:symbol,price:Number(ticker.lastPrice)*divisor,change:Number(ticker.priceChangePercent),volume:Number(ticker.quoteVolume),pair};
