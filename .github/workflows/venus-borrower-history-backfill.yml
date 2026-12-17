@@ -67,6 +67,15 @@ jobs:
           test -n "$BSC_RPC_URLS"
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+      - name: Probe historical market-level Borrow and RepayBorrow log capacity
+        env:
+          BSC_VERIFIED_RPC_URLS: ${{ env.BSC_VERIFIED_RPC_URLS }}
+        run: |
+          set -euo pipefail
+          node --experimental-default-type=module indexer/probe-market-log-capacity.mjs > artifacts/venus-rpc-capacity-report.json
+          export BSC_VERIFIED_RPC_URLS="$BSC_MARKET_VERIFIED_RPC_URLS"
+          test -n "$BSC_VERIFIED_RPC_URLS"
+          echo "BSC_VERIFIED_RPC_URLS=$BSC_VERIFIED_RPC_URLS" >> "$GITHUB_ENV"
       - name: Run resumable Borrow and RepayBorrow historical scan
         timeout-minutes: 48
         run: |
