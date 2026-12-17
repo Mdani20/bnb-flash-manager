@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "feature/central-dashboard-ui"
+      - "feature/in-app-updater"
       - "fix/native-dashboard-worker-api"
       - "feature/admin-profile-avatar"
       - "feature/central-dashboard-ui"
