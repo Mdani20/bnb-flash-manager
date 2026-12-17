@@ -127,11 +127,13 @@ test("all dashboard surfaces use the shared responsive design system", () => {
   assert.match(styles, /prefers-reduced-motion/);
 });
 
-test("PWA refreshes its shell cache and includes the shared stylesheet", () => {
+test("PWA refreshes its shell cache, uses network-first assets, and includes shared styles", () => {
   const worker = readFileSync(resolve(root, "sw.js"), "utf8");
-  assert.match(worker, /bnb-dashboard-shell-v2/);
-  assert.match(worker, /"\.\/ui\.css"/);
-  assert.match(worker, /url\.pathname\.endsWith\("\.css"\)/);
+  assert.match(worker, /bnb-dashboard-live-v3/);
+  assert.match(worker, /"\\.\\/ui\\.css"/);
+  assert.match(worker, /fetch\\(request\\)\\.then\\(response/);
+  assert.match(worker, /self\\.clients\\.claim\\(\\)/);
+  assert.match(worker, /self\\.skipWaiting\\(\\)/);
 });
 
 test("dashboard navigation updates the active module state", () => {
@@ -175,4 +177,22 @@ test("opportunity radar is wired to a read-only backend bridge and labels candid
   assert.match(worker, /status: "not_configured"/);
   assert.match(worker, /status: "connected"/);
   assert.match(worker, /profitable opportunities/);
+});
+
+
+test("Android and Windows apps load the live dashboard with an offline desktop fallback", () => {
+  const capacitor = JSON.parse(readFileSync(resolve(root, "..", "capacitor.config.json"), "utf8"));
+  assert.equal(capacitor.server.url, "https://mdani20.github.io/bnb-flash-manager/");
+  assert.ok(capacitor.server.allowNavigation.includes("mdani20.github.io"));
+  const desktop = readFileSync(resolve(root, "..", "desktop", "main.cjs"), "utf8");
+  assert.match(desktop, /win\.loadURL\(DASHBOARD_URL\)/);
+  assert.match(desktop, /win\.loadFile\(DASHBOARD_FILE\)/);
+  assert.match(desktop, /did-fail-load/);
+});
+
+test("in-app updater checks the hosted service worker on native and desktop web origins", () => {
+  assert.match(html, /async function checkAppUpdate\(\)/);
+  assert.doesNotMatch(html, /نسخهٔ نصب‌شدهٔ اندروید هنوز کانال/);
+  assert.match(html, /registration\.update\(\)/);
+  assert.match(html, /controllerchange/);
 });
