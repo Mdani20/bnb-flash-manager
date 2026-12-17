@@ -6,6 +6,7 @@ on:
     paths:
       - "indexer/**"
       - "public/**"
+      - "cloudflare-worker.js"
       - ".github/workflows/venus-indexer-tests.yml"
   push:
     branches:
@@ -29,6 +30,7 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: |
+          node --input-type=module --check < cloudflare-worker.js
           node --experimental-default-type=module --check indexer/worker.js
           node --experimental-default-type=module --check indexer/vtoken-events.js
           node --experimental-default-type=module --check indexer/liquidation-engine.js
