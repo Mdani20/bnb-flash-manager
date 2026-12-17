@@ -510,7 +510,9 @@ for (const borrower of BORROWERS_TO_CHECK) {
           return cashA===cashB?0:cashA>cashB?-1:1;
         });
       const selectedFlashLoanSource = flashSourceDiscovery.flashLoanPaused === false
-        ? sameUnderlyingFlashSources.find(source => source.cashSufficient) || null
+        // Until a deployed executor is verified against alternate-market callbacks,
+        // only accept a flash source that is the exact debt market being repaid.
+        ? sameUnderlyingFlashSources.find(source => source.cashSufficient && source.sameAsDebtMarket) || null
         : null;
 
       try {
