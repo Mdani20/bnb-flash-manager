@@ -75,3 +75,26 @@ test("Android back handler is bundled before Capacitor creates the APK", () => {
   assert.match(workflow, /npm run build:native-back/);
   assert.match(html, /import\("\.\/native-back\.bundle\.js"\)/);
 });
+
+test("all dashboard surfaces use the shared responsive design system", () => {
+  for (const page of ["index.html", "admin.html", "scanner.html"]) {
+    const source = readFileSync(resolve(root, page), "utf8");
+    assert.match(source, /href="\.\/ui\.css"/, page + " must load shared UI styles");
+  }
+  const styles = readFileSync(resolve(root, "ui.css"), "utf8");
+  assert.match(styles, /@media\(max-width:760px\)/);
+  assert.match(styles, /:focus-visible/);
+  assert.match(styles, /prefers-reduced-motion/);
+});
+
+test("PWA refreshes its shell cache and includes the shared stylesheet", () => {
+  const worker = readFileSync(resolve(root, "sw.js"), "utf8");
+  assert.match(worker, /bnb-dashboard-shell-v2/);
+  assert.match(worker, /"\.\/ui\.css"/);
+  assert.match(worker, /url\.pathname\.endsWith\("\.css"\)/);
+});
+
+test("dashboard navigation updates the active module state", () => {
+  assert.match(html, /link\.classList\.toggle\("active",active\)/);
+  assert.match(html, /setAttribute\("aria-current","page"\)/);
+});
