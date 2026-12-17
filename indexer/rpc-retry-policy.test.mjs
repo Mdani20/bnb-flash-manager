@@ -55,3 +55,22 @@ test("paced RPC requester reports bounded failures without exposing endpoint cre
     return true;
   });
 });
+
+
+test("single archive endpoint retries transient HTTP 429 with bounded backoff", async () => {
+  let calls = 0;
+  const rpc = createRpcRequester({
+    urls: ["https://archive.example"],
+    minIntervalMs: 0,
+    maxAttempts: 4,
+    rateLimitBaseMs: 0,
+    rateLimitMaxMs: 0,
+    fetchImpl: async () => {
+      calls++;
+      if (calls < 3) return { ok: false, status: 429, headers: { get: () => "0" } };
+      return { ok: true, json: async () => ({ result: "0x38" }) };
+    }
+  });
+  assert.equal(await rpc("eth_chainId", []), "0x38");
+  assert.equal(calls, 3);
+});
