@@ -129,11 +129,11 @@ test("all dashboard surfaces use the shared responsive design system", () => {
 
 test("PWA refreshes its shell cache, uses network-first assets, and includes shared styles", () => {
   const worker = readFileSync(resolve(root, "sw.js"), "utf8");
-  assert.match(worker, /bnb-dashboard-live-v3/);
-  assert.match(worker, /"\\.\\/ui\\.css"/);
-  assert.match(worker, /fetch\\(request\\)\\.then\\(response/);
-  assert.match(worker, /self\\.clients\\.claim\\(\\)/);
-  assert.match(worker, /self\\.skipWaiting\\(\\)/);
+  assert.ok(worker.includes("bnb-dashboard-live-v3"));
+  assert.ok(worker.includes('"./ui.css"'));
+  assert.ok(worker.includes("fetch(request).then(response"));
+  assert.ok(worker.includes("self.clients.claim()"));
+  assert.ok(worker.includes("self.skipWaiting()"));
 });
 
 test("dashboard navigation updates the active module state", () => {
