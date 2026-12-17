@@ -12,6 +12,8 @@ on:
       - "indexer/historical-backfill.mjs"
       - "indexer/rpc-retry-policy.mjs"
       - "indexer/rpc-retry-policy.test.mjs"
+      - "indexer/archive-rpc-preflight.mjs"
+      - "indexer/archive-rpc-preflight.test.mjs"
   workflow_dispatch:
     inputs:
       from_block:
