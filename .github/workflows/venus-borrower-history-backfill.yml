@@ -32,7 +32,7 @@ permissions:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,7 +62,7 @@ jobs:
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
       - name: Run resumable Borrow and RepayBorrow historical scan
-        timeout-minutes: 38
+        timeout-minutes: 48
         run: |
           set -euo pipefail
           export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
