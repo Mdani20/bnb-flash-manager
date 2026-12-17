@@ -497,26 +497,37 @@ async function checkAppUpdate(){
  const button=document.getElementById("appUpdateCheck");
  if(button){button.disabled=true;button.textContent="در حال بررسی…";}
  try{
-  const isNative=Boolean(window.Capacitor?.isNativePlatform?.())||/Capacitor/i.test(navigator.userAgent);
-  if(isNative){
-   alert("نسخهٔ نصب‌شدهٔ اندروید هنوز کانال دریافت و نصب خودکار APK ندارد. این دکمه فعلاً وضعیت داشبورد را بررسی می‌کند؛ برای به‌روزرسانی کامل برنامه باید بستهٔ APK امضاشده و کانال انتشار رسمی آماده شود.");
-   return;
-  }
-  if(!("serviceWorker" in navigator)){
-   alert("این محیط از به‌روزرسانی خودکار داشبورد پشتیبانی نمی‌کند. برنامه را از نشانی رسمی وب باز کنید.");
+  if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)){
+   alert("به‌روزرسانی آنلاین در این اجرای آفلاین در دسترس نیست. اتصال اینترنت را برقرار و برنامه را دوباره باز کنید.");
    return;
   }
   const registration=await navigator.serviceWorker.getRegistration("./")||await navigator.serviceWorker.register("./sw.js");
+  let controllerChanged=false;
+  const onControllerChange=()=>{controllerChanged=true;location.reload();};
+  navigator.serviceWorker.addEventListener("controllerchange",onControllerChange,{once:true});
   await registration.update();
   if(registration.waiting){
    registration.waiting.postMessage({type:"SKIP_WAITING"});
-   alert("نسخهٔ جدید داشبورد دریافت شد. صفحه پس از فعال‌شدن نسخهٔ جدید بازخوانی می‌شود.");
-   return;
   }
-  alert("بررسی انجام شد؛ نسخهٔ جدیدی از داشبورد برای دریافت پیدا نشد.");
+  const installing=registration.installing;
+  if(installing){
+   await new Promise(resolve=>{
+    const timeout=setTimeout(resolve,10000);
+    installing.addEventListener("statechange",()=>{
+     if(installing.state==="activated"||installing.state==="redundant"){clearTimeout(timeout);resolve();}
+    });
+   });
+  }
+  if(controllerChanged)return;
+  navigator.serviceWorker.removeEventListener("controllerchange",onControllerChange);
+  if(registration.active){
+   alert("بررسی انجام شد. داشبورد آنلاین از آخرین نسخهٔ منتشرشده استفاده می‌کند. اگر نسخهٔ جدیدی منتشر شده باشد، پس از فعال‌شدن خودکار بارگذاری می‌شود.");
+  }else{
+   alert("سرویس به‌روزرسانی هنوز فعال نشده است. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
+  }
  }catch(error){
-  console.error("App update check failed",error);
-  alert("بررسی به‌روزرسانی انجام نشد. اتصال اینترنت را بررسی کنید.");
+  console.error("App update failed",error);
+  alert("دریافت نسخهٔ جدید انجام نشد. نسخهٔ ذخیره‌شده حفظ شده است؛ اتصال اینترنت را بررسی کنید.");
  }finally{
   if(button){button.disabled=false;button.textContent="⟳ بررسی به‌روزرسانی";}
  }
