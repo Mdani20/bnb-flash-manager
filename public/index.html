@@ -553,8 +553,27 @@ function applyTheme(theme,save=true){
 }
 async function checkAppUpdate(){
  const button=document.getElementById("appUpdateCheck");
+ const label="⟳ بررسی به‌روزرسانی";
  if(button){button.disabled=true;button.textContent="در حال بررسی…";}
  try{
+  if(window.bnbAppUpdater){
+   const result=await window.bnbAppUpdater.check();
+   if(result.state==="available"){
+    const version=result.version||"جدید";
+    if(confirm("نسخهٔ "+version+" در دسترس است. اکنون دانلود شود؟")){
+     const download=await window.bnbAppUpdater.download();
+     if(download.state==="error")throw new Error(download.message||"دانلود ناموفق بود");
+     alert("دانلود به‌روزرسانی آغاز شد. پس از تکمیل، برای نصب از شما تأیید گرفته می‌شود.");
+    }
+   }else if(result.state==="not-available"){
+    alert("برنامه به‌روز است. نسخهٔ فعلی: "+(result.currentVersion||"نامشخص"));
+   }else if(result.state==="unavailable"){
+    alert("به‌روزرسانی نسخهٔ دسکتاپ فقط در نسخهٔ نصب‌شده فعال است.");
+   }else{
+    throw new Error(result.message||"بررسی نسخه ناموفق بود");
+   }
+   return;
+  }
   if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)){
    alert("به‌روزرسانی آنلاین در این اجرای آفلاین در دسترس نیست. اتصال اینترنت را برقرار و برنامه را دوباره باز کنید.");
    return;
@@ -564,31 +583,33 @@ async function checkAppUpdate(){
   const onControllerChange=()=>{controllerChanged=true;location.reload();};
   navigator.serviceWorker.addEventListener("controllerchange",onControllerChange,{once:true});
   await registration.update();
-  if(registration.waiting){
-   registration.waiting.postMessage({type:"SKIP_WAITING"});
-  }
+  if(registration.waiting)registration.waiting.postMessage({type:"SKIP_WAITING"});
   const installing=registration.installing;
-  if(installing){
-   await new Promise(resolve=>{
-    const timeout=setTimeout(resolve,10000);
-    installing.addEventListener("statechange",()=>{
-     if(installing.state==="activated"||installing.state==="redundant"){clearTimeout(timeout);resolve();}
-    });
+  if(installing)await new Promise(resolve=>{
+   const timeout=setTimeout(resolve,10000);
+   installing.addEventListener("statechange",()=>{
+    if(installing.state==="activated"||installing.state==="redundant"){clearTimeout(timeout);resolve();}
    });
-  }
+  });
   if(controllerChanged)return;
   navigator.serviceWorker.removeEventListener("controllerchange",onControllerChange);
-  if(registration.active){
-   alert("بررسی انجام شد. داشبورد آنلاین از آخرین نسخهٔ منتشرشده استفاده می‌کند. اگر نسخهٔ جدیدی منتشر شده باشد، پس از فعال‌شدن خودکار بارگذاری می‌شود.");
-  }else{
-   alert("سرویس به‌روزرسانی هنوز فعال نشده است. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
-  }
+  if(registration.active)alert("بررسی نسخهٔ داشبورد وب انجام شد. نسخهٔ جدید پس از انتشار و فعال‌شدن سرویس به‌روزرسانی بارگذاری می‌شود.");
+  else alert("سرویس به‌روزرسانی هنوز فعال نشده است. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
  }catch(error){
   console.error("App update failed",error);
-  alert("دریافت نسخهٔ جدید انجام نشد. نسخهٔ ذخیره‌شده حفظ شده است؛ اتصال اینترنت را بررسی کنید.");
+  alert("بررسی یا دریافت نسخهٔ جدید ناموفق بود: "+String(error.message||error));
  }finally{
-  if(button){button.disabled=false;button.textContent="⟳ بررسی به‌روزرسانی";}
+  if(button){button.disabled=false;button.textContent=label;}
  }
+}
+if(window.bnbAppUpdater){
+ window.bnbAppUpdater.onStatus(status=>{
+  if(status.state==="downloaded"&&confirm("نسخهٔ "+(status.version||"جدید")+" دانلود شد. برنامه اکنون بسته و به‌روزرسانی نصب شود؟")){
+   window.bnbAppUpdater.install();
+  }else if(status.state==="error"){
+   console.error("Desktop updater:",status.message);
+  }
+ });
 }
 function setupTheme(){
  let saved="dark";
