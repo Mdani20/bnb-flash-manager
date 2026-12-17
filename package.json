@@ -7,7 +7,7 @@
   "scripts": {
     "app:android": "cap sync android",
     "app:ios": "cap sync ios",
-    "desktop:win": "electron-builder --win nsis",
+    "desktop:win": "electron-builder --win nsis --publish never",
     "desktop:mac": "electron-builder --mac dmg --publish never",
     "desktop:linux": "electron-builder --linux AppImage --publish never",
     "build:native-back": "esbuild public/native-back.js --bundle --format=esm --platform=browser --outfile=public/native-back.bundle.js"
@@ -25,18 +25,10 @@
   "build": {
     "appId": "com.mdani20.bnbflashmanager",
     "productName": "BNB Flash Manager",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "desktop/**/*",
-      "public/**/*",
-      "package.json"
-    ],
+    "directories": { "output": "release" },
+    "files": ["desktop/**/*", "public/**/*", "package.json"],
     "win": {
-      "target": [
-        "nsis"
-      ],
+      "target": ["nsis"],
       "artifactName": "BNB-Flash-Manager-Setup-${version}.${ext}"
     },
     "nsis": {
@@ -45,15 +37,11 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
-      "target": [
-        "dmg"
-      ],
+      "target": ["dmg"],
       "artifactName": "BNB-Flash-Manager-${version}.${ext}"
     },
     "linux": {
-      "target": [
-        "AppImage"
-      ],
+      "target": ["AppImage"],
       "artifactName": "BNB-Flash-Manager-${version}.${ext}"
     },
     "publish": [
