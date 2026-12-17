@@ -153,7 +153,7 @@ body :is(.stat .value,.top h1,.sectionhead h2,.module strong,.coin-name strong,.
 <header class="top" id="overview">
  <div class="admin-profile" aria-label="تصویر مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="افزودن تصویر مدیر" title="افزودن تصویر"><span id="adminAvatarFallback">＋</span></button><span class="admin-profile-label">مدیر سیستم</span><div class="admin-avatar-menu" id="adminAvatarMenu" hidden><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف تصویر</button></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
  <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
- <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><div class="language-switch" role="group" aria-label="زبان برنامه"><span class="language-caption">زبان / Language</span><button class="btn language-flag" id="languagePersian" type="button" aria-label="فارسی" title="فارسی">FA فارسی</button><button class="btn language-flag" id="languageEnglish" type="button" aria-label="English" title="English">EN</button></div><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+ <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><div class="language-switch" role="group" aria-label="زبان برنامه"><span class="language-caption">زبان / Language</span><button class="btn language-flag" id="languagePersian" type="button" aria-label="فارسی" title="فارسی">FA فارسی</button><button class="btn language-flag" id="languageEnglish" type="button" aria-label="English" title="English">EN</button></div><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
 <section class="grid stats">
@@ -983,5 +983,18 @@ body[data-theme="light"] #marketSearch::placeholder{color:#536980!important}
 /* Clean system sans-serif typography: native Segoe UI on Windows, system UI elsewhere. */
 html,body{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","Noto Sans Arabic",Arial,sans-serif!important;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;}
 body,button,input,select,textarea{font-family:inherit;}
+</style>
+
+<style id="final-weight-800-mobile-language">
+/* Requested final typography weight: consistent extra-bold text throughout the dashboard. */
+body,body *{font-weight:800!important}
+/* Keep language selection visible as a separate control on narrow/mobile screens. */
+.top .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top .actions .language-switch{display:inline-flex!important;flex:0 0 auto;visibility:visible!important;opacity:1!important;position:relative;z-index:30}
+@media(max-width:760px){
+ .top .actions{width:100%;justify-content:flex-start;}
+ .top .actions .language-switch{order:-1;margin:0 0 4px 0;}
+ .top .actions .language-flag{min-width:58px!important;min-height:40px!important;font-size:13px!important;}
+}
 </style>
 </html>
