@@ -31,6 +31,8 @@ jobs:
           java-version: "21"
       - name: Install app tooling
         run: npm install
+      - name: Bundle native Android back handler
+        run: npm run build:native-back
       - name: Generate Android project
         run: npx cap add android
       - name: Sync dashboard into Android shell
