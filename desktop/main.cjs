@@ -1,8 +1,69 @@
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell, ipcMain } = require("electron");
 const path = require("node:path");
+const { autoUpdater } = require("electron-updater");
 
 const DASHBOARD_FILE = path.join(__dirname, "..", "public", "index.html");
+const PRELOAD_FILE = path.join(__dirname, "preload.cjs");
 const DASHBOARD_URL = process.env.BNB_DASHBOARD_URL || "https://mdani20.github.io/bnb-flash-manager/";
+let mainWindow = null;
+
+function sendUpdateStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("app-update:status", status);
+  }
+}
+
+function configureUpdater() {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
+
+  autoUpdater.on("checking-for-update", () => sendUpdateStatus({ state: "checking" }));
+  autoUpdater.on("update-available", info => sendUpdateStatus({ state: "available", version: info.version }));
+  autoUpdater.on("update-not-available", info => sendUpdateStatus({ state: "not-available", version: info.version }));
+  autoUpdater.on("download-progress", progress => sendUpdateStatus({
+    state: "downloading",
+    percent: Math.max(0, Math.min(100, Math.round(progress.percent || 0)))
+  }));
+  autoUpdater.on("update-downloaded", info => sendUpdateStatus({ state: "downloaded", version: info.version }));
+  autoUpdater.on("error", error => sendUpdateStatus({
+    state: "error",
+    message: String(error && error.message || "Update failed").slice(0, 300)
+  }));
+
+  ipcMain.handle("app-update:check", async () => {
+    if (!app.isPackaged) return { state: "unavailable", reason: "not-packaged" };
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      if (!result || !result.updateInfo) return { state: "not-available" };
+      const currentVersion = app.getVersion();
+      const latestVersion = result.updateInfo.version;
+      return {
+        state: latestVersion !== currentVersion ? "available" : "not-available",
+        currentVersion,
+        version: latestVersion
+      };
+    } catch (error) {
+      return { state: "error", message: String(error && error.message || "Update check failed").slice(0, 300) };
+    }
+  });
+
+  ipcMain.handle("app-update:download", async () => {
+    if (!app.isPackaged) return { state: "unavailable", reason: "not-packaged" };
+    try {
+      await autoUpdater.downloadUpdate();
+      return { state: "download-started" };
+    } catch (error) {
+      return { state: "error", message: String(error && error.message || "Update download failed").slice(0, 300) };
+    }
+  });
+
+  ipcMain.handle("app-update:install", () => {
+    if (!app.isPackaged) return { state: "unavailable", reason: "not-packaged" };
+    autoUpdater.quitAndInstall(false, true);
+    return { state: "installing" };
+  });
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -15,11 +76,14 @@ function createWindow() {
     backgroundColor: "#08111f",
     title: "BNB Flash Manager",
     webPreferences: {
+      preload: PRELOAD_FILE,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
     }
   });
+  mainWindow = win;
+  win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
 
   let usedLocalFallback = false;
   win.once("ready-to-show", () => win.show());
@@ -38,6 +102,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  configureUpdater();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
