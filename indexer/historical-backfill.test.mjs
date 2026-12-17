@@ -298,3 +298,17 @@ test("JSON-RPC bounds retries when every configured provider is rate limited", a
     "https://rpc-one.example", "https://rpc-two.example"
   ]);
 });
+
+test("JSON-RPC reuses one paced requester across calls instead of resetting its cooldown", async () => {
+  const seen = [];
+  const fetchImpl = async url => {
+    seen.push(url);
+    return { ok: true, json: async () => ({ result: "0x38" }) };
+  };
+  const endpoints = "https://rpc-paced.example";
+  assert.equal(await jsonRpc(endpoints, "eth_chainId", [], fetchImpl), "0x38");
+  const started = Date.now();
+  assert.equal(await jsonRpc(endpoints, "eth_blockNumber", [], fetchImpl), "0x38");
+  assert.ok(Date.now() - started >= 300, "second request should respect the shared 350ms pacing interval");
+  assert.equal(seen.length, 2);
+});
