@@ -133,7 +133,7 @@ body[data-theme="light"] .admin-avatar-menu{background:#fff;border-color:#d4deea
 <header class="top" id="overview">
  <div class="admin-profile" aria-label="تصویر مدیر"><button class="admin-avatar" id="adminAvatar" type="button" aria-label="افزودن تصویر مدیر" title="افزودن تصویر"><span id="adminAvatarFallback">＋</span></button><span class="admin-profile-label">مدیر سیستم</span><div class="admin-avatar-menu" id="adminAvatarMenu" hidden><button type="button" id="chooseAdminAvatar">تغییر تصویر</button><button type="button" class="remove" id="removeAdminAvatar">حذف تصویر</button></div><input id="adminAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
  <div><button class="btn view-back" id="viewBack" type="button">← بازگشت به صفحهٔ اصلی</button><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1 id="currentPageLabel">مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
- <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><div class="language-switch" role="group" aria-label="زبان برنامه"><button class="btn language-flag" id="languagePersian" type="button" aria-label="فارسی" title="فارسی">🇮🇷</button><button class="btn language-flag" id="languageEnglish" type="button" aria-label="English" title="English">🇬🇧</button></div><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+ <div class="font-controls" role="group" aria-label="تنظیم اندازه نوشته‌ها"><span>اندازه نوشته</span><button class="btn" id="fontDecrease" type="button" aria-label="کوچک‌تر کردن نوشته‌ها" title="کوچک‌تر">A−</button><output id="fontScaleLabel">۱۰۰٪</output><button class="btn" id="fontIncrease" type="button" aria-label="بزرگ‌تر کردن نوشته‌ها" title="بزرگ‌تر">A+</button><button class="btn" id="fontReset" type="button" aria-label="بازنشانی اندازه نوشته‌ها" title="اندازه پیش‌فرض">↺</button><button class="btn theme-icon-button" id="themeToggle" type="button" aria-label="فعال‌کردن حالت روشن" title="تغییر حالت روشن و تاریک"><span id="themeIcon" aria-hidden="true">☀</span></button><div class="language-switch" role="group" aria-label="زبان برنامه"><span class="language-caption">زبان / Language</span><button class="btn language-flag" id="languagePersian" type="button" aria-label="فارسی" title="فارسی">FA فارسی</button><button class="btn language-flag" id="languageEnglish" type="button" aria-label="English" title="English">EN</button></div><button class="btn" id="appUpdateCheck" type="button" title="بررسی به‌روزرسانی">⟳ بررسی به‌روزرسانی</button></div><div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
 </header>
 <div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
 <section class="grid stats">
@@ -872,6 +872,7 @@ body[data-lang="en"] .font-controls{direction:ltr}
  body[data-lang="en"] .font-controls{direction:ltr}
 }
 
+</style>
 <style id="strong-small-type-v2">
 /* Make compact labels and secondary text visibly heavier without enlarging them. */
 body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
@@ -891,5 +892,29 @@ body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,
   opacity:1!important;
 }
 </style>
+
+<style id="final-language-contrast-fix">
+/* Explicit language controls: visible text labels, not emoji-only icons. */
+.language-switch{display:inline-flex!important;align-items:center;gap:6px;padding:5px 7px!important;min-height:42px;flex-wrap:nowrap}
+.language-caption{font-size:12px!important;font-weight:800!important;color:var(--text)!important;white-space:nowrap}
+.language-switch .language-flag{display:inline-flex!important;align-items:center;justify-content:center;min-width:54px!important;min-height:34px!important;padding:5px 9px!important;font-size:12px!important;font-weight:800!important;color:var(--text)!important;border:1px solid #7890aa!important;background:#1a3048!important;white-space:nowrap}
+.language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#62e4d0!important}
+body[data-theme="light"] .language-caption{color:#17263a!important}
+body[data-theme="light"] .language-switch .language-flag{background:#fff!important;color:#17263a!important;border-color:#72869d!important}
+body[data-theme="light"] .language-switch .language-flag.active{background:#087f78!important;color:#fff!important;border-color:#087f78!important}
+/* Raise actual foreground contrast for secondary/background copy in both themes. */
+body[data-theme="dark"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
+ color:#d0dced!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
+}
+body[data-theme="light"] :is(.muted,.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,.top p,.module p,.status,.notice,.chartnote,.legend,.footer,.field label,.admin-profile-meta small,.sidefoot,.font-controls>span,.admin-profile-label,.eyebrow,.favorite-change,.module .state,.rowline){
+ color:#344b63!important;opacity:1!important;font-weight:700!important;-webkit-text-stroke:.12px currentColor
+}
+@media(max-width:760px){
+ .top .actions{display:flex!important;align-items:center;gap:7px;flex-wrap:wrap}
+ .language-switch{width:auto!important;max-width:100%;order:0}
+ .language-caption{display:none}
+ .language-switch .language-flag{min-width:50px!important}
+}
 </style>
+
 </html>
