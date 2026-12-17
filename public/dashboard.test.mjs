@@ -86,6 +86,25 @@ test("Binance price feed tries the primary and alternate official API hosts", ()
   assert.match(html, /for\(const endpoint of MARKET_PRICE_APIS\)/);
 });
 
+test("dashboard has persistent controls to enlarge and reduce small text", () => {
+  assert.match(html, /id="fontDecrease"/);
+  assert.match(html, /id="fontIncrease"/);
+  assert.match(html, /id="fontReset"/);
+  assert.match(html, /FONT_SCALE_STEPS=\[0\.85,0\.95,1,1\.1,1\.2,1\.3,1\.4\]/);
+  assert.match(html, /localStorage\.setItem\(FONT_SCALE_KEY/);
+  assert.match(html, /setupFontScale\(\)/);
+});
+
+test("market watchlist supports at least ten saved assets and renders multiple favorites", () => {
+  assert.match(html, /const MAX_FAVORITES=20/);
+  assert.match(html, /new Set\(value\.filter/);
+  assert.match(html, /favorites\.length>=MAX_FAVORITES/);
+  assert.match(html, /favorites\.map\(x=>bySymbol\.get\(x\)\)/);
+  assert.match(html, /data-favorite=/);
+  assert.match(html, /data-unfavorite=/);
+  assert.match(html, /تا ۲۰ ارز قابل انتخاب/);
+});
+
 test("all dashboard surfaces use the shared responsive design system", () => {
   for (const page of ["index.html", "admin.html", "scanner.html"]) {
     const source = readFileSync(resolve(root, page), "utf8");
