@@ -45,3 +45,10 @@ test("dashboard is responsive and marks disconnected telemetry rather than inven
   assert.match(html, /اتصال گزارش workflow و artifact/);
   assert.match(html, /هیچ quote زنده‌ای/);
 });
+
+
+test("dashboard navigation keeps an in-app history stack for system Back", () => {
+  assert.match(html, /history\.pushState\(\{dashboardPage:page\}/);
+  assert.match(html, /window\.addEventListener\("popstate",\(\)=>showDashboardPage\(location\.hash\.slice\(1\)\|\|"overview",false\)\)/);
+  assert.doesNotMatch(html, /history\.replaceState\(null,"", "#"/);
+});
