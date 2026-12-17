@@ -1,4 +1,5 @@
 name: Publish BNB dashboard PWA preview
+# Deploy the reviewed live-dashboard source from the dedicated Pages branch.
 
 on:
   push:
