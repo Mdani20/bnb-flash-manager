@@ -16,7 +16,8 @@ import {
 } from "./opportunity-evaluator.js";
 import {
   quoteV2ExactInputAtBlock,
-  estimateTransactionGasAtBlock
+  estimateTransactionGasAtBlock,
+  simulateExactCallAtBlock
 } from "./pinned-dex-gas-adapters.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -30,7 +31,8 @@ const DEFAULT_READERS = {
   readCoreBorrowerPolicy,
   screenVerifiedCoreOpportunity,
   quoteV2ExactInputAtBlock,
-  estimateTransactionGasAtBlock
+  estimateTransactionGasAtBlock,
+  simulateExactCallAtBlock
 };
 const reject = (reason, blockTag) => ({
   status: "rejected",
@@ -192,6 +194,14 @@ export async function screenBnbCoreCandidate({
     if (!transaction || transaction.to?.toLowerCase() !== executor.toLowerCase()) {
       throw new Error("Transaction builder must return calldata targeting the configured custom executor");
     }
+    const callSimulation = await readers.simulateExactCallAtBlock({
+      rpc, transaction, blockTag
+    });
+    if (callSimulation?.status !== "simulated" || callSimulation.success !== true ||
+        callSimulation.chainId !== 56 || callSimulation.blockTag !== blockTag ||
+        callSimulation.to?.toLowerCase() !== executor.toLowerCase()) {
+      throw new Error("Exact custom-executor eth_call simulation did not positively verify the requested transaction at this block");
+    }
     const nativePrice = marketSnapshot.oraclePrices?.[nativeGasMarket.toLowerCase()];
     if (nativePrice?.status !== "ok" || !nativePrice.raw || BigInt(nativePrice.raw) <= 0n) {
       throw new Error("Pinned BNB native-asset oracle price is unavailable");
@@ -232,6 +242,7 @@ export async function screenBnbCoreCandidate({
       alertEligible: false,
       orchestration: "read-only fixed-block candidate pipeline",
       transactionBuiltForGasEstimationOnly: true,
+      callSimulation,
       transactionSubmitted: false
     };
   } catch (error) {
