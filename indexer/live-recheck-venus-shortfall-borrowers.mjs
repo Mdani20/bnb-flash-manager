@@ -379,7 +379,9 @@ const recentBorrowerDiscovery = await discoverRecentVenusBorrowers({
   fromBlock: eventDiscoveryFromBlock,
   toBlock: pinnedBlockNumber,
   chunkBlocks: Math.min(1000, configuredLookback),
-  concurrency: 3
+  // Keep the 51-market eth_getLogs sweep sequential on the single verified archive RPC.
+  // This avoids burst throttling that previously caused repeated HTTP 429 failures.
+  concurrency: 1
 });
 const maxEventBorrowers = Number(process.env.VENUS_MAX_EVENT_BORROWERS || 75);
 if (!Number.isSafeInteger(maxEventBorrowers) || maxEventBorrowers < 1 || maxEventBorrowers > 500) {
