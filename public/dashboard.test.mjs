@@ -52,3 +52,9 @@ test("dashboard navigation keeps an in-app history stack for system Back", () =>
   assert.match(html, /window\.addEventListener\("popstate",\(\)=>showDashboardPage\(location\.hash\.slice\(1\)\|\|"overview",false\)\)/);
   assert.doesNotMatch(html, /history\.replaceState\(null,"", "#"/);
 });
+
+
+test("Android builds include the Capacitor App plugin for system Back handling", () => {
+  const packageJson = JSON.parse(readFileSync(resolve(root, "..", "package.json"), "utf8"));
+  assert.ok(packageJson.devDependencies["@capacitor/app"]);
+});
