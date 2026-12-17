@@ -21,6 +21,11 @@ on:
         required: true
         default: "100000"
         type: string
+      market_concurrency:
+        description: "Maximum markets scanned concurrently (bounded to 4)"
+        required: true
+        default: "2"
+        type: string
 
 # Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
 concurrency:
@@ -72,6 +77,7 @@ jobs:
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
             --chunk-blocks "${{ inputs.chunk_blocks || '100000' }}" \
+            --market-concurrency "${{ inputs.market_concurrency || '2' }}" \
             --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
