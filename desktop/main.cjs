@@ -89,6 +89,14 @@ function createWindow() {
   // first can silently show an older dashboard and hide features shipped in the app.
   win.loadFile(DASHBOARD_FILE);
 
+  if (process.platform === "win32") {
+    win.webContents.on("did-finish-load", () => {
+      win.webContents.executeJavaScript(
+        "document.documentElement.classList.add('electron-windows')"
+      ).catch(() => {});
+    });
+  }
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
