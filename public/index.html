@@ -342,7 +342,15 @@ function calculate(){
 }
 ["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
 
-function showDashboardPage(page){
+function showDashboardPage(page,updateHistory=true){
+ const requestedPage=page;
+ const requestedTarget=document.getElementById(requestedPage);
+ page=(requestedPage==="overview"||!requestedTarget)?"overview":requestedPage;
+ const currentPage=location.hash.slice(1)||"overview";
+ if(updateHistory&&page!==currentPage){
+  const nextUrl=page==="overview"?location.pathname+location.search:"#"+page;
+  history.pushState({dashboardPage:page},"",nextUrl);
+ }
  const sections=[...document.querySelectorAll("main > .section")];
  const banner=document.querySelector(".banner"),stats=document.querySelector(".stats"),charts=document.querySelector(".charts");
  const back=document.getElementById("viewBack"),title=document.getElementById("currentPageLabel");
@@ -351,7 +359,7 @@ function showDashboardPage(page){
  if(page==="overview"||!target){
   sections.forEach(x=>{x.hidden=false;x.querySelectorAll(".panel").forEach(p=>p.hidden=false);});
   [banner,stats,charts].forEach(x=>{if(x)x.hidden=false;});
-  back.classList.remove("show");history.replaceState(null,"",location.pathname+location.search);
+  back.classList.remove("show");
   window.scrollTo({top:0,behavior:"smooth"});return;
  }
  [banner,stats,charts].forEach(x=>{if(x)x.hidden=true;});
@@ -359,12 +367,12 @@ function showDashboardPage(page){
  const section=target.closest(".section");
  if(section){section.hidden=false;const panels=[...section.querySelectorAll(":scope > .panel")];if(panels.length>1)panels.forEach(p=>p.hidden=p!==target);}
  back.classList.add("show");title.textContent=labels[page]||page;
- history.replaceState(null,"","#"+page);window.scrollTo({top:0,behavior:"smooth"});
+ window.scrollTo({top:0,behavior:"smooth"});
 }
 document.querySelectorAll('.nav a[href^="#"],.module[href^="#"]').forEach(link=>link.addEventListener("click",event=>{event.preventDefault();showDashboardPage(link.getAttribute("href").slice(1));}));
-window.addEventListener("hashchange",()=>showDashboardPage(location.hash.slice(1)||"overview"));
+window.addEventListener("popstate",()=>showDashboardPage(location.hash.slice(1)||"overview",false));
 
-setupAdminAvatar();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview");
+setupAdminAvatar();refreshAll();refreshMarketPrices();window.setInterval(refreshMarketPrices,30000);calculate();showDashboardPage(location.hash.slice(1)||"overview",false);
 if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
 </script>
 </body>
