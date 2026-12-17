@@ -5,10 +5,12 @@ on:
   push:
     branches:
       - "feature/central-dashboard-ui"
+      - "fix/native-dashboard-worker-api"
     paths:
       - "package.json"
       - "capacitor.config.json"
       - "desktop/**"
+      - "public/**"
       - ".github/workflows/native-app-builds.yml"
 
 permissions:

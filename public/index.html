@@ -176,7 +176,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 </main>
 </div>
 <script>
-const API_BASE = "";
+const API_BASE = "https://purple-resonance-8bf6.mohsendani20.workers.dev";
 async function getJson(path){
  const response=await fetch(API_BASE+path,{cache:"no-store",headers:{"accept":"application/json"}});
  const body=await response.json().catch(()=>({}));
@@ -190,7 +190,7 @@ async function refreshAll(){
  const checks=await Promise.allSettled([getJson("/health"),getJson("/db-status"),getJson("/markets?limit=100&page=0")]);
  const [health,db,markets]=checks;
  if(health.status==="fulfilled"){
-  const h=health.value;setText("workerMetric",h.ok?"OK":"WARN");setText("workerHint",h.service||h.mode||"Worker پاسخ داد");setText("healthLabel",h.ok?"Worker در دسترس":"Worker پاسخ غیرعادی");document.getElementById("healthDot").className="dot "+(h.ok?"ok":"bad");setText("rpcApiState","API پاسخ می‌دهد");
+  const h=health.value;const healthy=h.ok===true||h.status==="ok";setText("workerMetric",healthy?"OK":"WARN");setText("workerHint",h.service||h.mode||"Worker پاسخ داد");setText("healthLabel",healthy?"Worker در دسترس":"Worker پاسخ غیرعادی");document.getElementById("healthDot").className="dot "+(healthy?"ok":"bad");setText("rpcApiState","API پاسخ می‌دهد");
  }else{
   setText("workerMetric","خطا");setText("workerHint",health.reason.message);setText("healthLabel","عدم دسترسی به Worker");document.getElementById("healthDot").className="dot bad";setText("rpcApiState","API در دسترس نیست");
  }
