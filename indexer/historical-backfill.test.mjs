@@ -66,6 +66,41 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
   await assert.rejects(() => scanMarketRange(async () => { throw new Error("HTTP 429 rate limit exceeded"); }, market, 2, 3), /429/);
 });
 
+test("backfill reuses complete finalized deployment proofs without duplicate eth_getCode calls", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-verified-manifest-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const calls = [];
+  const verifiedManifest = {
+    status: "verified",
+    chainId: 56,
+    pinnedBlock: 5,
+    pinMethod: "finalized",
+    deploymentBoundaryMethod: "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1",
+    markets: [{
+      ...market,
+      verificationBlock: 5,
+      codeAtDeployment: true,
+      previousBlockHasCode: false
+    }]
+  };
+  try {
+    const rpc = async (method, params) => {
+      calls.push(method);
+      if (method === "eth_getCode") throw new Error("duplicate deployment verification must be skipped");
+      if (method === "eth_getLogs") return [];
+      throw new Error("unexpected method " + method);
+    };
+    const report = await runHistoricalBackfill({
+      rpc, manifest: verifiedManifest, checkpointPath, chunkBlocks: 2, safeBlock: 5
+    });
+    assert.equal(report.coverageComplete, true);
+    assert.equal(calls.includes("eth_getCode"), false);
+    assert.equal(calls.filter(method => method === "eth_getLogs").length, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("backfill checkpoints only completed chunks and reports exact per-market coverage", async () => {
   const directory = await mkdtemp(join(tmpdir(), "venus-backfill-"));
   const checkpointPath = join(directory, "checkpoint.json");
