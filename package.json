@@ -37,7 +37,7 @@
       "artifactName": "BNB-Flash-Manager-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
     },
