@@ -95,6 +95,17 @@ test("dashboard has persistent controls to enlarge and reduce small text", () =>
   assert.match(html, /setupFontScale\(\)/);
 });
 
+test("dashboard supports persistent light and dark themes with sun and moon controls", () => {
+  assert.match(html, /id="themeToggle"/);
+  assert.match(html, /id="themeIcon"/);
+  assert.match(html, /☀️/);
+  assert.match(html, /🌙/);
+  assert.match(html, /body\[data-theme="light"\]/);
+  assert.match(html, /const THEME_KEY="bnbfm_dashboard_theme_v1"/);
+  assert.match(html, /localStorage\.setItem\(THEME_KEY/);
+  assert.match(html, /setupTheme\(\)/);
+});
+
 test("market watchlist supports at least ten saved assets and renders multiple favorites", () => {
   assert.match(html, /const MAX_FAVORITES=20/);
   assert.match(html, /new Set\(value\.filter/);
