@@ -146,12 +146,13 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   };
 }
 
-export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock, fromBlock = null, eventNames = Object.keys(EVENT_TOPICS) }) {
+export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock, fromBlock = null, eventNames = Object.keys(EVENT_TOPICS), marketConcurrency = 2 }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 100000) {
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0) throw new Error("A verified safeBlock is required");
+  if (!Number.isInteger(marketConcurrency) || marketConcurrency < 1 || marketConcurrency > 4) throw new Error("marketConcurrency must be an integer between 1 and 4");
   if (fromBlock !== null && (!Number.isSafeInteger(fromBlock) || fromBlock < 1 || fromBlock > safeBlock)) throw new Error("fromBlock must be a positive block no higher than safeBlock");
   if (!Array.isArray(eventNames) || eventNames.length === 0 || eventNames.some(name => !Object.hasOwn(EVENT_TOPICS, name)) || new Set(eventNames).size !== eventNames.length) {
     throw new Error("eventNames must contain unique supported VToken event names");
@@ -174,8 +175,22 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     throw new Error("Checkpoint manifest fingerprint does not match; refusing to mix market coverage");
   }
   checkpoint.manifestFingerprint = manifestFingerprint;
-  const reports = [];
-  for (const market of markets) {
+  const reports = new Array(markets.length);
+  let nextMarketIndex = 0;
+  let stopScheduling = false;
+  let checkpointSave = Promise.resolve();
+  const saveCheckpoint = async () => {
+    if (!checkpointPath) return;
+    checkpointSave = checkpointSave.then(async () => {
+      const target = resolve(checkpointPath);
+      await mkdir(dirname(target), { recursive: true });
+      const temp = target + ".tmp";
+      await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\n", { flag: "w" });
+      await rename(temp, target);
+    });
+    await checkpointSave;
+  };
+  const processMarket = async (market, index) => {
     await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
     const scanStartBlock = scanStartBlocks.get(market.address);
@@ -230,8 +245,21 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     }
     marketReport.complete = cursor === safeBlock;
     marketReport.candidateCountInScannedChunks = new Set(marketReport.chunks.flatMap(c => c.candidates)).size;
-    reports.push(marketReport);
-  }
+    reports[index] = marketReport;
+  };
+  };
+  const workers = Array.from({ length: Math.min(marketConcurrency, markets.length) }, async () => {
+    while (!stopScheduling) {
+      const index = nextMarketIndex++;
+      if (index >= markets.length) return;
+      try { await processMarket(markets[index], index); }
+      catch (error) { stopScheduling = true; throw error; }
+    }
+  });
+  const outcomes = await Promise.allSettled(workers);
+  await checkpointSave;
+  const failed = outcomes.find(outcome => outcome.status === "rejected");
+  if (failed) throw failed.reason;
   return {
     chainId: 56, safeBlock, fromBlock, eventNames, coverageComplete: reports.every(r => r.complete),
     marketCount: reports.length, markets: reports,
@@ -250,6 +278,7 @@ async function main() {
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
   const chunkBlocks = Number(value("--chunk-blocks") || 100000);
+  const marketConcurrency = Number(value("--market-concurrency") || 2);
   const fromBlockArg = value("--from-block");
   const fromBlock = fromBlockArg === null ? null : Number(fromBlockArg);
   const eventsArg = value("--events");
@@ -270,7 +299,7 @@ async function main() {
   }
   if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, fromBlock, eventNames });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, fromBlock, eventNames, marketConcurrency });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
