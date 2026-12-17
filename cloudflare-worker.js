@@ -269,6 +269,54 @@ export default {
       });
     }
 
+    // Public, read-only bridge from the app to the separately deployed Venus indexer.
+    // Candidate data is never labeled profitable by this relay.
+    if (url.pathname === "/opportunity-radar" && request.method === "GET") {
+      const configured = String(env.VENUS_INDEXER_URL || "").trim().replace(/\\/+$/, "");
+      if (!configured) {
+        return json({
+          status: "not_configured", connected: false, chainId: 56, candidates: [],
+          message: "Venus read-only indexer URL is not configured on this Worker.",
+          requiredConfiguration: "Set VENUS_INDEXER_URL to the HTTPS base URL of the deployed read-only indexer Worker."
+        }, 503, { "Cache-Control": "no-store" });
+      }
+      let base;
+      try {
+        base = new URL(configured);
+        if (base.protocol !== "https:") throw new Error("HTTPS is required");
+      } catch (error) {
+        return json({ status: "invalid_configuration", connected: false, message: error.message }, 500);
+      }
+      try {
+        const prefix = base.pathname.replace(/\\/$/, "");
+        const paths = ["/health", "/status", "/coverage", "/health-candidates?limit=10"];
+        const responses = await Promise.all(paths.map(path => fetch(base.origin + prefix + path, {
+          method: "GET", headers: { "accept": "application/json" }, redirect: "error"
+        })));
+        const payloads = await Promise.all(responses.map(async response => {
+          if (!response.ok) throw new Error("Venus indexer returned HTTP " + response.status);
+          return response.json();
+        }));
+        const [indexerHealth, indexerStatus, coverage, shortlist] = payloads;
+        if (indexerHealth?.ok !== true || indexerStatus?.ok !== true ||
+            coverage?.ok !== true || !Array.isArray(shortlist?.debtCandidates)) {
+          throw new Error("Venus indexer response did not match the expected read-only API contract");
+        }
+        return json({
+          status: "connected", connected: true, chainId: 56,
+          indexer: indexerHealth, indexerStatus, coverage,
+          candidateCount: shortlist.debtCandidates.length,
+          candidates: shortlist.debtCandidates,
+          note: "These are same-block debt/collateral/shortfall screening candidates only. They are not verified liquidations or profitable opportunities."
+        }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        return json({
+          status: "indexer_unavailable", connected: false, chainId: 56, candidates: [],
+          message: String(error?.message || error)
+        }, 502, { "Cache-Control": "no-store" });
+      }
+    }
+
     if (url.pathname === "/db-status" && request.method === "GET") {
       try {
         const result = await env.DB.prepare(
@@ -880,7 +928,7 @@ export default {
     return json({
       error: "Not found",
       availableEndpoints: [
-        "/health", "/db-status", "/markets",
+        "/health", "/db-status", "/markets", "/opportunity-radar",
         "/refresh-markets", "/ingest", "/sync-markets",
         "/membership/plans", "/membership/create-payment",
         "/membership/verify-payment", "/membership/status", "/admin/membership/plans"
