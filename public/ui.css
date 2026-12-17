@@ -137,3 +137,5 @@ input,textarea{border-radius:10px!important;border-color:rgba(129,160,194,.28)!i
   color:#b9c9dc;
 }
 .market-source,.admin-profile-meta small{color:#b9c9dc!important}
+/* Requested extra-bold typography across shared dashboard modules. */
+body,body *{font-weight:800!important}
