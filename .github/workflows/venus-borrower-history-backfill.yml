@@ -22,6 +22,7 @@ on:
         default: "2000"
         type: string
 
+# Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
 concurrency:
   group: venus-shortfall-recheck
   cancel-in-progress: false
