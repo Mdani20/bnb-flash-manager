@@ -19,7 +19,7 @@ on:
       chunk_blocks:
         description: "Maximum block range per eth_getLogs request"
         required: true
-        default: "2000"
+        default: "100000"
         type: string
 
 # Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
@@ -71,7 +71,7 @@ jobs:
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
-            --chunk-blocks "${{ inputs.chunk_blocks || '2000' }}" \
+            --chunk-blocks "${{ inputs.chunk_blocks || '100000' }}" \
             --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
