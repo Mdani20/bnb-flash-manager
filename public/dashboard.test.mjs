@@ -71,6 +71,7 @@ test("Android back button returns from internal pages and requires a second pres
 });
 
 test("Android back handler is bundled before Capacitor creates the APK", () => {
+  const handler = readFileSync(resolve(root, "native-back.js"), "utf8");
   const workflow = readFileSync(resolve(root, "..", ".github", "workflows", "native-app-builds.yml"), "utf8");
   assert.match(workflow, /npm run build:native-back/);
   assert.match(html, /import\("\.\/native-back\.bundle\.js"\)/);
