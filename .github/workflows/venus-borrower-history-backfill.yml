@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "feature/recent-venus-borrower-discovery"
+      - "fix/backfill-use-verified-finalized-block"
     paths:
       - ".github/workflows/venus-borrower-history-backfill.yml"
       - "indexer/discover-market-start-blocks.mjs"
@@ -21,6 +22,11 @@ on:
         required: true
         default: "100000"
         type: string
+      checkpoint_artifact_id:
+        description: "Existing checkpoint artifact ID to resume from (leave blank for cache-only resume)"
+        required: false
+        default: "17117210076"
+        type: string
 
 # Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
 concurrency:
@@ -29,6 +35,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   backfill:
@@ -46,6 +53,27 @@ jobs:
           key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
           restore-keys: |
             venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
+      - name: Restore checkpoint from the prior failed run artifact
+        if: inputs.checkpoint_artifact_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49918413728
+          artifact-ids: ${{ inputs.checkpoint_artifact_id }}
+          path: artifacts
+      - name: Validate restored checkpoint before scanning
+        if: inputs.checkpoint_artifact_id != ''
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, statSync } from "node:fs";
+            const path = "artifacts/venus-borrower-checkpoint.json";
+            const checkpoint = JSON.parse(readFileSync(path, "utf8"));
+            if (!checkpoint || typeof checkpoint !== "object" || statSync(path).size === 0) {
+              throw new Error("Restored historical checkpoint is empty or invalid");
+            }
+            process.stdout.write("Restored and parsed prior checkpoint (" + statSync(path).size + " bytes).\\n");
+          '
       - name: Test archive RPC preflight
         run: node --test indexer/archive-rpc-preflight.test.mjs
       - name: Verify historical archive-state access on the configured endpoint
