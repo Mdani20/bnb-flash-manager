@@ -7,6 +7,7 @@ on:
       - "feature/central-dashboard-ui"
       - "fix/native-dashboard-worker-api"
       - "feature/admin-profile-avatar"
+      - "feature/central-dashboard-ui"
     paths:
       - "package.json"
       - "capacitor.config.json"
