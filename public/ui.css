@@ -139,3 +139,5 @@ input,textarea{border-radius:10px!important;border-color:rgba(129,160,194,.28)!i
 .market-source,.admin-profile-meta small{color:#b9c9dc!important}
 /* Requested extra-bold typography across shared dashboard modules. */
 body,body *{font-weight:800!important}
+/* Clean medium-bold typography without outlines or shadows. */
+body,body *{font-weight:700!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-synthesis:none!important}
