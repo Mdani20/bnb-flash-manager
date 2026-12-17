@@ -35,7 +35,7 @@ jobs:
           test -s public/manifest.webmanifest
           test -s public/sw.js
           test -s public/icon.svg
-          node --experimental-default-type=module --test public/*.test.mjs
+          node --test public/*.test.mjs
       - name: Install app tooling for the native back-handler bundle
         run: npm install
       - name: Build native back-handler bundle for hosted dashboard
