@@ -1,0 +1,122 @@
+name: Venus historical borrower debt-event backfill
+
+on:
+  push:
+    branches:
+      - "feature/recent-venus-borrower-discovery"
+    paths:
+      - ".github/workflows/venus-borrower-history-backfill.yml"
+      - "indexer/discover-market-start-blocks.mjs"
+      - "indexer/market-start-blocks.js"
+      - "indexer/historical-backfill.mjs"
+  workflow_dispatch:
+    inputs:
+      from_block:
+        description: "First block to scan (must be <= finalized head; default is the known historical shortfall source block)"
+        required: true
+        default: "139323868"
+        type: string
+      chunk_blocks:
+        description: "Maximum block range per eth_getLogs request"
+        required: true
+        default: "100000"
+        type: string
+
+# Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
+concurrency:
+  group: venus-shortfall-recheck
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore resumable debt-event checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: artifacts/venus-borrower-checkpoint.json
+          key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
+          restore-keys: |
+            venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
+      - name: Test archive RPC preflight
+        run: node --test indexer/archive-rpc-preflight.test.mjs
+      - name: Verify historical archive-state access on the configured endpoint
+        env:
+          BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_ARCHIVE_PROBE_BLOCK: ${{ inputs.from_block || '139323868' }}
+        run: node indexer/archive-rpc-preflight.mjs
+      - name: Discover and verify Core market deployment boundaries
+        env:
+          FINALITY_BLOCKS: "30"
+        run: |
+          set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+      - name: Run resumable Borrow and RepayBorrow historical scan
+        timeout-minutes: 48
+        run: |
+          set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
+          node --experimental-default-type=module indexer/historical-backfill.mjs \
+            --manifest artifacts/venus-market-deployment-manifest.json \
+            --checkpoint artifacts/venus-borrower-checkpoint.json \
+            --chunk-blocks "${{ inputs.chunk_blocks || '100000' }}" \
+            --from-block "${{ inputs.from_block || '139323868' }}" \
+            --events "Borrow,RepayBorrow" \
+            | tee artifacts/venus-borrower-history-report.json
+      - name: Save resumable checkpoint even when a scan slice fails
+        if: always() && hashFiles('artifacts/venus-borrower-checkpoint.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: artifacts/venus-borrower-checkpoint.json
+          key: venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-${{ github.run_id }}
+      - name: Upload manifest, checkpoint and coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-borrower-history-backfill-${{ github.run_id }}
+          path: |
+            artifacts/venus-market-deployment-manifest.json
+            artifacts/venus-borrower-checkpoint.json
+            artifacts/venus-borrower-history-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Write coverage summary
+        if: always() && hashFiles('artifacts/venus-borrower-history-report.json') != ''
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            let report;
+            try {
+              report = JSON.parse(readFileSync("artifacts/venus-borrower-history-report.json", "utf8"));
+            } catch {
+              process.stdout.write("Backfill report is unavailable or incomplete because the scanner failed before producing valid JSON.\n");
+              process.exit(0);
+            }
+            const accounts = new Set((report.markets || []).flatMap(m => (m.chunks || []).flatMap(c => c.candidates || [])));
+            const lines = [
+              "## Venus historical borrower event backfill",
+              "",
+              "- Chain ID: " + report.chainId,
+              "- Safe block: " + report.safeBlock,
+              "- Requested start block: " + report.fromBlock,
+              "- Event types: " + (report.eventNames || []).join(", "),
+              "- Markets: " + report.marketCount,
+              "- Complete coverage: " + report.coverageComplete,
+              "- Unique event-derived accounts: " + accounts.size,
+              "",
+              "These are historical debt-event participants, not proof of current debt, collateral or liquidation eligibility."
+            ];
+            process.stdout.write(lines.join("\n") + "\n");
+          ' >> "$GITHUB_STEP_SUMMARY"

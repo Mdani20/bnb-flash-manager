@@ -10,6 +10,7 @@ import {
 } from "./venus-liquidator-verifier.js";
 import { isTransientRpcError as transient, isPermanentlyUnavailableRpcError as unavailableEndpoint, nextRpcEndpoint } from "./rpc-retry-policy.mjs";
 import { readAccruedBorrowBalance, calculateConservativeRepayAmount } from "./venus-accrued-borrow-reader.mjs";
+import { discoverRecentVenusBorrowers } from "./venus-recent-borrower-discovery.mjs";
 
 const UNITROLLER = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
 const LIQUIDATOR = VENUS_LIQUIDATOR_ADDRESSES.liquidator;
@@ -42,7 +43,11 @@ const configuredRpcUrls = [
   process.env.BSC_RPC_URLS,
   process.env.BSC_RPC_URL
 ].filter(Boolean).join(",").split(",").map(value => value.trim()).filter(Boolean);
-let RPC_URLS = [...new Set([...configuredRpcUrls, ...DEFAULT_RPC_URLS])];
+// If archive RPCs are configured, never mix in unverified public/pruned endpoints.
+// Recent-state probes do not prove historical eth_getLogs support.
+let RPC_URLS = configuredRpcUrls.length
+  ? [...new Set(configuredRpcUrls)]
+  : DEFAULT_RPC_URLS;
 let preferredRpcUrl = null;
 const unavailableRpcEndpoints = new Set();
 let requestId = 0;
@@ -119,7 +124,7 @@ async function selectCommonRecentRpcEndpoints() {
 async function rpc(method, params) {
   let lastError;
   const endpointErrors = [];
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
+  const maxAttempts = Math.max(8, RPC_URLS.length * 4);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const available = RPC_URLS.filter(url => !unavailableRpcEndpoints.has(url));
     if (available.length === 0) break;
@@ -156,7 +161,7 @@ async function rpc(method, params) {
       // HTTP 429 is temporary throttling: rotate providers instead of disabling one.
       // All reads remain pinned to the same block; permanent trie/quota errors stay excluded.
       preferredRpcUrl = nextRpcEndpoint(RPC_URLS, unavailableRpcEndpoints, endpoint);
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+      await sleep(Math.min(2000 * 2 ** attempt, 30000));
     }
   }
   const unavailableHosts = [...unavailableRpcEndpoints].map(url => {
@@ -362,6 +367,34 @@ const confirmationOffset = 15n;
 if (commonHead <= confirmationOffset) throw new Error("Insufficient common block height");
 const blockTag = "0x" + (commonHead - confirmationOffset).toString(16);
 const flashSourceDiscovery = await inspectVenusFlashLoanSources({ rpc, unitroller: UNITROLLER, blockTag });
+const configuredLookback = Number(process.env.VENUS_EVENT_LOOKBACK_BLOCKS || 900);
+if (!Number.isSafeInteger(configuredLookback) || configuredLookback < 100 || configuredLookback > 1000) {
+  throw new Error("VENUS_EVENT_LOOKBACK_BLOCKS must be an integer between 100 and 1000");
+}
+const pinnedBlockNumber = Number(BigInt(blockTag));
+const eventDiscoveryFromBlock = Math.max(1, pinnedBlockNumber - configuredLookback + 1);
+const recentBorrowerDiscovery = await discoverRecentVenusBorrowers({
+  rpc,
+  markets: flashSourceDiscovery.sources.map(source => ({ market: source.market, symbol: source.symbol || "unknown" })),
+  fromBlock: eventDiscoveryFromBlock,
+  toBlock: pinnedBlockNumber,
+  chunkBlocks: Math.min(1000, configuredLookback),
+  // Keep the 51-market eth_getLogs sweep sequential on the single verified archive RPC.
+  // This avoids burst throttling that previously caused repeated HTTP 429 failures.
+  concurrency: 1
+});
+const maxEventBorrowers = Number(process.env.VENUS_MAX_EVENT_BORROWERS || 75);
+if (!Number.isSafeInteger(maxEventBorrowers) || maxEventBorrowers < 1 || maxEventBorrowers > 500) {
+  throw new Error("VENUS_MAX_EVENT_BORROWERS must be an integer between 1 and 500");
+}
+const prioritizedEventBorrowers = recentBorrowerDiscovery.borrowersByRecency
+  .slice(0, maxEventBorrowers)
+  .map(item => item.borrower);
+const BORROWERS_TO_CHECK = [...new Set([...BORROWERS, ...prioritizedEventBorrowers])].sort();
+console.log("Recent Venus debt-event discovery: " + recentBorrowerDiscovery.borrowerCount +
+  " unique accounts from " + recentBorrowerDiscovery.marketCount + " markets across blocks " +
+  recentBorrowerDiscovery.fromBlock + "-" + recentBorrowerDiscovery.toBlock +
+  "; merged scan set: " + BORROWERS_TO_CHECK.length + " accounts.");
 if (flashSourceDiscovery.discoveryComplete !== true) {
   const incomplete = (flashSourceDiscovery.sources || [])
     .filter(source => source.readComplete !== true)
@@ -388,7 +421,7 @@ if (unitrollerCode === "0x" || liquidatorCode === "0x") throw new Error("Missing
 if (treasuryPercentMantissa > WAD) throw new Error("Invalid treasury percentage");
 
 const results = [];
-for (const borrower of BORROWERS) {
+for (const borrower of BORROWERS_TO_CHECK) {
   const base = await inspectVenusCoreMarkets({
     rpc, unitroller: UNITROLLER, marketAddresses: [VUSDT_ANCHOR], borrower, blockTag
   });
@@ -477,7 +510,9 @@ for (const borrower of BORROWERS) {
           return cashA===cashB?0:cashA>cashB?-1:1;
         });
       const selectedFlashLoanSource = flashSourceDiscovery.flashLoanPaused === false
-        ? sameUnderlyingFlashSources.find(source => source.cashSufficient) || null
+        // Until a deployed executor is verified against alternate-market callbacks,
+        // only accept a flash source that is the exact debt market being repaid.
+        ? sameUnderlyingFlashSources.find(source => source.cashSufficient && source.sameAsDebtMarket) || null
         : null;
 
       try {
@@ -742,7 +777,11 @@ console.log(JSON.stringify({
   blockTag,
   confirmationOffset: confirmationOffset.toString(),
   sourceBlock: SOURCE_BLOCK,
-  borrowerCount: BORROWERS.length,
+  borrowerCount: BORROWERS_TO_CHECK.length,
+  staticHistoricalBorrowerCount: BORROWERS.length,
+  recentEventDiscovery: recentBorrowerDiscovery,
+  eventBorrowerRecheckCap: maxEventBorrowers,
+  eventBorrowersSelectedForRecheck: prioritizedEventBorrowers.length,
   treasuryPercentMantissa: treasuryPercentMantissa.toString(),
   flashSourceDiscovery,
   borrowAccounting: "borrowBalanceCurrent and borrowBalanceStored via eth_call at the same pinned block; repay uses the lower balance times close factor to avoid false TOO_MUCH_REPAY from a non-atomic policy read",
@@ -755,7 +794,10 @@ console.log(JSON.stringify({
   rankedGrossPositiveByDebtToken,
   results,
   limitations: [
-    "The six accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run rechecks them at a new fixed block.",
+    "The static seed accounts are historical event participants with Shortfall at block " + SOURCE_BLOCK + "; this run also adds debt-event participants from the explicitly bounded recent event window.",
+    "Recent Borrow and RepayBorrow events are scanned across every currently discovered Core market; up to " + maxEventBorrowers + " most recently active event-derived accounts are prioritized for current-state rechecks.",
+    "Event discovery may identify more accounts than the per-run recheck cap; the full candidate count and per-account event activity are retained in recentBorrowerDiscovery output.",
+    "The event-derived candidate window is limited to " + configuredLookback + " blocks; older active borrowers are not guaranteed to be discovered by this incremental scan.",
     "All state reads use eth_call or eth_getStorageAt at the same block; borrowBalanceCurrent interest accrual is simulated only and no state changes are persisted.",
     "The repay cap is conservative: it uses the lower of stored and accrued borrow balances because the separate Comptroller policy eth_call does not atomically accrue market interest first.",
     "A protocol liquidationAllowed error code of zero is a read-only eligibility signal, not proof the entire Liquidator call or transaction will succeed.",

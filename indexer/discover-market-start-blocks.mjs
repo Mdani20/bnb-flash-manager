@@ -14,7 +14,10 @@ const DEFAULT_RPC_URLS = [
 ];
 const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "")
   .split(",").map(value => value.trim()).filter(Boolean);
-const RPC_URLS = [...new Set([...configured, ...DEFAULT_RPC_URLS])];
+// If an archive endpoint is explicitly configured, keep historical eth_getCode
+// on that endpoint only. Mixing pruned public RPCs into the failover pool can
+// turn a valid archive setup into a false failure (missing trie node).
+const RPC_URLS = configured.length ? [...new Set(configured)] : DEFAULT_RPC_URLS;
 let endpointCursor = 0;
 let requestId = 0;
 
@@ -25,7 +28,13 @@ const transient = error =>
 
 async function rpc(method, params) {
   let lastError;
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
+  // Archive providers may briefly throttle long deployment-boundary scans.
+  // Retry a single verified endpoint with bounded backoff rather than falling
+  // through to a pruned public RPC or failing after only a few seconds.
+  // Each endpoint was already preflighted for historical state and logs.
+  // Two bounded passes are enough to fail over without spending minutes
+  // retrying a throttled provider for every single binary-search read.
+  const maxAttempts = Math.max(6, RPC_URLS.length * 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
     try {
@@ -43,7 +52,8 @@ async function rpc(method, params) {
     } catch (error) {
       lastError = error;
       if (!transient(error) || attempt === maxAttempts - 1) break;
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
+      const endpointRounds = Math.max(1, Math.ceil((attempt + 1) / RPC_URLS.length));
+      await sleep(Math.min(500 * 2 ** (endpointRounds - 1), 5000));
     }
   }
   throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
@@ -115,7 +125,10 @@ const boundaries = await discoverMarketDeploymentBlocks({
   rpc,
   markets,
   latestBlock: pinnedBlock,
-  concurrency: 2
+  // Each market boundary requires ~log2(chain height) historical reads.
+  // A small bounded pool avoids serializing dozens of markets while limiting RPC pressure.
+  // Deployment boundaries are RPC-intensive; serialize reads to avoid archive-provider 429 bursts.
+  concurrency: 1
 });
 const manifest = {
   status: "verified",

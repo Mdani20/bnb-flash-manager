@@ -5,8 +5,8 @@ import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from 
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
-const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
+const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i;
+const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|limit exceeded|HTTP 413|too many logs/i;
 
 export function validateManifest(manifest) {
   if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
@@ -25,16 +25,42 @@ export function validateManifest(manifest) {
   });
 }
 
+let rpcRequestId = 0;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+  const endpoints = [...new Set(String(rpcUrl || "").split(",").map(value => value.trim()).filter(Boolean))];
+  if (endpoints.length === 0) throw new Error("At least one RPC endpoint is required");
+  let lastError;
+  const endpointErrors = [];
+  // Rotate across providers quickly; do not spend the 45-minute job retrying one
+  // throttled or pruned endpoint while the historical checkpoint barely advances.
+  const maxAttempts = Math.max(2, endpoints.length * 2);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const endpoint = endpoints[attempt % endpoints.length];
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcRequestId, method, params }),
+        // A stalled provider must not hold the sequential backfill indefinitely.
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw new Error("RPC HTTP " + response.status);
+      const payload = await response.json();
+      if (payload.error) throw new Error(method + " RPC error: " + (payload.error.message || JSON.stringify(payload.error)));
+      if (!("result" in payload)) throw new Error(method + " returned no result");
+      return payload.result;
+    } catch (error) {
+      lastError = error;
+      endpointErrors.push(new URL(endpoint).host + ": " + String(error).slice(0, 180));
+      if (!TRANSIENT.test(String(error)) || attempt === maxAttempts - 1) break;
+      const retryAfter = Number(error?.retryAfterSeconds || 0);
+      await sleep(Math.max(retryAfter * 1000, Math.min(1000 * 2 ** Math.floor(attempt / endpoints.length), 8000)));
+    }
+  }
+  throw new Error(method + " failed across configured RPC endpoints: " +
+    (endpointErrors.join(" | ") || String(lastError)));
 }
 
 const hexBlock = value => "0x" + value.toString(16);
@@ -56,14 +82,14 @@ function isTransientError(error) {
   return TRANSIENT.test(String(error?.message || error));
 }
 
-async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0) {
+async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, eventNames, depth = 0) {
   stats.rpcLogRequests++;
   try {
     const logs = await rpc("eth_getLogs", [{
       address: market.address,
       fromBlock: hexBlock(fromBlock),
       toBlock: hexBlock(toBlock),
-      topics: [Object.values(EVENT_TOPICS)]
+      topics: [eventNames.map(name => EVENT_TOPICS[name])]
     }]);
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
     return logs;
@@ -71,8 +97,8 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
     if (isRangeLimitError(error) && fromBlock < toBlock && depth < 24) {
       stats.rangeSplits++;
       const middle = Math.floor((fromBlock + toBlock) / 2);
-      const left = await getLogsAdaptive(rpc, market, fromBlock, middle, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, market, middle + 1, toBlock, stats, depth + 1);
+      const left = await getLogsAdaptive(rpc, market, fromBlock, middle, stats, eventNames, depth + 1);
+      const right = await getLogsAdaptive(rpc, market, middle + 1, toBlock, stats, eventNames, depth + 1);
       return left.concat(right);
     }
     if (isTransientError(error)) stats.transientFailures++;
@@ -84,8 +110,12 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) || fromBlock < market.deploymentBlock || toBlock < fromBlock) {
     throw new Error("Invalid scan range for " + market.address);
   }
+  const eventNames = options.eventNames || Object.keys(EVENT_TOPICS);
+  if (!Array.isArray(eventNames) || eventNames.length === 0 || eventNames.some(name => !Object.hasOwn(EVENT_TOPICS, name)) || new Set(eventNames).size !== eventNames.length) {
+    throw new Error("eventNames must contain unique supported VToken event names");
+  }
   const stats = { rpcLogRequests: 0, rangeSplits: 0, transientFailures: 0 };
-  const logs = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats);
+  const logs = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, eventNames);
   const accounts = new Set();
   const seenLogs = new Set();
   let acceptedLogs = 0;
@@ -98,7 +128,7 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
     }
     const topic = String(log.topics?.[0] || "").toLowerCase();
     const eventName = Object.entries(EVENT_TOPICS).find(([, value]) => value === topic)?.[0];
-    if (!eventName || !validateVTokenEventLog(log, eventName)) {
+    if (!eventName || !eventNames.includes(eventName) || !validateVTokenEventLog(log, eventName)) {
       malformedLogs++;
       throw new Error("Malformed or unknown matching log; refusing coverage for " + market.address);
     }
@@ -116,16 +146,21 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   };
 }
 
-export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock }) {
+export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock, fromBlock = null, eventNames = Object.keys(EVENT_TOPICS) }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 100000) {
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0) throw new Error("A verified safeBlock is required");
+  if (fromBlock !== null && (!Number.isSafeInteger(fromBlock) || fromBlock < 1 || fromBlock > safeBlock)) throw new Error("fromBlock must be a positive block no higher than safeBlock");
+  if (!Array.isArray(eventNames) || eventNames.length === 0 || eventNames.some(name => !Object.hasOwn(EVENT_TOPICS, name)) || new Set(eventNames).size !== eventNames.length) {
+    throw new Error("eventNames must contain unique supported VToken event names");
+  }
+  const scanStartBlocks = new Map(markets.map(market => [market.address, Math.max(market.deploymentBlock, fromBlock ?? market.deploymentBlock)]));
   const manifestFingerprint = markets
-    .map(market => market.address + ":" + market.deploymentBlock)
+    .map(market => market.address + ":" + market.deploymentBlock + ":" + scanStartBlocks.get(market.address))
     .sort()
-    .join("|");
+    .join("|") + "|events:" + [...eventNames].sort().join(",");
   let checkpoint = { chainId: 56, manifestFingerprint, markets: {} };
   if (checkpointPath) {
     try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
@@ -143,7 +178,8 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
   for (const market of markets) {
     await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
-    let cursor = market.deploymentBlock - 1;
+    const scanStartBlock = scanStartBlocks.get(market.address);
+    let cursor = scanStartBlock - 1;
     let savedChunks = [];
     if (typeof saved === "number") {
       if (saved > cursor) {
@@ -155,7 +191,7 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
       }
       cursor = saved.cursor;
       savedChunks = saved.chunks;
-      let expectedFrom = market.deploymentBlock;
+      let expectedFrom = scanStartBlock;
       for (const chunk of savedChunks) {
         if (!chunk || chunk.complete !== true || chunk.fromBlock !== expectedFrom ||
             !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
@@ -173,13 +209,13 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     }
     const marketReport = {
       address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
-      startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
+      startBlock: scanStartBlock, indexedFrom: scanStartBlock,
       indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: false
     };
     while (cursor < safeBlock) {
       const from = cursor + 1;
       const to = Math.min(safeBlock, from + chunkBlocks - 1);
-      const chunk = await scanMarketRange(rpc, market, from, to);
+      const chunk = await scanMarketRange(rpc, { ...market, deploymentBlock: scanStartBlock }, from, to, { eventNames });
       marketReport.chunks.push(chunk);
       cursor = to;
       checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
@@ -197,10 +233,11 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     reports.push(marketReport);
   }
   return {
-    chainId: 56, safeBlock, coverageComplete: reports.every(r => r.complete),
+    chainId: 56, safeBlock, fromBlock, eventNames, coverageComplete: reports.every(r => r.complete),
     marketCount: reports.length, markets: reports,
     limitations: [
-      "Coverage begins at each verified deploymentBlock and ends at the supplied safeBlock only.",
+      "Coverage begins at max(verified deploymentBlock, configured fromBlock) and ends at the supplied safeBlock only.",
+      "Scanned event names: " + eventNames.join(", ") + ". The candidate set is limited to those event types.",
       "Candidate addresses are event-derived; they are not proof of current debt, collateral, or liquidation eligibility.",
       "This command reads RPC data and writes only its local checkpoint; it does not write D1 or submit transactions."
     ]
@@ -212,8 +249,12 @@ async function main() {
   const value = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
-  const chunkBlocks = Number(value("--chunk-blocks") || 2000);
-  const rpcUrl = process.env.BSC_RPC_URL;
+  const chunkBlocks = Number(value("--chunk-blocks") || 100000);
+  const fromBlockArg = value("--from-block");
+  const fromBlock = fromBlockArg === null ? null : Number(fromBlockArg);
+  const eventsArg = value("--events");
+  const eventNames = eventsArg === null ? Object.keys(EVENT_TOPICS) : eventsArg.split(",").map(item => item.trim()).filter(Boolean);
+  const rpcUrl = [process.env.BSC_RPC_URLS, process.env.BSC_RPC_URL].filter(Boolean).join(",");
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
@@ -229,7 +270,7 @@ async function main() {
   }
   if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, fromBlock, eventNames });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
 import { EVENT_TOPICS } from "./vtoken-events.js";
+import { jsonRpc } from "./historical-backfill.mjs";
 
 const address = "0x1111111111111111111111111111111111111111";
 const from = "0x2222222222222222222222222222222222222222";
@@ -148,4 +149,117 @@ test("checkpoint refuses a changed deployment manifest", async () => {
 
 test("malformed log aborts the range rather than certifying coverage", async () => {
   await assert.rejects(() => scanMarketRange(async () => [{ ...transferLog(), data: "0x12" }], market, 2, 2), /Malformed/);
+});
+
+
+test("debt-only event mode requests and decodes only Borrow and RepayBorrow", async () => {
+  const borrow = {
+    address, topics: [EVENT_TOPICS.Borrow],
+    data: "0x" + [from, "1", "2", "3"].map(word).join(""),
+    transactionHash: tx, blockNumber: "0x2", logIndex: "0x1"
+  };
+  const repay = {
+    address, topics: [EVENT_TOPICS.RepayBorrow],
+    data: "0x" + [from, to, "1", "2", "3"].map(word).join(""),
+    transactionHash: "0x" + "b".repeat(64), blockNumber: "0x3", logIndex: "0x2"
+  };
+  const result = await scanMarketRange(async (_method, [filter]) => {
+    assert.deepEqual(filter.topics[0], [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
+    return [borrow, repay];
+  }, market, 2, 3, { eventNames: ["Borrow", "RepayBorrow"] });
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.candidates, [from, to].sort());
+});
+
+test("bounded historical backfill starts no earlier than the requested block and fingerprints event scope", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-bounded-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const calls = [];
+  try {
+    const rpc = async (method, params) => {
+      calls.push([method, params]);
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") {
+        assert.ok(Number(BigInt(params[0].fromBlock)) >= 3);
+        assert.deepEqual(params[0].topics[0], [EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]);
+        return [];
+      }
+      throw new Error("unexpected method " + method);
+    };
+    const report = await runHistoricalBackfill({
+      rpc,
+      manifest: { chainId: 56, markets: [market] },
+      checkpointPath,
+      chunkBlocks: 2,
+      safeBlock: 5,
+      fromBlock: 3,
+      eventNames: ["Borrow", "RepayBorrow"]
+    });
+    assert.equal(report.coverageComplete, true);
+    assert.equal(report.markets[0].startBlock, 3);
+    assert.equal(report.markets[0].indexedThrough, 5);
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc,
+      manifest: { chainId: 56, markets: [market] },
+      checkpointPath,
+      chunkBlocks: 2,
+      safeBlock: 6,
+      fromBlock: 3,
+      eventNames: ["Borrow"]
+    }), /manifest fingerprint does not match/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("JSON-RPC backfill rotates from a throttled provider to the next configured endpoint", async () => {
+  const seen = [];
+  const result = await jsonRpc("https://rpc-one.example,https://rpc-two.example", "eth_chainId", [], async url => {
+    seen.push(url);
+    if (url.includes("rpc-one")) return { ok: false, status: 429, json: async () => ({}) };
+    return { ok: true, json: async () => ({ result: "0x38" }) };
+  });
+  assert.equal(result, "0x38");
+  assert.deepEqual(seen, ["https://rpc-one.example", "https://rpc-two.example"]);
+});
+
+
+test("JSON-RPC range-limit errors return immediately for adaptive eth_getLogs splitting", async () => {
+  let calls = 0;
+  await assert.rejects(() => jsonRpc("https://rpc.example", "eth_getLogs", [], async () => {
+    calls++;
+    return {
+      ok: true,
+      json: async () => ({ error: { code: -32005, message: "limit exceeded: too many results" } })
+    };
+  }), /limit exceeded/);
+  assert.equal(calls, 1);
+});
+
+
+test("JSON-RPC rotates when a provider lacks historical archive state", async () => {
+  const seen = [];
+  const result = await jsonRpc("https://pruned.example,https://archive.example", "eth_getCode", [], async url => {
+    seen.push(url);
+    if (url.includes("pruned")) {
+      return { ok: true, json: async () => ({ error: { code: -32000, message: "missing trie node" } }) };
+    }
+    return { ok: true, json: async () => ({ result: "0x6000" }) };
+  });
+  assert.equal(result, "0x6000");
+  assert.deepEqual(seen, ["https://pruned.example", "https://archive.example"]);
+});
+
+test("JSON-RPC bounds retries when every configured provider is rate limited", async () => {
+  const seen = [];
+  await assert.rejects(() => jsonRpc("https://rpc-one.example,https://rpc-two.example", "eth_getLogs", [], async url => {
+    seen.push(url);
+    return { ok: false, status: 429, json: async () => ({}) };
+  }), /HTTP 429/);
+  assert.equal(seen.length, 4);
+  assert.deepEqual(seen, [
+    "https://rpc-one.example", "https://rpc-two.example",
+    "https://rpc-one.example", "https://rpc-two.example"
+  ]);
 });

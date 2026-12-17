@@ -1,17 +1,12 @@
 name: Venus historical shortfall borrower recheck
 
+# Avoid overlapping identical RPC-heavy scans on push and pull_request events.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && 'venus-pr-checks' || 'venus-shortfall-recheck' }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - "research/venus-live-flashloan-compatibility"
-    paths:
-      - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
-      - "scripts/telegram-scan-report.mjs"
-      - "scripts/telegram-scan-report.test.mjs"
-      - "indexer/venus-accrued-borrow-reader.mjs"
-      - "indexer/venus-accrued-borrow-reader.test.mjs"
-      - ".github/workflows/venus-shortfall-recheck.yml"
   pull_request:
     paths:
       - "indexer/live-recheck-venus-shortfall-borrowers.mjs"
@@ -19,6 +14,8 @@ on:
       - "scripts/telegram-scan-report.test.mjs"
       - "indexer/venus-accrued-borrow-reader.mjs"
       - "indexer/venus-accrued-borrow-reader.test.mjs"
+      - "indexer/venus-recent-borrower-discovery.mjs"
+      - "indexer/venus-recent-borrower-discovery.test.mjs"
       - ".github/workflows/venus-shortfall-recheck.yml"
 
 jobs:
@@ -35,12 +32,27 @@ jobs:
         run: node --test scripts/telegram-scan-report.test.mjs
       - name: Test accrued Venus borrow balance reader
         run: node --test indexer/venus-accrued-borrow-reader.test.mjs
-      - name: Recheck historical Shortfall accounts at a current pinned block
+      - name: Test recent Venus borrower event discovery
+        run: node --test indexer/venus-recent-borrower-discovery.test.mjs
+      - name: Syntax check recent Venus borrower event discovery
+        run: node --check indexer/venus-recent-borrower-discovery.mjs
+      - name: Test historical archive RPC preflight
+        run: node --test indexer/archive-rpc-preflight.test.mjs
+      - name: Verify historical archive and eth_getLogs access
+        if: github.event_name != 'pull_request'
         env:
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-        run: node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
+          BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
+          BSC_ARCHIVE_PROBE_BLOCK: "139323868"
+        run: node indexer/archive-rpc-preflight.mjs
+      - name: Recheck historical Shortfall accounts at a current pinned block
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          export BSC_RPC_URLS="$BSC_VERIFIED_RPC_URLS"
+          test -n "$BSC_RPC_URLS"
+          node --experimental-default-type=module indexer/live-recheck-venus-shortfall-borrowers.mjs | tee recheck-output.log
       - name: Send read-only scan summary to Telegram
-        if: success()
+        if: success() && github.event_name != 'pull_request'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
