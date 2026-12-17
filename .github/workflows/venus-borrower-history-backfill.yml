@@ -54,13 +54,13 @@ jobs:
           restore-keys: |
             venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
       - name: Restore checkpoint from the prior failed run artifact
-        if: inputs.checkpoint_artifact_id != ''
+        if: github.ref_name == 'fix/backfill-use-verified-finalized-block' || inputs.checkpoint_artifact_id != ''
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: 49918413728
-          artifact-ids: ${{ inputs.checkpoint_artifact_id }}
+          artifact-ids: ${{ inputs.checkpoint_artifact_id || '17117210076' }}
           path: artifacts
       - name: Validate restored checkpoint before scanning
         if: inputs.checkpoint_artifact_id != ''
