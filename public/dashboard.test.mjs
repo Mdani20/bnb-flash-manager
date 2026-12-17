@@ -108,3 +108,11 @@ test("dashboard navigation updates the active module state", () => {
   assert.match(html, /link\.classList\.toggle\("active",active\)/);
   assert.match(html, /setAttribute\("aria-current","page"\)/);
 });
+
+
+test("admin avatar is pinned to the top-left of the dashboard header, not buried in the action row", () => {
+  assert.match(html, /<header class="top" id="overview">\\s*<div class="admin-profile"/);
+  assert.match(html, /\\.top>\\.admin-profile\\{position:absolute;left:0;top:0/);
+  assert.match(html, /\\.top\\{padding-left:190px\\}/);
+  assert.match(html, /@media\\(max-width:760px\\)\\{\\.top\\{padding-left:0;padding-top:58px\\}/);
+});
