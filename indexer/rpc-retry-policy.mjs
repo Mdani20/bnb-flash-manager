@@ -1,7 +1,7 @@
 // Shared, paced RPC client for archive-heavy BNB discovery.
 // A 429 cools down the affected provider instead of immediately hammering it again.
 export function isTransientRpcError(error) {
-  return /HTTP (408|425|429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
+  return /HTTP (408|425|429|500|502|503|504)|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
 }
 
 export function isPermanentlyUnavailableRpcError(error) {
