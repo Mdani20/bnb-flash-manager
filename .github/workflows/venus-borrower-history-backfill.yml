@@ -22,6 +22,11 @@ on:
         required: true
         default: "100000"
         type: string
+      checkpoint_run_id:
+        description: "Source workflow run ID for a one-time checkpoint artifact restore"
+        required: false
+        default: "49918413728"
+        type: string
       checkpoint_artifact_id:
         description: "Optional artifact ID to restore manually; leave blank to resume from the branch cache"
         required: false
@@ -62,7 +67,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 49918413728
+          run-id: ${{ inputs.checkpoint_run_id }}
           artifact-ids: ${{ inputs.checkpoint_artifact_id }}
           path: artifacts
       - name: Validate restored checkpoint before scanning
