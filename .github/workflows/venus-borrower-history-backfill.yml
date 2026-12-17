@@ -21,6 +21,11 @@ on:
         required: true
         default: "100000"
         type: string
+      market_concurrency:
+        description: "Maximum markets scanned concurrently (bounded to 4)"
+        required: true
+        default: "2"
+        type: string
 
 # Shares the RPC-intensive lane with live rechecks so archive scans do not compete.
 concurrency:
@@ -47,7 +52,7 @@ jobs:
           restore-keys: |
             venus-borrower-backfill-${{ github.ref_name }}-${{ inputs.from_block || '139323868' }}-
       - name: Test archive RPC preflight
-        run: node --test indexer/archive-rpc-preflight.test.mjs
+        run: node --test indexer/archive-rpc-preflight.test.mjs indexer/probe-market-log-capacity.test.mjs
       - name: Verify historical archive-state access on the configured endpoint
         env:
           BSC_ARCHIVE_RPC_URLS: "${{ secrets.BSC_ARCHIVE_RPC_URLS }},${{ secrets.BSC_ARCHIVE_RPC_URL }},https://bsc-mainnet.public.blastapi.io,https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://bnb.api.onfinality.io/public,https://rpc.solidrpc.io/public/evm/56,https://bsc-rpc.blockreq.com/v1/rpc/public"
@@ -62,6 +67,14 @@ jobs:
           test -n "$BSC_RPC_URLS"
           mkdir -p artifacts
           node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+      - name: Probe historical market-level Borrow and RepayBorrow log capacity
+        # BSC_VERIFIED_RPC_URLS is inherited from the preceding step via GITHUB_ENV.
+        run: |
+          set -euo pipefail
+          node --experimental-default-type=module indexer/probe-market-log-capacity.mjs > artifacts/venus-rpc-capacity-report.json
+          export BSC_VERIFIED_RPC_URLS="$BSC_MARKET_VERIFIED_RPC_URLS"
+          test -n "$BSC_VERIFIED_RPC_URLS"
+          echo "BSC_VERIFIED_RPC_URLS=$BSC_VERIFIED_RPC_URLS" >> "$GITHUB_ENV"
       - name: Run resumable Borrow and RepayBorrow historical scan
         timeout-minutes: 48
         run: |
@@ -72,6 +85,7 @@ jobs:
             --manifest artifacts/venus-market-deployment-manifest.json \
             --checkpoint artifacts/venus-borrower-checkpoint.json \
             --chunk-blocks "${{ inputs.chunk_blocks || '100000' }}" \
+            --market-concurrency "${{ inputs.market_concurrency || '2' }}" \
             --from-block "${{ inputs.from_block || '139323868' }}" \
             --events "Borrow,RepayBorrow" \
             | tee artifacts/venus-borrower-history-report.json
@@ -90,6 +104,7 @@ jobs:
             artifacts/venus-market-deployment-manifest.json
             artifacts/venus-borrower-checkpoint.json
             artifacts/venus-borrower-history-report.json
+            artifacts/venus-rpc-capacity-report.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Write coverage summary
