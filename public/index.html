@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#08111f">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>BNB Flash Manager | مرکز کنترل</title>
 <style>
 :root{color-scheme:dark;--bg:#08111f;--panel:#111e30;--panel2:#0d1929;--line:#263950;--text:#e9f1fc;--muted:#91a5bf;--cyan:#55d6c2;--blue:#6ca8ff;--amber:#f2c66d;--red:#ff7777;--green:#68d6a5}
@@ -205,6 +209,7 @@ function calculate(){
 }
 ["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
 refreshAll();calculate();
+if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }
 </script>
 </body>
 </html>
