@@ -871,5 +871,25 @@ body[data-lang="en"] .font-controls{direction:ltr}
  body[data-lang="en"] .nav{direction:ltr}
  body[data-lang="en"] .font-controls{direction:ltr}
 }
+
+<style id="strong-small-type-v2">
+/* Make compact labels and secondary text visibly heavier without enlarging them. */
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,.tag,.badge,
+.market-source,.market-empty,.favorite-change,.favorite-row,.module p,.module .state,
+.stat .label,.stat .hint,.sectionhead p,.top p,.sidefoot,.footer,.rowline,
+.admin-profile-meta small,th,td,.notice,.warning,.chartnote,.legend,.field label,
+.font-controls>span,.admin-profile-label,.market-search,.favorite-remove,
+button,.nav a,.pill,.chip,.metric-label,.table-note,.help-text,.description) {
+  font-weight:800!important;
+  -webkit-text-stroke:.28px currentColor!important;
+  text-shadow:0 0 .18px currentColor;
+}
+body :is(small,.hint,.label,.muted,.meta,.subtitle,.eyebrow,.status,
+.market-source,.market-empty,.stat .label,.stat .hint,.sectionhead p,
+.sidefoot,.notice,.chartnote,.legend,.field label,.help-text,.description) {
+  color:var(--muted);
+  opacity:1!important;
+}
+</style>
 </style>
 </html>
