@@ -110,9 +110,26 @@ test("dashboard navigation updates the active module state", () => {
 });
 
 
-test("admin avatar is pinned to the top-left of the dashboard header, not buried in the action row", () => {
-  assert.match(html, /<header class="top" id="overview">\\s*<div class="admin-profile"/);
-  assert.match(html, /\\.top>\\.admin-profile\\{position:absolute;left:0;top:0/);
-  assert.match(html, /\\.top\\{padding-left:190px\\}/);
-  assert.match(html, /@media\\(max-width:760px\\)\\{\\.top\\{padding-left:0;padding-top:58px\\}/);
+
+test("admin avatar is pinned to the top-left of the dashboard header", () => {
+  assert.ok(html.includes('<header class="top" id="overview">\n <div class="admin-profile"'));
+  assert.ok(html.includes(".top>.admin-profile{position:absolute;left:0;top:0"));
+  assert.ok(html.includes(".top{padding-left:190px}"));
+  assert.ok(html.includes("@media(max-width:760px){.top{padding-left:0;padding-top:58px}"));
+});
+
+test("homepage keeps live prices, charts and module cards visible while hiding module detail pages", () => {
+  assert.match(html, /id="market-prices"/);
+  assert.match(html, /id="charts"/);
+  assert.match(html, /id="modules"/);
+  assert.ok(html.includes('section.hidden=!["market-prices","modules"].includes(section.id)'));
+});
+
+test("dashboard page navigation has a real back control and isolates the selected module", () => {
+  assert.match(html, /id="viewBack"/);
+  assert.match(html, /id="currentPageLabel"/);
+  assert.match(html, /section.hidden=true/);
+  assert.match(html, /panel.hidden=panel!==target/);
+  assert.match(html, /href="#market-prices"/);
+  assert.match(html, /href="#charts"/);
 });
