@@ -225,6 +225,22 @@ test("JSON-RPC backfill rotates from a throttled provider to the next configured
 });
 
 
+test("JSON-RPC tries another archive provider before splitting a provider-specific log range limit", async () => {
+  const seen = [];
+  const result = await jsonRpc("https://small-range.example,https://wide-range.example", "eth_getLogs", [], async url => {
+    seen.push(url);
+    if (url.includes("small-range")) {
+      return {
+        ok: true,
+        json: async () => ({ error: { code: -32005, message: "block range too large" } })
+      };
+    }
+    return { ok: true, json: async () => ({ result: [] }) };
+  });
+  assert.deepEqual(result, []);
+  assert.deepEqual(seen, ["https://small-range.example", "https://wide-range.example"]);
+});
+
 test("JSON-RPC range-limit errors return immediately for adaptive eth_getLogs splitting", async () => {
   let calls = 0;
   await assert.rejects(() => jsonRpc("https://rpc.example", "eth_getLogs", [], async () => {
