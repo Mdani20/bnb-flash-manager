@@ -48,7 +48,7 @@ test("deduplicates markets and preserves metadata in bounded discovery", async (
     { address: address.toUpperCase().replace("0X", "0x"), symbol: "duplicate" }
   ];
   const result = await discoverMarketDeploymentBlocks({
-    rpc, markets, latestBlock: 20, concurrency: 1
+    rpc, markets, latestBlock: 20, concurrency: 2
   });
   assert.equal(result.length, 1);
   assert.equal(result[0].address, address);
