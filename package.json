@@ -7,9 +7,9 @@
   "scripts": {
     "app:android": "cap sync android",
     "app:ios": "cap sync ios",
-    "desktop:win": "electron-builder --win nsis",
-    "desktop:mac": "electron-builder --mac dmg",
-    "desktop:linux": "electron-builder --linux AppImage"
+    "desktop:win": "electron-builder --win nsis --publish never",
+    "desktop:mac": "electron-builder --mac dmg --publish never",
+    "desktop:linux": "electron-builder --linux AppImage --publish never"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
