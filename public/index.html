@@ -1,139 +1,186 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BNB Flash Loan Manager</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08111f">
+<title>BNB Flash Manager | مرکز کنترل</title>
 <style>
-body{background:#0b1424;color:white;font-family:Tahoma;text-align:center;padding:15px}
-.card{background:#192941;padding:18px;margin:15px 0;border-radius:15px}
-button{background:#1769e0;color:white;border:0;padding:13px;border-radius:10px;margin:5px;cursor:pointer}
-input{padding:12px;width:80%;margin:7px;border-radius:8px}
-p{color:#aabbd0}
-.market{background:#253b58;padding:12px;margin:8px;border-radius:10px;text-align:right}
-.error{color:#ff8585}
-.success{color:#72e6a0}
+:root{color-scheme:dark;--bg:#08111f;--panel:#111e30;--panel2:#0d1929;--line:#263950;--text:#e9f1fc;--muted:#91a5bf;--cyan:#55d6c2;--blue:#6ca8ff;--amber:#f2c66d;--red:#ff7777;--green:#68d6a5}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#17314b 0,transparent 42%),var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;line-height:1.7}
+a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}.side{position:sticky;top:0;height:100vh;padding:22px 16px;background:#0a1524;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:20px}.brand{display:flex;gap:12px;align-items:center;padding:5px 8px 18px;border-bottom:1px solid var(--line)}.brandmark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,#1d927f,#2464b2);font-weight:900;font-size:18px}.brand strong{display:block;font-size:15px;direction:ltr;text-align:right}.brand small{color:var(--muted);font-size:11px}.nav{display:grid;gap:6px}.nav a{padding:10px 12px;border-radius:10px;color:#afc0d5;font-size:13px;display:flex;gap:10px;align-items:center}.nav a:hover,.nav a.active{background:#172b42;color:#fff}.nav .ico{width:22px;text-align:center;color:var(--cyan)}.sidefoot{margin-top:auto;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:11px;color:var(--muted)}.main{min-width:0;padding:26px clamp(14px,3vw,38px) 50px;max-width:1600px;width:100%;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.eyebrow{color:var(--cyan);font-size:11px;letter-spacing:.08em}.top h1{font-size:25px;margin:2px 0 0}.top p{margin:2px 0;color:var(--muted);font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{border:1px solid var(--line);border-radius:10px;background:#17283d;color:var(--text);padding:9px 13px;cursor:pointer;font-size:12px}.btn.primary{background:#176b71;border-color:#258b89}.btn:hover{filter:brightness(1.15)}.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:11px}.dot{width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+.banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid #5d4a28;background:#211d16;border-radius:14px;color:#ead7ac;margin-bottom:18px;font-size:12px}.banner b{color:#ffe4a6}.banner .symbol{font-size:19px}
+.grid{display:grid;gap:14px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px}.stat,.panel,.module{background:linear-gradient(180deg,#132238,#101c2d);border:1px solid var(--line);border-radius:15px}.stat{padding:16px}.stat .label{font-size:11px;color:var(--muted)}.stat .value{font-size:23px;font-weight:700;margin:6px 0 2px;direction:ltr;text-align:right}.stat .hint{font-size:10px;color:var(--muted)}.section{margin:26px 0;scroll-margin-top:20px}.sectionhead{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:12px}.sectionhead h2{font-size:17px;margin:0}.sectionhead p{font-size:11px;color:var(--muted);margin:2px 0 0}.panel{padding:17px}.two{grid-template-columns:1.2fr .8fr}.modules{grid-template-columns:repeat(4,minmax(0,1fr))}.module{padding:16px;display:flex;flex-direction:column;gap:7px;min-height:145px;transition:.15s}.module:hover{transform:translateY(-2px);border-color:#47708d}.module .glyph{font-size:21px;color:var(--cyan)}.module strong{font-size:13px}.module p{margin:0;color:var(--muted);font-size:11px}.module .state{margin-top:auto;font-size:10px;color:var(--amber)}.module .state.ready{color:var(--green)}.list{display:grid;gap:10px}.rowline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #203249;font-size:12px}.rowline:last-child{border-bottom:0}.muted{color:var(--muted)}.status{font-size:11px;color:var(--muted)}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #23354a;white-space:nowrap}th{color:#9eb2cc;font-weight:500}.tag{font-size:10px;border-radius:6px;padding:3px 7px;background:#302b1d;color:var(--amber)}.tag.good{background:#15352e;color:var(--green)}.tag.bad{background:#3b2028;color:var(--red)}
+.formgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.field label{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}.field input{width:100%;background:#091523;border:1px solid #30435a;border-radius:9px;color:var(--text);padding:10px;outline:none}.field input:focus{border-color:var(--cyan)}.resultbox{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-top:14px;padding:13px;background:#0a1726;border:1px solid var(--line);border-radius:11px}.resultbox strong{font-size:22px;direction:ltr}.notice{font-size:10px;color:var(--muted);margin-top:10px}.empty{padding:20px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #344b63;border-radius:10px}.footer{border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:10px;margin-top:32px}
+@media(max-width:1100px){.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.shell{display:block}.side{position:relative;height:auto;padding:12px;border-left:0;border-bottom:1px solid var(--line)}.brand{padding-bottom:10px}.nav{display:flex;overflow:auto}.nav a{white-space:nowrap;padding:8px 10px}.sidefoot{display:none}.main{padding:18px 13px 35px}.top{align-items:flex-start;flex-direction:column}.top h1{font-size:21px}.two{grid-template-columns:1fr}.formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{padding:12px}.stat .value{font-size:19px}.modules{grid-template-columns:1fr 1fr}.module{padding:12px;min-height:150px}.formgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-
-<h2>BNB Flash Loan Manager</h2>
-<p>Venus Network | BNB Chain</p>
-
-<div class="card">
-<h3>وضعیت اتصال</h3>
-<p id="status">آماده بررسی</p>
-<button onclick="check()">بررسی اتصال Venus</button>
+<div class="shell">
+<aside class="side">
+ <div class="brand"><div class="brandmark">BNB</div><div><strong>FLASH MANAGER</strong><small>Venus · BNB Chain · مرکز کنترل</small></div></div>
+ <nav class="nav" aria-label="ناوبری اصلی">
+  <a class="active" href="#overview"><span class="ico">⌂</span>نمای کلی</a>
+  <a href="#opportunities"><span class="ico">◎</span>فرصت‌یاب</a>
+  <a href="#profit"><span class="ico">∑</span>موتور سود</a>
+  <a href="#indexer"><span class="ico">▤</span>اسکن تاریخی</a>
+  <a href="#rpc"><span class="ico">⌁</span>مرکز RPC</a>
+  <a href="#alerts"><span class="ico">♧</span>هشدارها</a>
+  <a href="#membership"><span class="ico">♙</span>اعضا</a>
+  <a href="#security"><span class="ico">⛨</span>امنیت</a>
+ </nav>
+ <div class="sidefoot">حالت عملیاتی: فقط خواندنی<br>اجرای تراکنش: غیرفعال<br>شبکه هدف: BNB Smart Chain (56)</div>
+</aside>
+<main class="main">
+<header class="top" id="overview">
+ <div><div class="eyebrow">BNB FLASH MANAGER / CONTROL CENTER</div><h1>مرکز کنترل پروژه</h1><p>پایش داده، کشف فرصت و کنترل عملیات Venus</p></div>
+ <div class="actions"><span class="pill"><i class="dot" id="healthDot"></i><span id="healthLabel">در حال بررسی سرویس</span></span><button class="btn primary" id="refreshBtn" onclick="refreshAll()">↻ بروزرسانی وضعیت</button></div>
+</header>
+<div class="banner"><span class="symbol">⚠</span><div><b>هشدار کیفیت داده:</b> تا زمانی که بک‌فیل تاریخی و خواندن بدهی/وثیقه در یک بلاک معتبر کامل نشده، هیچ حسابی فرصت قطعی یا سود قابل تحقق محسوب نمی‌شود. اعداد نامعتبر یا قدیمی بازار برای محاسبه سود استفاده نمی‌شوند.</div></div>
+<section class="grid stats">
+ <article class="stat"><div class="label">وضعیت Worker</div><div class="value" id="workerMetric">—</div><div class="hint" id="workerHint">اتصال هنوز بررسی نشده</div></article>
+ <article class="stat"><div class="label">بازارهای ذخیره‌شده در D1</div><div class="value" id="marketMetric">—</div><div class="hint" id="marketHint">منبع: دیتابیس پروژه</div></article>
+ <article class="stat"><div class="label">فرصت‌های تأییدشده</div><div class="value">۰</div><div class="hint">تا زمان اثبات سود خالص، فرصت تأییدشده ثبت نمی‌شود</div></article>
+ <article class="stat"><div class="label">اجرای خودکار</div><div class="value">خاموش</div><div class="hint">هیچ تراکنش یا امضایی انجام نمی‌شود</div></article>
+</section>
+<section class="section" id="modules">
+ <div class="sectionhead"><div><h2>ماژول‌های اصلی</h2><p>دسترسی یکپارچه از همین آدرس</p></div><span class="tag good">پنل مرکزی</span></div>
+ <div class="grid modules">
+  <a class="module" href="scanner.html"><span class="glyph">◎</span><strong>Opportunity Scanner</strong><p>کشف Borrower و بررسی Shortfall حساب‌ها</p><span class="state ready">اسکنر موجود · Read-only</span></a>
+  <a class="module" href="#profit"><span class="glyph">∑</span><strong>Profit Engine</strong><p>محاسبه سود تخمینی پس از هزینه‌ها</p><span class="state ready">ماشین‌حساب محلی فعال</span></a>
+  <a class="module" href="#indexer"><span class="glyph">▤</span><strong>Historical Indexer</strong><p>پوشش رویدادها، checkpoint و بک‌فیل</p><span class="state">اتصال گزارش زنده در انتظار</span></a>
+  <a class="module" href="#rpc"><span class="glyph">⌁</span><strong>RPC Control Center</strong><p>سلامت endpointها و خطاهای شبکه</p><span class="state">نمایش telemetry در انتظار</span></a>
+  <a class="module" href="#dex"><span class="glyph">⇄</span><strong>DEX & Liquidity</strong><p>مسیر تبدیل وثیقه و ظرفیت خروج</p><span class="state">اتصال quote زنده در انتظار</span></a>
+  <a class="module" href="#alerts"><span class="glyph">♧</span><strong>Alerts & Reports</strong><p>هشدار تلگرام و گزارش فرصت‌ها</p><span class="state">اتصال ارسال تلگرام در انتظار</span></a>
+  <a class="module" href="admin.html"><span class="glyph">♙</span><strong>Membership</strong><p>مدیریت پلن‌ها، اعضا و پرداخت‌ها</p><span class="state ready">پنل مدیریت موجود</span></a>
+  <a class="module" href="#security"><span class="glyph">⛨</span><strong>Security & Admin</strong><p>حالت اجرا، محدودیت ریسک و سوابق</p><span class="state ready">کنترل ایمنی فعال</span></a>
+ </div>
+</section>
+<section class="section grid two">
+ <div class="panel" id="opportunities">
+  <div class="sectionhead"><div><h2>فرصت‌های لیکوییدیشن</h2><p>فقط فرصت‌هایی نمایش داده می‌شوند که همه بررسی‌های لازم را گذرانده باشند.</p></div><a class="btn" href="scanner.html">باز کردن اسکنر</a></div>
+  <div class="empty">در حال حاضر هیچ فرصت سودآور و قابل اجرای تأییدشده‌ای ثبت نشده است.<br>Shortfall به‌تنهایی اثبات‌کننده سود یا امکان اجرای لیکوییدیشن نیست.</div>
+  <div class="rowline"><span>حساب‌های تاریخی شناسایی‌شده</span><span class="tag">در انتظار گزارش بک‌فیل</span></div>
+  <div class="rowline"><span>وضعیت بدهی و وثیقه هم‌بلاک</span><span class="tag">نیازمند تکمیل/تأیید</span></div>
+  <div class="rowline"><span>ارزیابی امکان لیکوییدیشن</span><span class="tag">پس از اعتبارسنجی</span></div>
+ </div>
+ <div class="panel" id="risk">
+  <div class="sectionhead"><div><h2>دروازه‌های تأیید فرصت</h2><p>یک فرصت تنها پس از عبور از همه مراحل معتبر است.</p></div></div>
+  <div class="list">
+   <div class="rowline"><span>۱. داده بدهی و وثیقه معتبر</span><span class="tag">در حال تکمیل</span></div>
+   <div class="rowline"><span>۲. Shortfall در بلاک تازه</span><span class="tag">نیازمند recheck</span></div>
+   <div class="rowline"><span>۳. قیمت و مسیر DEX</span><span class="tag">اتصال نشده</span></div>
+   <div class="rowline"><span>۴. گس، کارمزد و اسلیپیج</span><span class="tag">محاسبه کامل نشده</span></div>
+   <div class="rowline"><span>۵. شبیه‌سازی تراکنش</span><span class="tag">اتصال نشده</span></div>
+   <div class="rowline"><span>۶. تأیید دستی اپراتور</span><span class="tag good">الزامی</span></div>
+  </div>
+ </div>
+</section>
+<section class="section panel" id="profit">
+ <div class="sectionhead"><div><h2>ماشین‌حساب سود خالص (Simulation)</h2><p>محاسبه محلی و صرفاً تخمینی؛ ورودی‌ها باید از quote و شبیه‌سازی معتبر بیایند.</p></div><span class="tag">بدون اجرای تراکنش</span></div>
+ <div class="formgrid">
+  <div class="field"><label for="seized">ارزش وثیقه قابل فروش (USD)</label><input id="seized" type="number" min="0" step="0.01" value="0"></div>
+  <div class="field"><label for="repay">مبلغ بازپرداخت بدهی (USD)</label><input id="repay" type="number" min="0" step="0.01" value="0"></div>
+  <div class="field"><label for="flash">کارمزد Flash Loan (USD)</label><input id="flash" type="number" min="0" step="0.01" value="0"></div>
+  <div class="field"><label for="gas">هزینه گس (USD)</label><input id="gas" type="number" min="0" step="0.01" value="0"></div>
+  <div class="field"><label for="dexfee">کارمزد DEX و مسیر (USD)</label><input id="dexfee" type="number" min="0" step="0.01" value="0"></div>
+  <div class="field"><label for="slippage">هزینه اسلیپیج (USD)</label><input id="slippage" type="number" min="0" step="0.01" value="0"></div>
+ </div>
+ <div class="resultbox"><div><div class="muted" style="font-size:11px">سود خالص تخمینی</div><div class="notice">ارزش وثیقه − بازپرداخت − تمام هزینه‌ها</div></div><strong id="netProfit">$0.00</strong></div>
+ <div class="notice">این ماشین‌حساب هیچ قیمت، نرخ کارمزد یا مسیر DEX را خودش فرض نمی‌کند. سود مثبت این فرم، اثبات سودآوری نیست و جایگزین شبیه‌سازی on-chain و بررسی نقدشوندگی نمی‌شود.</div>
+</section>
+<section class="section grid two">
+ <div class="panel" id="indexer">
+  <div class="sectionhead"><div><h2>مرکز اسکن تاریخی</h2><p>پایش بک‌فیل Venus و پوشش داده</p></div><span class="tag">نیازمند اتصال گزارش</span></div>
+  <div class="rowline"><span>آخرین وضعیت بک‌فیل</span><span class="tag">گزارش مستقیم هنوز متصل نیست</span></div>
+  <div class="rowline"><span>درصد پوشش بازارها</span><span>—</span></div>
+  <div class="rowline"><span>بلاک شروع / پایان تأییدشده</span><span>—</span></div>
+  <div class="rowline"><span>Checkpoint و ادامه‌پذیری</span><span>—</span></div>
+  <div class="notice">این بخش تا اتصال گزارش workflow و artifact عمداً عدد پیشرفت ساختگی نشان نمی‌دهد.</div>
+ </div>
+ <div class="panel" id="rpc">
+  <div class="sectionhead"><div><h2>مرکز سلامت RPC</h2><p>وضعیت endpoint و محدودیت‌های شبکه</p></div><span class="tag">Telemetry لازم است</span></div>
+  <div class="rowline"><span>دسترسی Worker API</span><span id="rpcApiState" class="tag">در حال بررسی</span></div>
+  <div class="rowline"><span>Archive eth_getCode</span><span class="tag">آخرین تست preflight لازم است</span></div>
+  <div class="rowline"><span>Historical eth_getLogs</span><span class="tag">محدودیت 429 مشاهده شده</span></div>
+  <div class="rowline"><span>Failover و cooldown</span><span class="tag">در کد ایندکسر پیاده‌سازی شده؛ نتیجه زنده لازم است</span></div>
+  <div class="notice">سلامت Worker API به معنی سالم بودن RPC آرشیوی نیست؛ این دو وضعیت جداگانه سنجیده می‌شوند.</div>
+ </div>
+</section>
+<section class="section grid two">
+ <div class="panel" id="dex">
+  <div class="sectionhead"><div><h2>DEX، قیمت و نقدشوندگی</h2><p>مقایسه مسیرهای خروج وثیقه</p></div><span class="tag">اتصال بعدی</span></div>
+  <div class="empty">هیچ quote زنده‌ای از DEX به این داشبورد متصل نیست؛ بنابراین مسیر، قیمت یا عمق نقدینگی نمایش داده نمی‌شود.</div>
+  <div class="rowline"><span>مقایسه چند مسیر</span><span class="tag">در انتظار آداپتر قیمت</span></div>
+  <div class="rowline"><span>اثر قیمت و عمق استخر</span><span class="tag">در انتظار quote</span></div>
+ </div>
+ <div class="panel" id="alerts">
+  <div class="sectionhead"><div><h2>هشدارها و گزارش‌ها</h2><p>اعلان فرصت معتبر و رخدادهای عملیاتی</p></div><span class="tag">اتصال بعدی</span></div>
+  <div class="rowline"><span>هشدار تلگرام</span><span class="tag">وضعیت ارسال متصل نیست</span></div>
+  <div class="rowline"><span>گزارش فرصت‌های ردشده</span><span class="tag">در انتظار داده ارزیابی</span></div>
+  <div class="rowline"><span>تاریخچه سود تخمینی / واقعی</span><span class="tag">هنوز داده معتبر ندارد</span></div>
+ </div>
+</section>
+<section class="section panel" id="membership">
+ <div class="sectionhead"><div><h2>مدیریت اعضا و اشتراک</h2><p>پنل مدیریتی موجود پروژه</p></div><a class="btn primary" href="admin.html">ورود به مدیریت اعضا</a></div>
+ <div class="rowline"><span>پلن‌ها، پرداخت‌ها و تأیید عضویت</span><span class="tag good">مسیر مدیریتی موجود</span></div>
+ <div class="notice">این لینک به پنل مدیریت فعلی می‌رود و همچنان احراز هویت مدیریتی خودش را دارد.</div>
+</section>
+<section class="section panel" id="security">
+ <div class="sectionhead"><div><h2>امنیت و کنترل اجرا</h2><p>هیچ قابلیت اجرای مالی از این داشبورد فعال نمی‌شود.</p></div><span class="tag good">Read-only</span></div>
+ <div class="grid two">
+  <div class="list">
+   <div class="rowline"><span>حالت خواندن داده</span><span class="tag good">فعال</span></div>
+   <div class="rowline"><span>Simulation</span><span class="tag good">محاسبه محلی فعال</span></div>
+   <div class="rowline"><span>Execution / ارسال تراکنش</span><span class="tag bad">غیرفعال</span></div>
+  </div>
+  <div class="list">
+   <div class="rowline"><span>اجبار تأیید دستی</span><span class="tag good">الزامی</span></div>
+   <div class="rowline"><span>کلید خصوصی در مرورگر</span><span class="tag good">دریافت نمی‌شود</span></div>
+   <div class="rowline"><span>حد سرمایه و سقف ریسک</span><span class="tag">قبل از executor لازم است</span></div>
+  </div>
+ </div>
+</section>
+<footer class="footer">BNB Flash Manager · داشبورد مرکزی · داده‌های زنده فقط از endpointهای موجود Worker خوانده می‌شوند. هیچ تراکنش یا تغییری در D1 از این صفحه انجام نمی‌شود.</footer>
+</main>
 </div>
-
-<div class="card">
-<h3>بازارهای Venus</h3>
-<p id="count">هنوز اطلاعاتی دریافت نشده</p>
-<div id="markets"></div>
-<button onclick="loadMarkets()">دریافت بازارها</button>
-</div>
-
-<div class="card"><h3>اسکنر خودکار وام‌گیرندگان</h3><p>کشف Borrow eventهای اخیر و بررسی Shortfall حساب‌ها</p><a href="scanner.html" style="color:#72c9ff">ورود به Borrower Radar ←</a></div>
-
-<div class="card">
-<h3>استراتژی‌ها</h3>
-<p>Liquidation Scanner</p>
-<p>Debt / Arbitrage Scanner</p>
-<p>حالت فعلی: فقط آزمایشی</p>
-</div>
-
-<div class="card">
-<h3>محاسبه سود</h3>
-<input id="a" type="number" placeholder="ارزش وثیقه دریافتی">
-<input id="b" type="number" placeholder="مبلغ بازپرداخت">
-<input id="c" type="number" placeholder="کارمزد و گس">
-<button onclick="calc()">محاسبه سود</button>
-<h3 id="profit">0 دلار</h3>
-</div>
-
-<div class="card">
-<p>اجرای تراکنش واقعی غیرفعال است.</p>
-<p>هیچ کلید خصوصی یا عبارت بازیابی وارد نکن.</p>
-</div>
-
 <script>
-const API = "https://api.venus.io";
-
-async function request(url){
-const response = await fetch(url);
-const data = await response.json();
-
-if(!response.ok){
-throw new Error(JSON.stringify(data));
+const API_BASE = "";
+async function getJson(path){
+ const response=await fetch(API_BASE+path,{cache:"no-store",headers:{"accept":"application/json"}});
+ const body=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(body.error||("HTTP "+response.status));
+ return body;
 }
-return data;
+function setText(id,value){const el=document.getElementById(id);if(el)el.textContent=value;}
+async function refreshAll(){
+ const button=document.getElementById("refreshBtn");button.disabled=true;button.textContent="در حال بروزرسانی…";
+ setText("healthLabel","در حال بررسی سرویس");document.getElementById("healthDot").className="dot";
+ const checks=await Promise.allSettled([getJson("/health"),getJson("/db-status"),getJson("/markets?limit=100&page=0")]);
+ const [health,db,markets]=checks;
+ if(health.status==="fulfilled"){
+  const h=health.value;setText("workerMetric",h.ok?"OK":"WARN");setText("workerHint",h.service||h.mode||"Worker پاسخ داد");setText("healthLabel",h.ok?"Worker در دسترس":"Worker پاسخ غیرعادی");document.getElementById("healthDot").className="dot "+(h.ok?"ok":"bad");setText("rpcApiState","API پاسخ می‌دهد");
+ }else{
+  setText("workerMetric","خطا");setText("workerHint",health.reason.message);setText("healthLabel","عدم دسترسی به Worker");document.getElementById("healthDot").className="dot bad";setText("rpcApiState","API در دسترس نیست");
+ }
+ if(db.status==="fulfilled"){
+  const d=db.value;const count=d.stored_markets??d.storedMarkets??d.market_count??d.count;
+  setText("marketMetric",Number.isFinite(Number(count))?Number(count).toLocaleString("en-US"):"متصل");setText("marketHint",d.status||d.message||"D1 پاسخ داد");
+ }else{setText("marketMetric","—");setText("marketHint","خطا در خواندن وضعیت D1");}
+ if(markets.status==="fulfilled"){
+  const m=markets.value;const rows=m.markets||[];const total=m.total??rows.length;setText("marketHint",total+" ردیف بازار از D1؛ اعداد مالی بازار تا اعتبارسنجی استفاده نمی‌شوند");
+ }else if(db.status==="rejected"){setText("marketHint","اطلاعات بازار در دسترس نیست");}
+ button.disabled=false;button.textContent="↻ بروزرسانی وضعیت";
 }
-
-async function check(){
-const status = document.getElementById("status");
-status.innerText = "در حال بررسی...";
-
-try{
-await request(API + "/markets?chainId=56&limit=1");
-status.innerText = "اتصال API برقرار شد";
-status.className = "success";
-}catch(e){
-status.innerText = "خطا: " + e.message;
-status.className = "error";
+function calculate(){
+ const val=id=>Math.max(0,Number(document.getElementById(id).value)||0);
+ const net=val("seized")-val("repay")-val("flash")-val("gas")-val("dexfee")-val("slippage");
+ const el=document.getElementById("netProfit");el.textContent=(net<0?"−":"")+"$"+Math.abs(net).toFixed(2);el.style.color=net>0?"var(--green)":net<0?"var(--red)":"var(--text)";
 }
-}
-
-async function loadMarkets(){
-const box = document.getElementById("markets");
-const count = document.getElementById("count");
-
-box.innerHTML = "در حال دریافت اطلاعات...";
-count.innerText = "";
-
-try{
-const data = await request(
-API + "/markets?chainId=56&limit=50&page=0"
-);
-
-const markets = data.result || [];
-
-count.innerText = "تعداد بازارهای دریافتی: " + markets.length;
-
-box.innerHTML = "";
-
-markets.forEach(m=>{
-const div = document.createElement("div");
-div.className = "market";
-
-const name = document.createElement("b");
-name.textContent = m.name || m.symbol || "Unknown";
-
-const info = document.createElement("p");
-info.textContent =
-"نماد: " + (m.underlyingSymbol || m.symbol || "-") +
-" | سود وام: " + (m.borrowApy || "-") + "%" +
-" | سود سپرده: " + (m.supplyApy || "-") + "%";
-
-div.append(name,info);
-box.appendChild(div);
-});
-
-}catch(e){
-count.innerText = "دریافت اطلاعات ناموفق بود";
-box.textContent = e.message;
-}
-}
-
-function calc(){
-const a = Number(document.getElementById("a").value)||0;
-const b = Number(document.getElementById("b").value)||0;
-const c = Number(document.getElementById("c").value)||0;
-
-document.getElementById("profit").innerText =
-(a-b-c).toFixed(2)+" دلار";
-}
+["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
+refreshAll();calculate();
 </script>
-
 </body>
 </html>
