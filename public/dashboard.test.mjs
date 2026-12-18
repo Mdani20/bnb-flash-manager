@@ -95,6 +95,21 @@ test("dashboard has persistent controls to enlarge and reduce small text", () =>
   assert.match(html, /setupFontScale\(\)/);
 });
 
+test("Iranian market conversion uses the public Nobitex USDTIRT order book with rial-to-toman normalization", () => {
+  assert.match(html, /https:\/\/apiv2\.nobitex\.ir\/v3\/orderbook\/USDTIRT/);
+  assert.match(html, /data\.bids/);
+  assert.match(html, /data\.asks/);
+  assert.match(html, /bidRial\/10/);
+  assert.match(html, /askRial\/10/);
+  assert.match(html, /Date\.now\(\)-updated>180000/);
+  assert.match(html, /id="iranUsdtBid"/);
+  assert.match(html, /id="iranUsdtAsk"/);
+  assert.match(html, /خرید تقریبی \(تومان\)/);
+  assert.match(html, /فروش تقریبی \(تومان\)/);
+  assert.match(html, /id="netProfitToman"/);
+  assert.match(html, /localNet=iranUsdtOrderBook\?net\*iranUsdtOrderBook\.bidToman:null/);
+});
+
 test("dashboard supports persistent light and dark themes with sun and moon controls", () => {
   assert.match(html, /id="themeToggle"/);
   assert.match(html, /id="themeIcon"/);
