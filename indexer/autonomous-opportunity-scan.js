@@ -46,15 +46,23 @@ export function minimumProfitRawFromUsdWad(minimumProfitUsdWad, tokenPriceMantis
 
 export function buildLiquidationPairs(positions) {
   if (!Array.isArray(positions)) throw new Error("positions must be an array");
+  for (const [index, position] of positions.entries()) {
+    if (!position || !ADDRESS.test(position.market || "") ||
+        !(position.underlying === "native" || ADDRESS.test(position.underlying || ""))) {
+      throw new Error("Position " + index + " has an invalid market or underlying asset");
+    }
+    // Missing balances are unknown, not zero. Reject the entire snapshot so an
+    // incomplete account cannot silently disappear from the candidate set.
+    uint(position.borrowBalanceRaw, "borrow balance for position " + index);
+    uint(position.underlyingBalanceRaw, "underlying balance for position " + index);
+  }
   const debts = positions.filter(p =>
-    p && ADDRESS.test(p.market || "") &&
-    p.underlying !== "native" && ADDRESS.test(p.underlying || "") &&
-    uint(p.borrowBalanceRaw ?? "0", "borrow balance") > 0n
+    p.underlying !== "native" &&
+    uint(p.borrowBalanceRaw, "borrow balance") > 0n
   );
   const collateral = positions.filter(p =>
-    p && ADDRESS.test(p.market || "") &&
-    p.underlying !== "native" && ADDRESS.test(p.underlying || "") &&
-    uint(p.underlyingBalanceRaw ?? "0", "underlying balance") > 0n
+    p.underlying !== "native" &&
+    uint(p.underlyingBalanceRaw, "underlying balance") > 0n
   );
   const pairs = [];
   for (const debt of debts) for (const supply of collateral) {
