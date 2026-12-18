@@ -1,5 +1,7 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
+import { getNextHealthScanWindow } from "./autonomous-scan.js";
+import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
@@ -18,16 +20,42 @@ function json(data, status = 200) {
 }
 
 async function rpc(env, method, params) {
-  if (!env.BSC_RPC_URL) throw new Error("BSC_RPC_URL secret is not configured");
-  const response = await fetch(env.BSC_RPC_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+  const endpoints = [...new Set([
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
+    String(env.BSC_RPC_URL || "").trim()
+  ].filter(Boolean))];
+  if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
+  const failures = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (!response.ok) {
+        const error = "RPC HTTP " + response.status;
+        failures.push(error);
+        if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
+        if (endpoints.length > 1) continue;
+        throw new Error(error);
+      }
+      const payload = await response.json();
+      if (payload.error) {
+        const message = String(payload.error.message || "RPC error").slice(0, 240);
+        failures.push("RPC error: " + message);
+        if (/rate.?limit|too many requests|timeout|temporar|overload|missing trie node|historical state unavailable|header not found/i.test(message) && endpoints.length > 1) continue;
+        if (endpoints.length > 1) continue;
+        throw new Error(message);
+      }
+      if (payload.result === undefined) throw new Error("RPC response has no result");
+      return payload.result;
+    } catch (error) {
+      failures.push(String(error?.message || error).slice(0, 240));
+      if (endpoints.length === 1) throw error;
+    }
+  }
+  throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
 }
 
 async function getCoreMarkets() {
@@ -66,12 +94,12 @@ async function getCoreMarkets() {
 }
 
 function nativeMarketsFromEnv(env) {
-  if (!env.NATIVE_MARKETS_JSON) return {};
+  const normalized = { "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18 };
+  if (!env.NATIVE_MARKETS_JSON) return normalized;
   const parsed = JSON.parse(env.NATIVE_MARKETS_JSON);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("NATIVE_MARKETS_JSON must be an address-to-decimals object");
   }
-  const normalized = {};
   for (const [address, decimals] of Object.entries(parsed)) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(address) ||
         !Number.isInteger(Number(decimals)) || Number(decimals) < 0 || Number(decimals) > 36) {
@@ -361,6 +389,157 @@ async function runOneChunk(env) {
   };
 }
 
+
+async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
+  const missing = [];
+  if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_ADDRESS || "")) missing.push("valid EXECUTOR_ADDRESS");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_CALLER_ADDRESS || "")) missing.push("valid EXECUTOR_CALLER_ADDRESS");
+  if (!env.DEX_ROUTER_ALLOWLIST_JSON) missing.push("DEX_ROUTER_ALLOWLIST_JSON");
+  try {
+    if (BigInt(env.MAX_FEE_PER_GAS_WEI || "0") <= 0n) missing.push("MAX_FEE_PER_GAS_WEI (> 0)");
+  } catch { missing.push("valid MAX_FEE_PER_GAS_WEI"); }
+  try {
+    if (BigInt(env.MINIMUM_PROFIT_USD_WAD || "0") <= 0n) missing.push("MINIMUM_PROFIT_USD_WAD (> 0)");
+  } catch { missing.push("valid MINIMUM_PROFIT_USD_WAD"); }
+  try {
+    if (BigInt(env.MAX_GAS_LIMIT || "0") <= 0n) missing.push("MAX_GAS_LIMIT (> 0)");
+  } catch { missing.push("valid MAX_GAS_LIMIT"); }
+  try {
+    if (BigInt(env.MAX_REPAY_USD_WAD || "0") <= 0n) missing.push("MAX_REPAY_USD_WAD (> 0)");
+  } catch { missing.push("valid MAX_REPAY_USD_WAD"); }
+  if (missing.length) return { status: "not_configured", missing, execution: "disabled", checked: 0 };
+
+  const routers = parseAddressListJson(env.DEX_ROUTER_ALLOWLIST_JSON, "DEX_ROUTER_ALLOWLIST_JSON");
+  const bridges = parseAddressListJson(env.DEX_BRIDGE_TOKENS_JSON || "[]", "DEX_BRIDGE_TOKENS_JSON");
+  if (!routers.length) return { status: "not_configured", missing: ["at least one reviewed DEX router"], execution: "disabled", checked: 0 };
+  const blockTag = "0x" + Number(blockNumber).toString(16);
+  const totalRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM indexed_account_health h " +
+    "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+    "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0"
+  ).bind(blockNumber).first();
+  const total = Number(totalRow?.n || 0);
+  if (!total) {
+    await setState(env.DB, "opportunity_scan_offset", 0);
+    return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
+  }
+  const storedOffset = Number(await getState(env.DB, "opportunity_scan_offset") || 0);
+  const window = getNextHealthScanWindow({ total, offset: storedOffset, batchSize: candidateLimit });
+  const rows = await env.DB.prepare(
+    "SELECT h.address FROM indexed_account_health h " +
+    "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+    "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
+    "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
+  ).bind(blockNumber, window.limit, window.offset).all();
+  const candidates = (rows.results || []).map(row => row.address);
+  const maxChecksValue = Number(env.MAX_OPPORTUNITY_CHECKS || 10);
+  const maxChecks = Number.isInteger(maxChecksValue) ? Math.max(1, Math.min(100, maxChecksValue)) : 10;
+  const slippageValue = Number(env.SLIPPAGE_BPS || 100);
+  const slippageBps = Number.isInteger(slippageValue) ? Math.max(0, Math.min(2_000, slippageValue)) : 100;
+  const result = await scanAutonomousOpportunityBatch({
+    rpc: (method, params) => rpc(env, method, params),
+    blockTag,
+    candidates,
+    executor: env.EXECUTOR_ADDRESS,
+    executorCaller: env.EXECUTOR_CALLER_ADDRESS,
+    allowedRouters: routers,
+    bridgeTokens: bridges,
+    nativeMarkets: nativeMarketsFromEnv(env),
+    minimumProfitUsdWad: env.MINIMUM_PROFIT_USD_WAD,
+    maxGasLimit: env.MAX_GAS_LIMIT,
+    maxRepayUsdWad: env.MAX_REPAY_USD_WAD,
+    minExecutorProfitRaw: env.MIN_EXECUTOR_PROFIT_RAW || "1",
+    slippageBps,
+    maxFeePerGasWei: env.MAX_FEE_PER_GAS_WEI,
+    gasBufferBps: Number(env.GAS_BUFFER_BPS || 12_000),
+    maxChecks
+  });
+
+  const now = new Date().toISOString();
+  const statements = [];
+  for (const item of result.results || []) {
+    const borrower = String(item.borrower || "").toLowerCase();
+    const borrowedMarket = String(item.borrowedMarket || "").toLowerCase();
+    const collateralMarket = String(item.collateralMarket || "").toLowerCase();
+    const router = String(item.router || "").toLowerCase();
+    const path = Array.isArray(item.swapPath) ? item.swapPath.map(x => String(x).toLowerCase()) : [];
+    if (!/^0x[a-f0-9]{40}$/.test(borrower) ||
+        !/^0x[a-f0-9]{40}$/.test(borrowedMarket) ||
+        !/^0x[a-f0-9]{40}$/.test(collateralMarket) ||
+        !/^0x[a-f0-9]{40}$/.test(router)) continue;
+    const id = [blockNumber, borrower, borrowedMarket, collateralMarket, router, path.join(",")].join(":");
+    statements.push(env.DB.prepare(
+      "INSERT INTO indexed_opportunity_checks(id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,result_json,scanned_at) " +
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,net_profit_usd_wad=excluded.net_profit_usd_wad,result_json=excluded.result_json,scanned_at=excluded.scanned_at"
+    ).bind(
+      id, blockNumber, borrower, borrowedMarket, collateralMarket, router,
+      JSON.stringify(path), String(item.status || "rejected"),
+      item.netProfitUsdWad == null ? null : String(item.netProfitUsdWad),
+      JSON.stringify(item), now
+    ));
+  }
+  for (let i = 0; i < statements.length; i += 80) {
+    await env.DB.batch(statements.slice(i, i + 80));
+  }
+  await setState(env.DB, "opportunity_scan_offset", window.nextOffset);
+  await setState(env.DB, "last_opportunity_scan_at", now);
+  return {
+    ...result,
+    candidateWindow: { total, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset },
+    persisted: statements.length
+  };
+}
+
+async function acquireScheduledCycleLock(db) {
+  const now = Date.now();
+  const leaseUntil = String(now + 10 * 60 * 1000);
+  const result = await db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES('scheduled_cycle_lock',?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at " +
+    "WHERE CAST(indexer_state.value AS INTEGER) < ?"
+  ).bind(leaseUntil, new Date(now).toISOString(), now).run();
+  return Number(result?.meta?.changes || 0) > 0 ? leaseUntil : null;
+}
+
+async function releaseScheduledCycleLock(db, leaseUntil) {
+  await db.prepare(
+    "UPDATE indexer_state SET value='0',updated_at=? WHERE key='scheduled_cycle_lock' AND value=?"
+  ).bind(new Date().toISOString(), leaseUntil).run();
+}
+
+export async function runScheduledScanCycle(env, batchSize = 25) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const leaseUntil = await acquireScheduledCycleLock(env.DB);
+  if (!leaseUntil) return { status: "already_running", execution: "disabled" };
+  try {
+    const indexing = await runOneChunk(env);
+    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+    const totalCandidates = Number(countRow?.n || 0);
+    const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
+    const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
+    const health = window.limit > 0
+      ? await scanCandidateHealth(env, window.limit, window.offset)
+      : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
+    await setState(env.DB, "health_scan_offset", window.nextOffset);
+    await setState(env.DB, "last_health_scan_at", new Date().toISOString());
+    const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
+    const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
+      ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+      : { status: "no_health_block", checked: 0, execution: "disabled" };
+    return {
+      status: "autonomous_opportunity_scan_cycle",
+      indexing,
+      health,
+      opportunities,
+      candidateTotal: totalCandidates,
+      nextHealthScanOffset: window.nextOffset,
+      execution: "disabled"
+    };
+  } finally {
+    await releaseScheduledCycleLock(env.DB, leaseUntil);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -439,6 +618,19 @@ export default {
         }
         return json(await scanCandidateHealth(env, rawLimit, rawOffset));
       }
+      if (url.pathname === "/opportunities") {
+        const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") || 25)));
+        const rows = await env.DB.prepare(
+          "SELECT id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,scanned_at " +
+          "FROM indexed_opportunity_checks ORDER BY block_number DESC, scanned_at DESC LIMIT ?"
+        ).bind(limit).all();
+        return json({ ok: true, opportunities: rows.results || [], note: "screened_profitable is a fixed-block estimate only; it is not transaction-verified and no transaction is submitted." });
+      }
+      if (url.pathname === "/run-cycle") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        return json(await runScheduledScanCycle(env));
+      }
       if (url.pathname === "/run-once") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
@@ -450,6 +642,6 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    await runOneChunk(env);
+    await runScheduledScanCycle(env);
   }
 };

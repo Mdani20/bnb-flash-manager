@@ -137,6 +137,17 @@ test("negative or below-threshold economics never becomes profitable", () => {
   assert.equal(result.alertEligible, false);
 });
 
+
+test("rejects opportunities above configured gas and repay-notional caps", () => {
+  let result = screenVerifiedCoreOpportunity(fixture({ maxGasLimit: "200000" }));
+  assert.equal(result.status, "rejected");
+  assert.match(result.rejections.join(" "), /gas limit exceeds configured maximum/);
+
+  result = screenVerifiedCoreOpportunity(fixture({ maxRepayUsdWad: (10n * WAD).toString() }));
+  assert.equal(result.status, "rejected");
+  assert.match(result.rejections.join(" "), /repay notional exceeds configured maximum/i);
+});
+
 test("rejects native underlying until a verified wrapped-native swap path exists", () => {
   const f = fixture();
   f.positions.positions[1].underlying = "native";

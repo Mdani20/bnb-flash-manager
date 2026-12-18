@@ -35,7 +35,7 @@ the script is safe to repeat because it uses `IF NOT EXISTS`.
 
 ## Worker bindings and variables
 
-A sample Wrangler configuration is provided in `wrangler.example.jsonc`. Replace its D1 ID placeholder with the ID of the existing `bnb-venus-index` database. Do not create a new database. The sample intentionally has no Cron Trigger; keep indexing manual until the first chunk is verified.
+A sample Wrangler configuration is provided in `wrangler.example.jsonc`. Replace its D1 ID placeholder with the ID of the existing `bnb-venus-index` database. Do not create a new database. The example includes a five-minute Cron Trigger for the eventual autonomous cycle. Do not activate/deploy that trigger until the existing D1 schema, verified start block, archive RPC, first manual chunk and executor configuration have passed the preflight gates below.
 
 Required:
 - `DB`: D1 database binding.
@@ -44,7 +44,7 @@ Required:
 - `ADMIN_TOKEN`: secret for the manual `POST /run-once` endpoint.
 - Optional `CHUNK_BLOCKS`: default 100, clamped to 10–500.
 
-After a successful manual test and review of RPC quota usage, a Cron Trigger may be enabled at an appropriate interval (initially every 5 minutes). Each run indexes one bounded chunk and stores its cursor, so it can continue incrementally without rescanning previous blocks.
+After a successful manual test and review of RPC quota usage, enable the configured Cron Trigger. Each run indexes one bounded chunk, rotates through candidate health checks, then evaluates a bounded batch of liquidation pairs and approved DEX routes. A D1 lease prevents overlapping scheduled cycles.
 
 ## Endpoints
 
@@ -325,4 +325,11 @@ const result = screenVerifiedCoreOpportunity({
 });
 ```
 
-The evaluator returns `screened_profitable` or `screened_not_profitable`, but always sets `verified: false` and `alertEligible: false`. It is not connected to the Worker, Cron, Telegram or D1. A fork simulation of the exact Liquidator + flash-loan + redemption + swap path, with transaction-time state revalidation, is required before any candidate can be called transaction-verified or sent as a profitable alert. A missing VAI check, custom executor allowlist proof, DEX quote, gas quote, native-asset route, or other required field prevents a positive screen.
+The evaluator returns `screened_profitable` or `screened_not_profitable`, but always sets `verified: false` and `alertEligible: false`. The autonomous Worker now connects the evaluator to a bounded scheduled scan, D1 opportunity snapshots and the `GET /opportunities` read endpoint. It still does not send Telegram opportunity alerts or submit transactions. A fork simulation of the exact Liquidator + flash-loan + redemption + swap path, with transaction-time state revalidation, is required before any candidate can be called transaction-verified. A missing VAI check, custom executor allowlist proof, DEX quote, gas quote or other required field prevents a positive screen.
+
+
+## Autonomous flash-loan opportunity scanner
+
+The integrated scheduled pipeline is documented in [AUTONOMOUS_FLASHLOAN_SCANNER.md](../docs/AUTONOMOUS_FLASHLOAN_SCANNER.md). It enumerates positive-debt / positive-collateral market pairs for event-derived shortfall accounts, tries direct and one-bridge V2 routes on explicitly allowlisted routers, builds the exact executor calldata for pinned gas estimation, and stores route results in the additive `indexed_opportunity_checks` table.
+
+The scanner is deliberately fail-closed. It returns `not_configured` until a reviewed executor address, authorized operator, reviewed DEX router allowlist, positive minimum net-profit threshold, gas fee cap, maximum gas limit and maximum repay notional are configured. The Venus Core executor also requires its own live `authorizedFlashLoan` mapping entry; the local fork test overrides this mapping and does not prove mainnet authorization. The existing BStockLiquidator is operator-gated and bStock-specific, not a permissionless general fallback. Even `screened_profitable` is only a fixed-block estimate: transaction signing and submission remain disabled. The existing Worker and production D1 have not been changed.

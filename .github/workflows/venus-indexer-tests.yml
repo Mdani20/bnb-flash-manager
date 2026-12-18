@@ -25,6 +25,8 @@ jobs:
       - name: Syntax check
         run: |
           node --experimental-default-type=module --check indexer/worker.js
+          node --experimental-default-type=module --check indexer/autonomous-scan.js
+          node --experimental-default-type=module --check indexer/autonomous-opportunity-scan.js
           node --experimental-default-type=module --check indexer/vtoken-events.js
           node --experimental-default-type=module --check indexer/liquidation-engine.js
           node --experimental-default-type=module --check indexer/opportunity-evaluator.js

@@ -60,3 +60,25 @@ CREATE TABLE IF NOT EXISTS indexed_account_positions (
 
 CREATE INDEX IF NOT EXISTS idx_account_positions_debt_block
   ON indexed_account_positions(block_number, debt_market_count);
+
+-- Additive, append-only snapshots from the autonomous read-only opportunity scanner.
+-- Existing event, account, position, health and membership history is not modified.
+CREATE TABLE IF NOT EXISTS indexed_opportunity_checks (
+  id TEXT PRIMARY KEY,
+  block_number INTEGER NOT NULL,
+  borrower TEXT NOT NULL,
+  borrowed_market TEXT NOT NULL,
+  collateral_market TEXT NOT NULL,
+  router TEXT NOT NULL,
+  swap_path TEXT NOT NULL,
+  status TEXT NOT NULL,
+  net_profit_usd_wad TEXT,
+  result_json TEXT NOT NULL,
+  scanned_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_opportunity_checks_block_status
+  ON indexed_opportunity_checks(block_number, status);
+
+CREATE INDEX IF NOT EXISTS idx_opportunity_checks_borrower
+  ON indexed_opportunity_checks(borrower, block_number);
