@@ -114,6 +114,52 @@ test("rejects disabled markets, pauses, missing forced-liquidation flags and una
   assert.match(result.rejections.join(" "), /Flash loan is not explicitly enabled/);
 });
 
+
+test("screens Pancake V2 flash-swap without Venus flash-loan authorization or fee state", () => {
+  const repay = 50n * WAD;
+  const pairRepayment = (repay * 10_000n + 9_975n - 1n) / 9_975n;
+  const f = fixture({
+    fundingMode: "pancake_v2_flashswap",
+    fundingQuote: {
+      status: "verified", chainId: 56, blockTag, fundingMode: "pancake_v2_flashswap",
+      executor, pair: "0x9999999999999999999999999999999999999999",
+      debtReserveRaw: (1000n * WAD).toString(),
+      flashAmountRaw: repay.toString(),
+      pairRepaymentRaw: pairRepayment.toString()
+    },
+    executorAuthorization: { status: "verified", blockTag, executor, authorized: true },
+    marketSnapshot: {
+      ...fixture().marketSnapshot,
+      flashLoan: { paused: true },
+      flashLoanMarkets: {
+        [borrow]: { enabled: false, feeMantissa: { status: "read_error" }, cashRaw: "0" },
+        [collateral]: { cashRaw: (1000n * WAD).toString() }
+      }
+    }
+  });
+  const result = screenVerifiedCoreOpportunity(f);
+  assert.equal(result.status, "screened_profitable");
+  assert.equal(result.fundingMode, "pancake_v2_flashswap");
+  assert.equal(result.pairRepaymentRaw, pairRepayment.toString());
+  assert.equal(result.flashFeeRaw, (pairRepayment - repay).toString());
+});
+
+test("rejects Pancake funding quote with incorrect V2 pair repayment", () => {
+  const f = fixture({
+    fundingMode: "pancake_v2_flashswap",
+    fundingQuote: {
+      status: "verified", chainId: 56, blockTag, fundingMode: "pancake_v2_flashswap",
+      executor, debtReserveRaw: (1000n * WAD).toString(),
+      flashAmountRaw: (50n * WAD).toString(),
+      pairRepaymentRaw: (50n * WAD).toString()
+    },
+    executorAuthorization: { status: "verified", blockTag, executor, authorized: true }
+  });
+  const result = screenVerifiedCoreOpportunity(f);
+  assert.equal(result.status, "rejected");
+  assert.match(result.rejections.join(" "), /Pancake pair repayment/);
+});
+
 test("rejects a DEX quote whose input amount is not exact seized collateral", () => {
   const f = fixture();
   f.swapQuote.amountInRaw = "1";
