@@ -330,6 +330,29 @@ export default {
         }
       }
 
+      let tertiaryError = null;
+      let stillMissing = assets.filter(x => !prices[x]);
+      if (stillMissing.length) {
+        try {
+          // DefiLlama provides a no-key reference-price fallback using CoinGecko asset IDs.
+          const coins = stillMissing.map(x => "coingecko:" + assetIds[x]).join(",");
+          const response = await fetch(
+            "https://coins.llama.fi/prices/current/" + encodeURIComponent(coins) + "?searchWidth=4h",
+            { method: "GET", headers: { "accept": "application/json" }, redirect: "follow" }
+          );
+          if (!response.ok) throw new Error("DefiLlama HTTP " + response.status);
+          const data = await response.json();
+          for (const asset of stillMissing) {
+            const value = Number(data?.coins?.["coingecko:" + assetIds[asset]]?.price);
+            if (Number.isFinite(value) && value > 0 && value <= 1e12) {
+              prices[asset] = { price: value, quote: "USD", source: "DefiLlama reference price" };
+            }
+          }
+        } catch (error) {
+          tertiaryError = String(error?.message || error).slice(0, 180);
+        }
+      }
+
       const unavailable = assets.filter(x => !prices[x]);
       return json({
         success: unavailable.length === 0,
@@ -342,7 +365,8 @@ export default {
           "Do not use as Venus oracle prices or for liquidation/profit decisions."
         ],
         ...(primaryError ? { primary_error: primaryError } : {}),
-        ...(fallbackError ? { fallback_error: fallbackError } : {})
+        ...(fallbackError ? { fallback_error: fallbackError } : {}),
+        ...(tertiaryError ? { tertiary_error: tertiaryError } : {})
       }, unavailable.length === assets.length ? 502 : 200, { "Cache-Control": "no-store" });
     }
 
