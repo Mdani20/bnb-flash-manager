@@ -78,16 +78,19 @@ contract FlashMockLiquidator is ILiquidatorCoreExecutor {
     mapping(address=>mapping(address=>bool)) public override allowedLiquidatorsByAccount;
     FlashMockVToken public debtMarket;
     FlashMockVToken public collateralMarket;
+    uint256 public seizureAmount=100;
+    uint256 public debtReductionBps=10_000;
     constructor(address c){comptroller=c;}
     function configure(address d,address c) external {debtMarket=FlashMockVToken(d);collateralMarket=FlashMockVToken(c);}
     function setRestricted(address b,bool v) external {liquidationRestricted[b]=v;}
     function setAllowed(address b,address l,bool v) external {allowedLiquidatorsByAccount[b][l]=v;}
+    function setLiquidationBehavior(uint256 seized,uint256 reductionBps) external {seizureAmount=seized;debtReductionBps=reductionBps;}
     function liquidateBorrow(address market,address borrower,uint256 amount,IVTokenCoreExecutor collateral) external payable override {
         require(market==address(debtMarket),"MARKET");
         require(!liquidationRestricted[borrower]||allowedLiquidatorsByAccount[borrower][msg.sender],"RESTRICTED");
         require(FlashMockToken(debtMarket.underlying()).transferFrom(msg.sender,address(this),amount),"REPAY");
-        debtMarket.reduceDebt(borrower,amount);
-        collateralMarket.addBalance(msg.sender,100);
+        debtMarket.reduceDebt(borrower,amount*debtReductionBps/10_000);
+        collateralMarket.addBalance(msg.sender,seizureAmount);
         require(address(collateral)==address(collateralMarket),"COLLATERAL");
     }
 }
@@ -235,6 +238,24 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         liquidator.setAllowed(BORROWER,address(executor),true);
         executor.flashLiquidate(address(factory),_params(1_100,100));
         require(debt.balanceOf(address(executor))==197,"ALLOWED_EXECUTOR_PROFIT");
+    }
+
+    function testRejectsLiquidatorThatReducesLessDebtThanRequested() public {
+        liquidator.setLiquidationBehavior(100,9_000);
+        (bool ok,)=address(executor).call(abi.encodeWithSelector(
+            executor.flashLiquidate.selector,address(factory),_params(1_100,100)
+        ));
+        require(!ok,"PARTIAL_DEBT_REDUCTION_MUST_REVERT");
+        require(vDebt.debts(BORROWER)==1_000,"PARTIAL_DEBT_ATOMIC_ROLLBACK");
+    }
+
+    function testRejectsSeizureDifferentFromVenusPreflightQuote() public {
+        liquidator.setLiquidationBehavior(99,10_000);
+        (bool ok,)=address(executor).call(abi.encodeWithSelector(
+            executor.flashLiquidate.selector,address(factory),_params(1_100,100)
+        ));
+        require(!ok,"SEIZE_MISMATCH_MUST_REVERT");
+        require(vCollateral.balanceOf(address(executor))==0,"SEIZE_MISMATCH_ROLLBACK");
     }
 
     function testRejectsInsufficientCollateralBeforePairSwap() public {
