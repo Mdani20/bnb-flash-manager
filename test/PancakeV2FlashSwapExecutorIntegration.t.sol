@@ -230,12 +230,31 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         require(!ok,"RESTRICTION_MUST_REVERT");
     }
 
+    function testRestrictedBorrowerCanProceedOnlyWhenExecutorIsExplicitlyAllowed() public {
+        liquidator.setRestricted(BORROWER,true);
+        liquidator.setAllowed(BORROWER,address(executor),true);
+        executor.flashLiquidate(address(factory),_params(1_100,100));
+        require(debt.balanceOf(address(executor))==197,"ALLOWED_EXECUTOR_PROFIT");
+    }
+
     function testRejectsInsufficientCollateralBeforePairSwap() public {
         vCollateral.setBalance(BORROWER,10);
         (bool ok,)=address(executor).call(abi.encodeWithSelector(
             executor.flashLiquidate.selector,address(factory),_params(1_100,100)
         ));
         require(!ok,"COLLATERAL_MUST_REVERT");
+    }
+
+    function testRejectsRouterOutputBelowFreshMinimum() public {
+        PancakeV2FlashSwapExecutor.Params memory p=_params(1_201,100);
+        (bool ok,)=address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector,address(factory),p));
+        require(!ok,"MINIMUM_OUTPUT_MUST_REVERT");
+    }
+
+    function testClearsTemporaryTokenApprovalsAfterSuccess() public {
+        executor.flashLiquidate(address(factory),_params(1_100,100));
+        require(debt.allowance(address(executor),address(liquidator))==0,"LIQUIDATOR_ALLOWANCE");
+        require(collateral.allowance(address(executor),address(router))==0,"ROUTER_ALLOWANCE");
     }
 
     function testRejectsUnapprovedRouter() public {
