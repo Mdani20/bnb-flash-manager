@@ -10,12 +10,13 @@ const b = "0x2222222222222222222222222222222222222222";
 const c = "0x3333333333333333333333333333333333333333";
 const d = "0x4444444444444444444444444444444444444444";
 const e = "0x5555555555555555555555555555555555555555";
+const fToken = "0x6666666666666666666666666666666666666666";
 
 test("builds only distinct positive debt/collateral market pairs", () => {
   const pairs = buildLiquidationPairs([
     { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
     { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
-    { market: c, underlying: d, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" },
+    { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" },
     { market: e, underlying: a, borrowBalanceRaw: "0", underlyingBalanceRaw: "0" },
     { market: d, underlying: "native", borrowBalanceRaw: "1", underlyingBalanceRaw: "0" }
   ]);
@@ -54,8 +55,8 @@ test("encodes the exact dynamic LiquidationParams tuple for flashLiquidate", () 
 
 test("converts a positive USD-WAD minimum into debt-token raw units with upward rounding", () => {
   const WAD = 10n ** 18n;
-  assert.equal(minimumProfitRawFromUsdWad((5n * WAD).toString(), (2n * WAD).toString()), (25n * 10n ** 17n).toString());
-  assert.equal(minimumProfitRawFromUsdWad("1", (3n * WAD).toString()), "1");
+  assert.equal(minimumProfitRawFromUsdWad((5n * WAD).toString(), (2n * WAD).toString()), 25n * 10n ** 17n);
+  assert.equal(minimumProfitRawFromUsdWad("1", (3n * WAD).toString()), 1n);
   assert.throws(() => minimumProfitRawFromUsdWad("0", WAD.toString()), /must be positive/);
 });
 
