@@ -283,22 +283,25 @@ export default {
       const prices = {};
       let primaryError = null;
       try {
-        const symbols = assets.map(x => x + "USDT");
-        const query = encodeURIComponent(JSON.stringify(symbols));
-        const response = await fetch("https://api.binance.com/api/v3/ticker/price?symbols=" + query, {
-          method: "GET",
-          headers: { "accept": "application/json" },
-          redirect: "follow"
-        });
-        if (!response.ok) throw new Error("Binance HTTP " + response.status);
-        const rows = await response.json();
-        if (!Array.isArray(rows)) throw new Error("Invalid Binance ticker response");
-        for (const row of rows) {
-          const symbol = String(row.symbol || "");
-          const asset = symbol.endsWith("USDT") ? symbol.slice(0, -4) : "";
-          const value = Number(row.price);
-          if (assets.includes(asset) && Number.isFinite(value) && value > 0 && value <= 1e12) {
-            prices[asset] = { price: value, quote: "USDT", source: "Binance Spot ticker" };
+        // USDT is the quote currency itself, so USDTUSDT is not a valid Binance symbol.
+        const symbols = assets.filter(x => x !== "USDT").map(x => x + "USDT");
+        if (symbols.length) {
+          const query = encodeURIComponent(JSON.stringify(symbols));
+          const response = await fetch("https://api.binance.com/api/v3/ticker/price?symbols=" + query, {
+            method: "GET",
+            headers: { "accept": "application/json" },
+            redirect: "follow"
+          });
+          if (!response.ok) throw new Error("Binance HTTP " + response.status);
+          const rows = await response.json();
+          if (!Array.isArray(rows)) throw new Error("Invalid Binance ticker response");
+          for (const row of rows) {
+            const symbol = String(row.symbol || "");
+            const asset = symbol.endsWith("USDT") ? symbol.slice(0, -4) : "";
+            const value = Number(row.price);
+            if (assets.includes(asset) && Number.isFinite(value) && value > 0 && value <= 1e12) {
+              prices[asset] = { price: value, quote: "USDT", source: "Binance Spot ticker" };
+            }
           }
         }
       } catch (error) {
