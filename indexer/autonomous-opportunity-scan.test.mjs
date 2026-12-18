@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata
+  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad
 } from "./autonomous-opportunity-scan.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
@@ -50,4 +50,11 @@ test("encodes the exact dynamic LiquidationParams tuple for flashLiquidate", () 
   assert.equal(BigInt("0x"+words[11]), 2n);
   assert.equal("0x"+words[12].slice(-40), e);
   assert.equal("0x"+words[13].slice(-40), d);
+});
+
+test("converts a positive USD-WAD minimum into debt-token raw units with upward rounding", () => {
+  const WAD = 10n ** 18n;
+  assert.equal(minimumProfitRawFromUsdWad((5n * WAD).toString(), (2n * WAD).toString()), (25n * 10n ** 17n).toString());
+  assert.equal(minimumProfitRawFromUsdWad("1", (3n * WAD).toString()), "1");
+  assert.throws(() => minimumProfitRawFromUsdWad("0", WAD.toString()), /must be positive/);
 });
