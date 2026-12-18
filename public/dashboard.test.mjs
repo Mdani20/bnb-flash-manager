@@ -203,14 +203,13 @@ test("opportunity radar is wired to a read-only backend bridge and labels candid
 });
 
 
-test("Android and Windows apps load the live dashboard with an offline desktop fallback", () => {
+test("Android and Windows apps load the bundled dashboard", () => {
   const capacitor = JSON.parse(readFileSync(resolve(root, "..", "capacitor.config.json"), "utf8"));
-  assert.equal(capacitor.server.url, "https://mdani20.github.io/bnb-flash-manager/");
-  assert.ok(capacitor.server.allowNavigation.includes("mdani20.github.io"));
+  assert.equal(capacitor.appName, "BNB Flash Manager");
+  assert.equal(capacitor.webDir, "public");
   const desktop = readFileSync(resolve(root, "..", "desktop", "main.cjs"), "utf8");
-  assert.match(desktop, /win\.loadURL\(DASHBOARD_URL\)/);
+  assert.match(desktop, /DASHBOARD_FILE = path\.join\(__dirname, "\.\.", "public", "index\.html"\)/);
   assert.match(desktop, /win\.loadFile\(DASHBOARD_FILE\)/);
-  assert.match(desktop, /did-fail-load/);
 });
 
 test("in-app updater checks the hosted service worker on native and desktop web origins", () => {
