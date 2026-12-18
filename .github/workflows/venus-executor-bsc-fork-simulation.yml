@@ -1,0 +1,45 @@
+name: Venus executor BNB fork simulation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "contracts/VenusCoreFlashExecutor.sol"
+      - "test/VenusCoreFlashExecutorFork.t.sol"
+      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
+  push:
+    branches:
+      - "feature/venus-bsc-fork-simulation"
+    paths:
+      - "contracts/VenusCoreFlashExecutor.sol"
+      - "test/VenusCoreFlashExecutorFork.t.sol"
+      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
+
+jobs:
+  pinned-bnb-fork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Require archive RPC secret without printing it
+        shell: bash
+        run: |
+          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
+            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing."
+            exit 1
+          fi
+      - name: Simulate historical best candidate on a disposable BNB fork
+        run: |
+          forge test \
+            --match-path test/VenusCoreFlashExecutorFork.t.sol \
+            --fork-url "$BSC_ARCHIVE_RPC_URL" \
+            --fork-block-number 139735702 \
+            --chain-id 56 \
+            --gas-price 100000000 \
+            --gas-report \
+            -vvvv
