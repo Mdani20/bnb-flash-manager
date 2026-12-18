@@ -6,14 +6,15 @@ This implementation targets **Venus BNB Core liquidation opportunities funded by
 
 ## Integrated pipeline
 
-1. **Discovery:** index finalized VToken Borrow, RepayBorrow, Mint, Redeem and Transfer events. Both Transfer participants are tracked. Event participation is only a candidate source, never proof of debt.
-2. **Account refresh:** rotate through candidate addresses and read Comptroller shortfall plus accrued entered-market positions at one pinned safe block.
-3. **Pair enumeration:** for each account, build all distinct positive-debt / positive-collateral ERC-20 market pairs. Native BNB collateral/debt and VAI are excluded from this first execution path.
-4. **Route enumeration:** try the direct collateral-to-debt path and one-hop paths through configured bridge tokens on each explicitly allowlisted Uniswap-V2-compatible router. The search is bounded by `MAX_OPPORTUNITY_CHECKS`.
-5. **Protocol checks:** read current BNB Core market listing, pause and forced-liquidation flags, borrower-specific liquidation restrictions, VAI debt, close factor, effective liquidation incentive, treasury share, flash-loan enablement/cash and the custom executor's live authorization at the same block.
-6. **Sizing and quote:** use Venus' borrower-aware seize calculator, cap seizure by actual borrower collateral, subtract the protocol treasury share, quote the exact redeemable collateral amount through the configured router, and apply the configured slippage haircut.
-7. **Gas and economics:** build the exact `flashLiquidate(LiquidationParams)` calldata, estimate gas for the configured operator and executor at the pinned block, and calculate net USD-WAD using the Venus oracle prices, flash-loan premium, max gas fee and configured positive minimum-profit threshold.
-8. **Persistence:** store every evaluated route in the additive `indexed_opportunity_checks` table. `GET /opportunities` exposes recent results. The scheduled cycle uses a D1 lease to avoid overlapping runs.
+1. **Market universe:** discover BNB Core markets directly from the Comptroller `getAllMarkets()` call at a pinned finalized block; read/cache VToken symbols at that same block. The Worker and historical deployment-boundary workflow no longer depend on the Venus HTTP markets API.
+2. **Account discovery:** index finalized VToken Borrow, RepayBorrow, Mint, Redeem and Transfer events. Both Transfer participants are tracked. Event participation is only a candidate source, never proof of debt.
+3. **Account refresh:** rotate through candidate addresses and read Comptroller shortfall plus accrued entered-market positions at one pinned safe block.
+4. **Pair enumeration:** for each account, build all distinct positive-debt / positive-collateral ERC-20 market pairs. Native BNB collateral/debt and VAI are excluded from this first execution path.
+5. **Route enumeration:** try the direct collateral-to-debt path and one-hop paths through configured bridge tokens on each explicitly allowlisted Uniswap-V2-compatible router. The search is bounded by `MAX_OPPORTUNITY_CHECKS`.
+6. **Protocol checks:** read current BNB Core market listing, pause and forced-liquidation flags, borrower-specific liquidation restrictions, VAI debt, close factor, effective liquidation incentive, treasury share, flash-loan enablement/cash and the custom executor's live authorization at the same block.
+7. **Sizing and quote:** use Venus' borrower-aware seize calculator, cap seizure by actual borrower collateral, subtract the protocol treasury share, quote the exact redeemable collateral amount through the configured router, and apply the configured slippage haircut.
+8. **Gas and economics:** build the exact `flashLiquidate(LiquidationParams)` calldata, estimate gas for the configured operator and executor at the pinned block, and calculate net USD-WAD using the Venus oracle prices, flash-loan premium, max gas fee and configured positive minimum-profit threshold.
+9. **Persistence:** store every evaluated route in the additive `indexed_opportunity_checks` table. `GET /opportunities` exposes recent results. The scheduled cycle uses a D1 lease to avoid overlapping runs.
 
 ## Result semantics
 
