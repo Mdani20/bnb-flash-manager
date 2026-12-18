@@ -59,6 +59,7 @@ export async function screenBnbCoreCandidate({
   borrowedMarket,
   collateralMarket,
   executor,
+  executorCaller,
   router,
   allowedRouters,
   swapPath,
@@ -144,9 +145,6 @@ export async function screenBnbCoreCandidate({
     if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") {
       throw new Error("Unsupported fundingMode");
     }
-    if (fundingMode === "venus_flashloan" && (!pancakeFactory || !pancakePairToken)) {
-      // These values are intentionally irrelevant to the legacy Venus flash-loan path.
-    }
     let executorAuthorization = null;
     if (fundingMode === "venus_flashloan") {
       executorAuthorization = await readers.verifyCoreFlashLoanExecutor({
@@ -193,7 +191,7 @@ export async function screenBnbCoreCandidate({
         throw new Error("Pancake V2 factory and pair token must be explicitly configured");
       }
       executorAuthorization = await readers.verifyPancakeFlashSwapExecutor({
-        rpc, executor, executorCaller: transactionBuilder.executorCaller,
+        rpc, executor, executorCaller,
         factory: pancakeFactory, router, pairToken: pancakePairToken,
         debtToken: debtPosition.underlying, collateralToken: collateralPosition.underlying,
         path: swapPath, repayAmountRaw: pair.executableRepayRaw,
