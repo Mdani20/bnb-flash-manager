@@ -19,7 +19,7 @@ function json(data, status = 200) {
   });
 }
 
-async function rpc(env, method, params) {
+export async function rpc(env, method, params) {
   const endpoints = [...new Set([
     ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
     String(env.BSC_RPC_URL || "").trim()
@@ -44,15 +44,18 @@ async function rpc(env, method, params) {
       if (payload.error) {
         const message = String(payload.error.message || "RPC error").slice(0, 240);
         failures.push("RPC error: " + message);
-        if (/rate.?limit|too many requests|timeout|temporar|overload|missing trie node|historical state unavailable|header not found/i.test(message) && endpoints.length > 1) continue;
-        if (endpoints.length > 1) continue;
-        throw new Error(message);
+        // Only provider/transient failures should rotate to another endpoint.
+        // Reverts, invalid params, and unavailable historical state are deterministic.
+        if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
+        const error = new Error(message);
+        error.nonRetryable = true;
+        throw error;
       }
       if (payload.result === undefined) throw new Error("RPC response has no result");
       return payload.result;
     } catch (error) {
       failures.push(String(error?.message || error).slice(0, 240));
-      if (endpoints.length === 1) throw error;
+      if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
   throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
