@@ -41,48 +41,48 @@ contract FlashMockComptroller is IComptrollerCoreExecutor {
     uint256 public seizeError;
     function setListed(address m,bool v) external {listed[m]=v;}
     function setSeize(uint256 amount,uint256 err) external {seizeTokens=amount;seizeError=err;}
-    function markets(address m) external view returns(bool,uint256,bool){return(listed[m],0,false);}
-    function liquidateCalculateSeizeTokens(address,address,address,uint256) external view returns(uint256,uint256){
+    function markets(address m) external view override returns(bool,uint256,bool){return(listed[m],0,false);}
+    function liquidateCalculateSeizeTokens(address,address,address,uint256) external view override returns(uint256,uint256){
         return(seizeError,seizeTokens);
     }
-    function executeFlashLoan(address payable,address payable,IVTokenCoreExecutor[] memory,uint256[] memory,bytes memory) external pure {revert("UNUSED");}
+    function executeFlashLoan(address payable,address payable,IVTokenCoreExecutor[] memory,uint256[] memory,bytes memory) external pure override {revert("UNUSED");}
 }
 
 contract FlashMockVToken is IVTokenCoreExecutor {
-    address public immutable underlying;
-    address public immutable comptroller;
-    mapping(address=>uint256) public balanceOf;
-    mapping(address=>mapping(address=>uint256)) public allowance;
+    address public immutable override underlying;
+    address public immutable override comptroller;
+    mapping(address=>uint256) public override balanceOf;
+    mapping(address=>mapping(address=>uint256)) public override allowance;
     mapping(address=>uint256) public debts;
     constructor(address u,address c){underlying=u;comptroller=c;}
-    function approve(address s,uint256 a) external returns(bool){allowance[msg.sender][s]=a;return true;}
-    function transfer(address to,uint256 a) external returns(bool){require(balanceOf[msg.sender]>=a,"VT_BAL");balanceOf[msg.sender]-=a;balanceOf[to]+=a;return true;}
-    function transferFrom(address f,address t,uint256 a) external returns(bool){uint256 x=allowance[f][msg.sender];require(x>=a,"VT_ALLOW");require(balanceOf[f]>=a,"VT_BAL");if(x!=type(uint256).max)allowance[f][msg.sender]=x-a;balanceOf[f]-=a;balanceOf[t]+=a;return true;}
-    function borrowBalanceCurrent(address a) external returns(uint256){return debts[a];}
+    function approve(address s,uint256 a) external override returns(bool){allowance[msg.sender][s]=a;return true;}
+    function transfer(address to,uint256 a) external override returns(bool){require(balanceOf[msg.sender]>=a,"VT_BAL");balanceOf[msg.sender]-=a;balanceOf[to]+=a;return true;}
+    function transferFrom(address f,address t,uint256 a) external override returns(bool){uint256 x=allowance[f][msg.sender];require(x>=a,"VT_ALLOW");require(balanceOf[f]>=a,"VT_BAL");if(x!=type(uint256).max)allowance[f][msg.sender]=x-a;balanceOf[f]-=a;balanceOf[t]+=a;return true;}
+    function borrowBalanceCurrent(address a) external override returns(uint256){return debts[a];}
     function setDebt(address a,uint256 v) external {debts[a]=v;}
     function setBalance(address a,uint256 v) external {balanceOf[a]=v;}
     function addBalance(address a,uint256 v) external {balanceOf[a]+=v;}
     function reduceDebt(address a,uint256 v) external {require(debts[a]>=v,"DEBT");debts[a]-=v;}
-    function redeem(uint256 amount) external returns(uint256){
+    function redeem(uint256 amount) external override returns(uint256){
         require(balanceOf[msg.sender]>=amount,"REDEEM_BAL");
         balanceOf[msg.sender]-=amount;
         require(FlashMockToken(underlying).transfer(msg.sender,amount),"REDEEM_TRANSFER");
         return 0;
     }
-    function isFlashLoanEnabled() external pure returns(bool){return false;}
+    function isFlashLoanEnabled() external pure override returns(bool){return false;}
 }
 
 contract FlashMockLiquidator is ILiquidatorCoreExecutor {
     address public immutable comptroller;
-    mapping(address=>bool) public liquidationRestricted;
-    mapping(address=>mapping(address=>bool)) public allowedLiquidatorsByAccount;
+    mapping(address=>bool) public override liquidationRestricted;
+    mapping(address=>mapping(address=>bool)) public override allowedLiquidatorsByAccount;
     FlashMockVToken public debtMarket;
     FlashMockVToken public collateralMarket;
     constructor(address c){comptroller=c;}
     function configure(address d,address c) external {debtMarket=FlashMockVToken(d);collateralMarket=FlashMockVToken(c);}
     function setRestricted(address b,bool v) external {liquidationRestricted[b]=v;}
     function setAllowed(address b,address l,bool v) external {allowedLiquidatorsByAccount[b][l]=v;}
-    function liquidateBorrow(address market,address borrower,uint256 amount,IVTokenCoreExecutor collateral) external payable {
+    function liquidateBorrow(address market,address borrower,uint256 amount,IVTokenCoreExecutor collateral) external payable override {
         require(market==address(debtMarket),"MARKET");
         require(!liquidationRestricted[borrower]||allowedLiquidatorsByAccount[borrower][msg.sender],"RESTRICTED");
         require(FlashMockToken(debtMarket.underlying()).transferFrom(msg.sender,address(this),amount),"REPAY");
@@ -96,11 +96,11 @@ interface IPancakeCallbackTest {
     function pancakeCall(address,uint256,uint256,bytes calldata) external;
 }
 contract FlashMockPair is IPancakeV2PairFlash {
-    address public immutable factory;
-    address public immutable token0;
-    address public immutable token1;
+    address public immutable override factory;
+    address public immutable override token0;
+    address public immutable override token1;
     constructor(address f,address a,address b){factory=f;token0=a;token1=b;}
-    function swap(uint a0,uint a1,address to,bytes calldata data) external {
+    function swap(uint a0,uint a1,address to,bytes calldata data) external override {
         require(data.length>0,"NO_DATA");
         address outToken=a0>0?token0:token1;
         uint amount=a0>0?a0:a1;
@@ -122,7 +122,7 @@ contract FlashMockFactory is IPancakeV2FactoryFlash {
         require(pairs[k]==address(0),"EXISTS");
         p=address(new FlashMockPair(address(this),x,y)); pairs[k]=p;
     }
-    function getPair(address a,address b) external view returns(address){
+    function getPair(address a,address b) external view override returns(address){
         (address x,address y)=a<b?(a,b):(b,a);return pairs[keccak256(abi.encode(x,y))];
     }
 }
@@ -260,10 +260,12 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         require(!ok,"SEIZE_QUOTE_MUST_REVERT");
     }
 
-    function testRejectsPairWithoutCodeOrFactoryPair() public {
+    function testRejectsFactoryWithoutRegisteredPair() public {
+        FlashMockFactory other=new FlashMockFactory();
+        executor.setFactory(address(other),true);
         (bool ok,)=address(executor).call(abi.encodeWithSelector(
-            executor.flashLiquidate.selector,address(factory),_params(1_100,100)
+            executor.flashLiquidate.selector,address(other),_params(1_100,100)
         ));
-        require(ok,"configured pair expected to work");
+        require(!ok,"missing pair must revert");
     }
 }
