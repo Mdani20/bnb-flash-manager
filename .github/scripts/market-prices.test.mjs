@@ -77,4 +77,32 @@ response = await worker.fetch(new Request("https://worker.example/market-prices?
 assert.equal(response.status, 400);
 assert.equal(calls.length, 0);
 
+calls = [];
+globalThis.fetch = async (url) => {
+  const target = String(url);
+  calls.push(target);
+  if (target.startsWith("https://api.binance.com/")) {
+    return new Response("blocked", { status: 403 });
+  }
+  if (target.startsWith("https://api.coingecko.com/")) {
+    return new Response("blocked", { status: 403 });
+  }
+  return new Response(JSON.stringify({
+    coins: {
+      "coingecko:binancecoin": { price: 602.5 },
+      "coingecko:bitcoin": { price: 90500 }
+    }
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+};
+response = await worker.fetch(new Request("https://worker.example/market-prices?assets=BNB,BTC"), {});
+body = await response.json();
+assert.equal(response.status, 200);
+assert.equal(body.success, true);
+assert.equal(body.prices.BNB.price, 602.5);
+assert.equal(body.prices.BNB.quote, "USD");
+assert.equal(body.prices.BNB.source, "DefiLlama reference price");
+assert.equal(body.prices.BTC.price, 90500);
+assert.equal(calls.length, 3);
+assert.match(calls[2], /^https:\/\/coins\.llama\.fi\/prices\/current\//);
+
 console.log("Temporary market price feed primary, fallback, and allowlist tests passed.");
