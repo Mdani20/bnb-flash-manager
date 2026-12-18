@@ -137,7 +137,7 @@ export async function scanAutonomousOpportunityBatch({
     throw new Error("RPC and a fixed blockTag are required");
   }
   if (!ADDRESS.test(executor || "") || !ADDRESS.test(executorCaller || "")) {
-    return { status: "not_configured", reason: "EXECUTOR_ADDRESS and EXECUTOR_CALLER_ADDRESS are required", results: [] };
+    return { status: "not_configured", reason: "EXECUTOR_ADDRESS and EXECUTOR_CALLER_ADDRESS are required", results: [], execution: "disabled" };
   }
   const routers = normalizeAddressList(allowedRouters, "allowedRouters");
   const bridges = normalizeAddressList(bridgeTokens, "bridgeTokens");
