@@ -1,0 +1,10 @@
+[profile.default]
+src = "contracts"
+test = "test"
+out = "out"
+cache_path = "cache"
+solc_version = "0.8.25"
+chain_id = 56
+optimizer = true
+optimizer_runs = 200
+via_ir = true
