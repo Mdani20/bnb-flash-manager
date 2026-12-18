@@ -2,6 +2,7 @@
 pragma solidity 0.8.25;
 
 import { VenusCoreFlashExecutor, IVTokenCoreExecutor } from "../contracts/VenusCoreFlashExecutor.sol";
+import { PancakeV2FlashSwapExecutor, IPancakeV2FactoryFlash, IPancakeV2PairFlash } from "../contracts/PancakeV2FlashSwapExecutor.sol";
 
 interface VmFork {
     function envString(string calldata key) external returns (string memory);
@@ -33,6 +34,7 @@ contract VenusCoreFlashExecutorForkTest {
     address private constant COLLATERAL = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
+    address private constant PANCAKE_V2_FACTORY = 0xCA143Ce32Fe78f1f7019d7d551a6402fC5350c73;
 
     uint256 private constant PINNED_BLOCK = 139735702;
     uint256 private constant REQUESTED_REPAY = 129600161063371323;
@@ -170,6 +172,26 @@ contract VenusCoreFlashExecutorForkTest {
             breakEvenGasPriceWei
         );
         require(netProfitRaw == 0, "PINNED_HISTORICAL_CANDIDATE_EXPECTED_TO_FAIL_NET_PROFIT_GATE");
+    }
+
+    function testPancakeV2FactoryAndCakeWbnbPairOnPinnedBnbFork() public {
+        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), PINNED_BLOCK);
+        require(block.chainid == 56 && block.number == PINNED_BLOCK, "wrong BNB fork");
+
+        address pair = IPancakeV2FactoryFlash(PANCAKE_V2_FACTORY).getPair(CAKE, WBNB);
+        require(pair != address(0) && pair.code.length > 0, "CAKE/WBNB Pancake V2 pair missing");
+        require(IPancakeV2PairFlash(pair).factory() == PANCAKE_V2_FACTORY, "pair factory mismatch");
+        address token0 = IPancakeV2PairFlash(pair).token0();
+        address token1 = IPancakeV2PairFlash(pair).token1();
+        require(
+            (token0 == CAKE && token1 == WBNB) || (token0 == WBNB && token1 == CAKE),
+            "pair token orientation mismatch"
+        );
+
+        PancakeV2FlashSwapExecutor executor = new PancakeV2FlashSwapExecutor(UNITROLLER, LIQUIDATOR);
+        uint256 amountOut = 1 ether;
+        uint256 expectedRepayment = (amountOut * 10_000 + 9_975 - 1) / 9_975;
+        require(executor.requiredPairRepayment(amountOut) == expectedRepayment, "V2 fee invariant mismatch");
     }
 
     function _quoteSeizeTokens(uint256 repayAmount) private view returns (uint256 errorCode, uint256 seizeTokens) {
