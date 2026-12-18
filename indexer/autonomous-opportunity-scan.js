@@ -171,7 +171,7 @@ export async function scanAutonomousOpportunityBatch({
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
                 executor, router, allowedRouters: routers, swapPath: path,
-                nativeMarkets, minimumProfitUsdWad, slippageBps,
+                nativeMarkets, positionsSnapshot: snapshot, minimumProfitUsdWad, slippageBps,
                 maxFeePerGasWei, gasBufferBps,
                 transactionBuilder: async ({ pair: sizedPair, swapQuote }) => ({
                   from: executorCaller,
