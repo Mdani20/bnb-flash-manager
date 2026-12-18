@@ -12,32 +12,77 @@ const DEFAULT_RPC_URLS = [
   "https://bsc-dataseed2.binance.org",
   "https://bsc-dataseed3.binance.org"
 ];
-const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "").split(",").map(value => value.trim()).filter(Boolean);
+const configuredArchive = (
+  process.env.BSC_ARCHIVE_RPC_URL ||
+  process.env.BSC_RPC_URL ||
+  (process.env.BSC_RPC_URLS || "").split(",")[0]
+).trim();
+const configured = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || configuredArchive)
+  .split(",").map(value => value.trim()).filter(Boolean);
 const RPC_URLS = [...new Set([...configured, ...DEFAULT_RPC_URLS])];
 let endpointCursor = 0;
 let requestId = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const transient = error => /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed|missing trie node|historical state unavailable|historical state.*not available|archive.*required|public endpoint only serves recent blocks|pruned/i.test(String(error));
+const transient = error => /HTTP (429|500|502|503|504)|rate.?limit|limit exceeded|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error));
+const hostOf = endpoint => {
+  try { return new URL(endpoint).host; } catch { return "invalid-endpoint"; }
+};
 
 async function rpc(method, params) {
-  let lastError;
-  const maxAttempts = Math.max(4, RPC_URLS.length * 2);
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const endpoint = RPC_URLS[endpointCursor++ % RPC_URLS.length];
-    try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }), signal: AbortSignal.timeout(15000) });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const payload = await response.json();
-      if (payload.error) throw new Error(method + " RPC error: " + JSON.stringify(payload.error));
-      if (!("result" in payload)) throw new Error(method + " returned no result");
-      return payload.result;
-    } catch (error) {
-      lastError = error;
-      if (!transient(error) || attempt === maxAttempts - 1) break;
-      await sleep(Math.min(1000 * 2 ** Math.floor(attempt / 2), 8000));
-    }
+  // Historical state is only valid when served by the explicitly configured
+  // archive endpoint. Never silently fall back to ordinary public RPC nodes.
+  const historicalStateRead = method === "eth_getCode";
+  const endpoints = historicalStateRead
+    ? (configuredArchive ? [configuredArchive] : [])
+    : RPC_URLS;
+  if (!endpoints.length) {
+    throw new Error("BSC_ARCHIVE_RPC_URL is required for historical eth_getCode; refusing to use public RPC fallbacks");
   }
-  throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
+
+  const failures = [];
+  for (const endpoint of endpoints) {
+    const maxAttempts = historicalStateRead ? 1 : Math.max(2, endpoints.length);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+          signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const payload = await response.json();
+        if (payload.error) {
+          const rpcError = new Error(method + " RPC error: " + JSON.stringify(payload.error));
+          rpcError.rpcCode = payload.error.code;
+          rpcError.rpcMessage = payload.error.message;
+          throw rpcError;
+        }
+        if (!("result" in payload)) throw new Error(method + " returned no result");
+        return payload.result;
+      } catch (error) {
+        const blockTag = historicalStateRead && params?.[1] ? String(params[1]) : null;
+        failures.push({
+          host: hostOf(endpoint),
+          method,
+          ...(blockTag ? { blockTag } : {}),
+          ...(Number.isInteger(error.rpcCode) ? { code: error.rpcCode } : {}),
+          message: error.rpcMessage || String(error)
+        });
+        // missing trie node / pruned state is deterministic for this endpoint
+        // and block. Do not retry it or disguise it by rotating to a public RPC.
+        if (historicalStateRead || !transient(error) || attempt === maxAttempts - 1) break;
+        await sleep(Math.min(1000 * 2 ** attempt, 8000));
+      }
+    }
+    if (historicalStateRead) break;
+  }
+
+  throw new Error(
+    method + " failed" +
+    (historicalStateRead ? " on the configured archive endpoint" : " across configured RPC endpoints") +
+    ": " + JSON.stringify(failures)
+  );
 }
 
 async function discoverMarkets(blockTag) {
