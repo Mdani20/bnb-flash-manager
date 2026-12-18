@@ -1,6 +1,7 @@
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { screenBnbCoreCandidate } from "./core-candidate-orchestrator.js";
 import { readAccruedAccountPositions } from "./liquidation-engine.js";
+import { encodePancakeFlashLiquidateCalldata } from "./pancake-flashswap-adapter.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -86,7 +87,7 @@ export function buildSwapPaths(tokenIn, tokenOut, bridgeTokens = []) {
   return paths;
 }
 
-// ABI encoder for flashLiquidate((address,address,address,address,uint256,address,address[],uint256,uint256,uint256)).
+// ABI encoder for the legacy Venus Core flash-loan executor.
 // It matches the exact LiquidationParams tuple in VenusCoreFlashExecutor.sol.
 export function encodeFlashLiquidateCalldata({
   borrower, debtMarket, collateralMarket, router, path,
@@ -129,6 +130,7 @@ async function blockTimestamp(rpc, blockTag) {
 export async function scanAutonomousOpportunityBatch({
   rpc, blockTag, candidates, executor, executorCaller,
   allowedRouters, bridgeTokens = [], nativeMarkets = {},
+  fundingMode = "venus_flashloan", pancakeFactory, pancakePairToken,
   minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0", minExecutorProfitRaw = "1",
   slippageBps = 100, maxFeePerGasWei, gasBufferBps = 12_000,
   maxChecks = 20, readers
@@ -138,6 +140,10 @@ export async function scanAutonomousOpportunityBatch({
   }
   if (!ADDRESS.test(executor || "") || !ADDRESS.test(executorCaller || "")) {
     return { status: "not_configured", reason: "EXECUTOR_ADDRESS and EXECUTOR_CALLER_ADDRESS are required", results: [], execution: "disabled" };
+  }
+  if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") throw new Error("Unsupported fundingMode");
+  if (fundingMode === "pancake_v2_flashswap" && (!ADDRESS.test(pancakeFactory || "") || !ADDRESS.test(pancakePairToken || ""))) {
+    return { status: "not_configured", reason: "PANCAKE_V2_FACTORY and PANCAKE_PAIR_TOKEN are required", results: [], execution: "disabled" };
   }
   const routers = normalizeAddressList(allowedRouters, "allowedRouters");
   const bridges = normalizeAddressList(bridgeTokens, "bridgeTokens");
@@ -178,7 +184,8 @@ export async function scanAutonomousOpportunityBatch({
                 rpc, blockTag, borrower,
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
-                executor, router, allowedRouters: routers, swapPath: path,
+                executor, executorCaller, router, allowedRouters: routers, swapPath: path,
+                fundingMode, pancakeFactory, pancakePairToken,
                 nativeMarkets, positionsSnapshot: snapshot, minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad, slippageBps,
                 maxFeePerGasWei, gasBufferBps,
                 transactionBuilder: async ({ pair: sizedPair, swapQuote, marketSnapshot }) => {
