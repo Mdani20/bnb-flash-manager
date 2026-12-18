@@ -281,7 +281,6 @@ export function screenVerifiedCoreOpportunity({
     if (maxRepayUsd > 0n && repayUsdWad > maxRepayUsd) reject("Repay notional exceeds configured maximum USD amount");
     if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
 
-    const flashFeeRaw = repayRaw * feeMantissa / WAD;
     const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
     const flashFeeUsdWad = priceToUsdWad(flashFeeRaw, borrowedPrice);
     const gasCostWei = gasLimit * maxFeePerGas;
