@@ -1,4 +1,6 @@
 import { discoverMarketDeploymentBlocks } from "./market-start-blocks.js";
+import { getCoreMarketAddressesFromComptroller, decodeAbiString } from "./venus-market-discovery.js";
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const DEFAULT_RPC_URLS = [
@@ -38,27 +40,25 @@ async function rpc(method, params) {
   throw new Error(method + " failed across configured RPC endpoints: " + String(lastError));
 }
 
-async function discoverMarkets() {
-  const all = [];
-  const limit = 100;
-  let page = 0;
-  let total = Infinity;
-  while (all.length < total && page < 20) {
-    const response = await fetch("https://api.venus.io/markets?chainId=56&limit=" + limit + "&page=" + page, { headers: { "accept-version": "stable" }, signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error("Venus API HTTP " + response.status);
-    const payload = await response.json();
-    const rows = Array.isArray(payload) ? payload : payload.result;
-    if (!Array.isArray(rows)) throw new Error("Unexpected Venus API markets response");
-    total = Number(payload.total ?? rows.length);
-    all.push(...rows);
-    if (rows.length < limit) break;
-    page++;
-  }
-  if (!Number.isSafeInteger(total) || total < 0 || all.length < total) throw new Error("Venus API market pagination was incomplete");
-  const core = all.filter(m => /^0x[a-fA-F0-9]{40}$/.test(m.address || "") && String(m.chainId ?? "56") === "56" && String(m.poolComptrollerAddress || "").toLowerCase() === UNITROLLER).map(m => ({ address: m.address.toLowerCase(), symbol: m.symbol || m.underlyingSymbol || m.name || "unknown" }));
-  const unique = [...new Map(core.map(m => [m.address, m])).values()];
-  if (!unique.length || unique.length > 200) throw new Error("Discovered BNB Core market count is outside the safe range");
-  return unique;
+async function discoverMarkets(blockTag) {
+  const addresses = await getCoreMarketAddressesFromComptroller({ rpc, comptroller: UNITROLLER, blockTag });
+  const markets = new Array(addresses.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(5, addresses.length) }, async () => {
+    while (next < addresses.length) {
+      const index = next++;
+      const address = addresses[index];
+      try {
+        const encoded = await rpc("eth_call", [{ to: address, data: selector("symbol()") }, blockTag]);
+        markets[index] = { address, symbol: decodeAbiString(encoded) };
+      } catch {
+        markets[index] = { address, symbol: "UNKNOWN_" + address.slice(-6) };
+      }
+    }
+  });
+  await Promise.all(workers);
+  if (!markets.length || markets.length > 200) throw new Error("BNB Core Comptroller market count is outside the safe range");
+  return markets;
 }
 
 const chainId = await rpc("eth_chainId", []);
@@ -77,7 +77,7 @@ try {
   pinMethod = "latest-minus-confirmations";
 }
 if (!Number.isSafeInteger(pinnedBlock) || pinnedBlock < 0) throw new Error("Could not establish a valid pinned BNB block");
-const markets = await discoverMarkets();
+const markets = await discoverMarkets("0x" + pinnedBlock.toString(16));
 const boundaries = await discoverMarketDeploymentBlocks({ rpc, markets, latestBlock: pinnedBlock, concurrency: 2 });
-const manifest = { status: "verified", chainId: 56, unitroller: UNITROLLER, pinnedBlock, pinMethod, marketDiscoverySource: "Venus API (addresses and labels only)", deploymentBoundaryMethod: "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1", marketsDiscovered: boundaries.length, markets: boundaries };
+const manifest = { status: "verified", chainId: 56, unitroller: UNITROLLER, pinnedBlock, pinMethod, marketDiscoverySource: "BNB Core Unitroller getAllMarkets() at pinned block; VToken symbols read at same block", deploymentBoundaryMethod: "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1", marketsDiscovered: boundaries.length, markets: boundaries };
 console.log(JSON.stringify(manifest, null, 2));
