@@ -1,0 +1,27 @@
+name: Liquidation net-profit gate tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "feature/liquidation-net-profit-gate"
+    paths:
+      - "indexer/liquidation-net-profit.mjs"
+      - "indexer/liquidation-net-profit.test.mjs"
+      - ".github/workflows/liquidation-net-profit-tests.yml"
+  pull_request:
+    paths:
+      - "indexer/liquidation-net-profit.mjs"
+      - "indexer/liquidation-net-profit.test.mjs"
+      - ".github/workflows/liquidation-net-profit-tests.yml"
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run integer-safe net-profit gate tests
+        run: node --test indexer/liquidation-net-profit.test.mjs

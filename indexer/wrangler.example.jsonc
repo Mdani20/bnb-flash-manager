@@ -4,19 +4,33 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-10",
   "workers_dev": true,
-  "triggers": {
-    "crons": ["*/5 * * * *"]
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "bnb-venus-index",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "REPLACE_WITH_EXISTING_BNB_VENUS_INDEX_DATABASE_ID"
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "100",
-    "START_BLOCK": "REPLACE_WITH_VERIFIED_START_BLOCK"
+    "CHUNK_BLOCKS": "10",
+    "FINALITY_BLOCKS": "15",
+    "START_BLOCK": "REPLACE_WITH_VERIFIED_START_BLOCK",
+    "OPPORTUNITY_CANDIDATE_LIMIT": "3",
+    "MAX_OPPORTUNITY_CHECKS": "10",
+    "SLIPPAGE_BPS": "100",
+    "GAS_BUFFER_BPS": "12000",
+    "MIN_EXECUTOR_PROFIT_RAW": "1",
+    "EXECUTOR_ADDRESS": "REPLACE_AFTER_AUDITED_DEPLOYMENT",
+    "EXECUTOR_CALLER_ADDRESS": "REPLACE_WITH_AUTHORIZED_OPERATOR",
+    "MAX_FEE_PER_GAS_WEI": "REPLACE_WITH_OPERATOR_FEE_CAP",
+    "MINIMUM_PROFIT_USD_WAD": "REPLACE_WITH_POSITIVE_MINIMUM_PROFIT_USD_WAD",
+    "MAX_GAS_LIMIT": "REPLACE_WITH_MAX_GAS_LIMIT",
+    "MAX_REPAY_USD_WAD": "REPLACE_WITH_MAX_REPAY_NOTIONAL_USD_WAD",
+    "DEX_ROUTER_ALLOWLIST_JSON": "[]",
+    "DEX_BRIDGE_TOKENS_JSON": "[]"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
   },
   "observability": {
     "enabled": true

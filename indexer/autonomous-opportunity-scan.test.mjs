@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad, scanAutonomousOpportunityBatch
+} from "./autonomous-opportunity-scan.js";
+import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+
+const a = "0x1111111111111111111111111111111111111111";
+const b = "0x2222222222222222222222222222222222222222";
+const c = "0x3333333333333333333333333333333333333333";
+const d = "0x4444444444444444444444444444444444444444";
+const e = "0x5555555555555555555555555555555555555555";
+const fToken = "0x6666666666666666666666666666666666666666";
+
+test("builds only distinct positive debt/collateral market pairs", () => {
+  const pairs = buildLiquidationPairs([
+    { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+    { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
+    { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" },
+    { market: e, underlying: a, borrowBalanceRaw: "0", underlyingBalanceRaw: "0" },
+    { market: d, underlying: "native", borrowBalanceRaw: "1", underlyingBalanceRaw: "0" }
+  ]);
+  assert.deepEqual(pairs.map(x => [x.borrowedMarket, x.collateralMarket]), [[a,b],[a,c]]);
+});
+
+test("generates direct and one-bridge routes without repeated endpoints", () => {
+  assert.deepEqual(buildSwapPaths(a,b,[c,a,b,c]), [[a,b],[a,c,b]]);
+  assert.throws(() => buildSwapPaths(a,a,[]), /invalid or identical/);
+});
+
+test("encodes the exact dynamic LiquidationParams tuple for flashLiquidate", () => {
+  const data = encodeFlashLiquidateCalldata({
+    borrower: a, debtMarket: b, collateralMarket: c, router: d,
+    path: [e,d], repayAmountRaw: "5", amountOutMinRaw: "6",
+    minProfitRaw: "7", deadline: "1700000120"
+  });
+  assert.equal(data.slice(0,10), selector("flashLiquidate((address,address,address,address,uint256,address,address[],uint256,uint256,uint256))"));
+  const body = data.slice(10);
+  const words = body.match(/.{64}/g);
+  assert.equal(BigInt("0x"+words[0]), 32n);
+  assert.equal("0x"+words[1].slice(-40), a);
+  assert.equal("0x"+words[2].slice(-40), b);
+  assert.equal("0x"+words[3].slice(-40), b); // flashLoanMarket = debtMarket
+  assert.equal("0x"+words[4].slice(-40), c);
+  assert.equal(BigInt("0x"+words[5]), 5n);
+  assert.equal("0x"+words[6].slice(-40), d);
+  assert.equal(BigInt("0x"+words[7]), 320n);
+  assert.equal(BigInt("0x"+words[8]), 6n);
+  assert.equal(BigInt("0x"+words[9]), 7n);
+  assert.equal(BigInt("0x"+words[10]), 1700000120n);
+  assert.equal(BigInt("0x"+words[11]), 2n);
+  assert.equal("0x"+words[12].slice(-40), e);
+  assert.equal("0x"+words[13].slice(-40), d);
+});
+
+test("converts a positive USD-WAD minimum into debt-token raw units with upward rounding", () => {
+  const WAD = 10n ** 18n;
+  assert.equal(minimumProfitRawFromUsdWad((5n * WAD).toString(), (2n * WAD).toString()), 25n * 10n ** 17n);
+  assert.equal(minimumProfitRawFromUsdWad("1", (3n * WAD).toString()), 1n);
+  assert.throws(() => minimumProfitRawFromUsdWad("0", WAD.toString()), /must be positive/);
+});
+
+test("autonomous scan stays inactive when executor configuration is absent", async () => {
+  const result = await scanAutonomousOpportunityBatch({
+    rpc: async () => { throw new Error("RPC must not be called"); },
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: "",
+    executorCaller: "",
+    allowedRouters: [],
+    maxFeePerGasWei: "1"
+  });
+  assert.equal(result.status, "not_configured");
+  assert.equal(result.execution, "disabled");
+  assert.deepEqual(result.results, []);
+});
