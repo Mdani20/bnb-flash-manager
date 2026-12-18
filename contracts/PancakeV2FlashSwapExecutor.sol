@@ -177,7 +177,7 @@ contract PancakeV2FlashSwapExecutor {
         if (p.path.length < 2 || p.path.length > MAX_PATH_LENGTH ||
             p.path[0] != collateralToken || p.path[p.path.length - 1] != debtToken) revert InvalidPath();
         for (uint256 i; i < p.path.length; ++i) {
-            if (p.path[i] == address(0) || !tokens[p.path[i]] || p.path[i] == p.pairToken) revert InvalidPath();
+            if (p.path[i] == address(0) || !tokens[p.path[i]]) revert InvalidPath();
         }
         if (p.deadline <= block.timestamp || p.deadline > block.timestamp + MAX_DEADLINE_DELAY) revert InvalidDeadline();
 
