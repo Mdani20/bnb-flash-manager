@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad
+  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad, scanAutonomousOpportunityBatch
 } from "./autonomous-opportunity-scan.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
@@ -57,4 +57,19 @@ test("converts a positive USD-WAD minimum into debt-token raw units with upward 
   assert.equal(minimumProfitRawFromUsdWad((5n * WAD).toString(), (2n * WAD).toString()), (25n * 10n ** 17n).toString());
   assert.equal(minimumProfitRawFromUsdWad("1", (3n * WAD).toString()), "1");
   assert.throws(() => minimumProfitRawFromUsdWad("0", WAD.toString()), /must be positive/);
+});
+
+test("autonomous scan stays inactive when executor configuration is absent", async () => {
+  const result = await scanAutonomousOpportunityBatch({
+    rpc: async () => { throw new Error("RPC must not be called"); },
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: "",
+    executorCaller: "",
+    allowedRouters: [],
+    maxFeePerGasWei: "1"
+  });
+  assert.equal(result.status, "not_configured");
+  assert.equal(result.execution, "disabled");
+  assert.deepEqual(result.results, []);
 });
