@@ -35,6 +35,7 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
           node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/venus-market-inspector.js
+          node --experimental-default-type=module --check indexer/venus-market-discovery.js
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
           node --experimental-default-type=module --check indexer/market-start-blocks.js
