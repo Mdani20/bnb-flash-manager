@@ -392,11 +392,15 @@ async function runOneChunk(env) {
 
 async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const missing = [];
-  if (!env.EXECUTOR_ADDRESS) missing.push("EXECUTOR_ADDRESS");
-  if (!env.EXECUTOR_CALLER_ADDRESS) missing.push("EXECUTOR_CALLER_ADDRESS");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_ADDRESS || "")) missing.push("valid EXECUTOR_ADDRESS");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_CALLER_ADDRESS || "")) missing.push("valid EXECUTOR_CALLER_ADDRESS");
   if (!env.DEX_ROUTER_ALLOWLIST_JSON) missing.push("DEX_ROUTER_ALLOWLIST_JSON");
-  if (!env.MAX_FEE_PER_GAS_WEI) missing.push("MAX_FEE_PER_GAS_WEI");
-  if (!env.MINIMUM_PROFIT_USD_WAD || BigInt(env.MINIMUM_PROFIT_USD_WAD || "0") <= 0n) missing.push("MINIMUM_PROFIT_USD_WAD (> 0)");
+  try {
+    if (BigInt(env.MAX_FEE_PER_GAS_WEI || "0") <= 0n) missing.push("MAX_FEE_PER_GAS_WEI (> 0)");
+  } catch { missing.push("valid MAX_FEE_PER_GAS_WEI"); }
+  try {
+    if (BigInt(env.MINIMUM_PROFIT_USD_WAD || "0") <= 0n) missing.push("MINIMUM_PROFIT_USD_WAD (> 0)");
+  } catch { missing.push("valid MINIMUM_PROFIT_USD_WAD"); }
   if (missing.length) return { status: "not_configured", missing, execution: "disabled", checked: 0 };
 
   const routers = parseAddressListJson(env.DEX_ROUTER_ALLOWLIST_JSON, "DEX_ROUTER_ALLOWLIST_JSON");
