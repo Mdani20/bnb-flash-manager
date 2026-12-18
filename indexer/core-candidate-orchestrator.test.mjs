@@ -110,6 +110,51 @@ test("composes every reader at one pinned block and keeps result non-verified/no
   assert.equal(calls.find(c => c[0] === "quote")[2], "20");
 });
 
+
+test("uses Pancake pair verification and exact funding quote instead of Venus flash-loan verifier", async () => {
+  let transactionBuilt = false;
+  const fundingQuote = {
+    status: "verified", chainId: 56, blockTag, fundingMode: "pancake_v2_flashswap",
+    executor, authorized: true, pair: "0x9999999999999999999999999999999999999999",
+    debtReserveRaw: "1000", flashAmountRaw: "50", pairRepaymentRaw: "51"
+  };
+  const {readers,calls} = makeReaders({
+    verifyPancakeFlashSwapExecutor: async args => {
+      calls.push(["pancakeExecutor", args.blockTag]);
+      assert.equal(args.executorCaller, "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+      assert.equal(args.repayAmountRaw, "50");
+      return fundingQuote;
+    },
+    verifyCoreFlashLoanExecutor: async () => { throw new Error("Legacy Venus executor verifier must not run"); },
+    screenVerifiedCoreOpportunity: args => {
+      calls.push(["screen", args.blockTag]);
+      assert.equal(args.fundingMode, "pancake_v2_flashswap");
+      assert.equal(args.fundingQuote, fundingQuote);
+      return {status: "screened_not_profitable", verified: false, alertEligible: false};
+    }
+  });
+  const result = await screenBnbCoreCandidate({
+    rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
+    collateralMarket, executor, executorCaller: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    router, allowedRouters: [router], swapPath: [collateralToken, debtToken],
+    nativeGasMarket, fundingMode: "pancake_v2_flashswap",
+    pancakeFactory: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    pancakePairToken: "0xcccccccccccccccccccccccccccccccccccccccc",
+    maxFeePerGasWei: "3000000000",
+    transactionBuilder: async args => {
+      transactionBuilt = true;
+      assert.equal(args.fundingMode, "pancake_v2_flashswap");
+      assert.equal(args.fundingQuote, fundingQuote);
+      return {from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", to: executor, data: "0x1234", value: "0"};
+    },
+    readers
+  });
+  assert.equal(result.status, "screened_not_profitable");
+  assert.equal(transactionBuilt, true);
+  assert.equal(calls.some(c => c[0] === "pancakeExecutor"), true);
+  assert.equal(calls.some(c => c[0] === "executor"), false);
+});
+
 test("fails closed without an exact custom-executor transaction builder", async () => {
   const {readers} = makeReaders();
   const result = await screenBnbCoreCandidate({
