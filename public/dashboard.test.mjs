@@ -95,13 +95,15 @@ test("dashboard has persistent controls to enlarge and reduce small text", () =>
   assert.match(html, /setupFontScale\(\)/);
 });
 
-test("Iranian market conversion uses the public Nobitex USDTIRT order book with rial-to-toman normalization", () => {
-  assert.match(html, /https:\/\/apiv2\.nobitex\.ir\/v3\/orderbook\/USDTIRT/);
-  assert.match(html, /data\.bids/);
-  assert.match(html, /data\.asks/);
-  assert.match(html, /bidRial\/10/);
-  assert.match(html, /askRial\/10/);
+test("Iranian market conversion uses Wallex public USDTTMN order book and fresh trade timestamps", () => {
+  assert.match(html, /https:\/\/api\.wallex\.ir\/v1\/depth\?symbol=USDTTMN/);
+  assert.match(html, /https:\/\/api\.wallex\.ir\/v1\/trades\?symbol=USDTTMN/);
+  assert.match(html, /book\.result\?\.bid/);
+  assert.match(html, /book\.result\?\.ask/);
+  assert.match(html, /trade\.timestamp/);
+  assert.match(html, /bidToman,askToman,lastUpdate:updated/);
   assert.match(html, /Date\.now\(\)-updated>180000/);
+  assert.doesNotMatch(html, /bidRial\/10|askRial\/10/);
   assert.match(html, /id="iranUsdtBid"/);
   assert.match(html, /id="iranUsdtAsk"/);
   assert.match(html, /خرید تقریبی \(تومان\)/);
