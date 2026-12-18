@@ -32,8 +32,9 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 .coin-name strong{font-size:12px;line-height:1.4}
 .coin-name .muted{font-size:10px}
 .market-table td.price{font-size:14px;font-weight:800;letter-spacing:.01em}
-.favorite-row{grid-template-columns:1fr auto auto auto}
+.favorite-row{grid-template-columns:minmax(130px,1fr) auto minmax(150px,auto) auto auto}
 .favorite-price{font-size:14px;font-weight:800}
+.iran-fx-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 body[data-theme="light"] .coin-icon{background:linear-gradient(135deg,#dceafa,#c9e9e5);color:#18334b}
 @media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}}
 
@@ -729,7 +730,7 @@ async function refreshIranUsdtRate(){
   ["iranUsdtBid","iranUsdtAsk","iranFxUpdated"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="—";});
   if(status){status.textContent="نرخ در دسترس نیست";status.className="tag bad";}
   const source=document.getElementById("iranFxSource");if(source)source.textContent="خطا: "+String(error?.message||error);
- }finally{iranFxBusy=false;}
+ }finally{iranFxBusy=false;if(typeof calculate==="function")calculate();}
 }
 const FAVORITES_KEY="bnbfm_market_favorites_v1";
 const MAX_FAVORITES=20;
