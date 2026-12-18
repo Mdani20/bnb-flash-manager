@@ -6,6 +6,7 @@ on:
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
+      - ".github/workflows/venus-readonly-backfill.yml"
   push:
     branches:
       - "engineering/indexer-hardening"
