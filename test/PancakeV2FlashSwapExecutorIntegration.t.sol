@@ -73,7 +73,7 @@ contract FlashMockVToken is IVTokenCoreExecutor {
 }
 
 contract FlashMockLiquidator is ILiquidatorCoreExecutor {
-    address public immutable comptroller;
+    address public immutable override comptroller;
     mapping(address=>bool) public override liquidationRestricted;
     mapping(address=>mapping(address=>bool)) public override allowedLiquidatorsByAccount;
     FlashMockVToken public debtMarket;
