@@ -145,6 +145,6 @@ try {
 }
 if (!Number.isSafeInteger(pinnedBlock) || pinnedBlock < 0) throw new Error("Could not establish a valid pinned BNB block");
 const markets = await discoverMarkets("0x" + pinnedBlock.toString(16));
-const boundaries = await discoverMarketDeploymentBlocks({ rpc, markets, latestBlock: pinnedBlock, concurrency: 2 });
+const boundaries = await discoverMarketDeploymentBlocks({ rpc, markets, latestBlock: pinnedBlock, concurrency: 1 });
 const manifest = { status: "verified", chainId: 56, unitroller: UNITROLLER, pinnedBlock, pinMethod, marketDiscoverySource: "BNB Core Unitroller getAllMarkets() at pinned block; VToken symbols read at same block", deploymentBoundaryMethod: "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1", marketsDiscovered: boundaries.length, markets: boundaries };
 console.log(JSON.stringify(manifest, null, 2));
