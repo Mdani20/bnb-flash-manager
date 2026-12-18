@@ -16,6 +16,9 @@
     "FINALITY_BLOCKS": "15",
     "START_BLOCK": "REPLACE_WITH_VERIFIED_START_BLOCK"
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "observability": {
     "enabled": true
   }

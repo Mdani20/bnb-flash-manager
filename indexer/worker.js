@@ -1,5 +1,6 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
+import { getNextHealthScanWindow } from "./autonomous-scan.js";
 const API = "https://api.venus.io";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
@@ -361,6 +362,39 @@ async function runOneChunk(env) {
   };
 }
 
+export async function runScheduledScanCycle(env, batchSize = 25) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const indexing = await runOneChunk(env);
+  const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+  const totalCandidates = Number(countRow?.n || 0);
+  const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
+  const { offset, limit, nextOffset } = getNextHealthScanWindow({
+    total: totalCandidates,
+    offset: storedOffset,
+    batchSize
+  });
+  const health = limit > 0
+    ? await scanCandidateHealth(env, limit, offset)
+    : {
+        status: "no_candidates",
+        chainId: 56,
+        candidates: 0,
+        scanned: 0,
+        shortfallAccounts: 0,
+        note: "No event-derived accounts have been indexed yet."
+      };
+  await setState(env.DB, "health_scan_offset", nextOffset);
+  await setState(env.DB, "last_health_scan_at", new Date().toISOString());
+  return {
+    status: "autonomous_read_only_cycle",
+    indexing,
+    health,
+    candidateTotal: totalCandidates,
+    nextHealthScanOffset: nextOffset,
+    execution: "disabled"
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -450,6 +484,6 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    await runOneChunk(env);
+    await runScheduledScanCycle(env);
   }
 };
