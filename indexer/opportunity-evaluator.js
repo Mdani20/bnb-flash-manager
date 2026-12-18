@@ -127,7 +127,7 @@ export function screenVerifiedCoreOpportunity({
   blockTag, borrower, borrowedMarket, collateralMarket, executor,
   positions, pair, marketSnapshot, liquidatorSnapshot, prices,
   borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
-  minimumProfitUsdWad = "0"
+  minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0"
 }) {
   const rejections = [];
   const reject = message => rejections.push(message);
@@ -250,16 +250,20 @@ export function screenVerifiedCoreOpportunity({
 
     if (gasQuote.status !== "verified" || gasQuote.blockTag !== blockTag) reject("Gas estimate is not verified at the pinned block");
     const gasLimit = uint(gasQuote.gasLimit, "Gas limit");
+    const gasLimitCap = uint(maxGasLimit, "Maximum gas limit");
+    if (gasLimitCap > 0n && gasLimit > gasLimitCap) reject("Estimated gas limit exceeds configured maximum");
     const maxFeePerGas = uint(gasQuote.maxFeePerGasWei, "Maximum fee per gas");
     const nativePrice = uint(gasQuote.nativePriceUsdWad, "Native-asset USD price");
     if (gasLimit === 0n || maxFeePerGas === 0n || nativePrice === 0n) reject("Gas limit, gas price and native price must be positive");
 
     const minimumProfit = uint(minimumProfitUsdWad, "Minimum profit");
+    const maxRepayUsd = uint(maxRepayUsdWad, "Maximum repay USD");
+    const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
+    if (maxRepayUsd > 0n && repayUsdWad > maxRepayUsd) reject("Repay notional exceeds configured maximum USD amount");
     if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
 
     const flashFeeRaw = repayRaw * feeMantissa / WAD;
     const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
-    const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
     const flashFeeUsdWad = priceToUsdWad(flashFeeRaw, borrowedPrice);
     const gasCostWei = gasLimit * maxFeePerGas;
     const gasCostUsdWad = priceToUsdWad(gasCostWei, nativePrice);
