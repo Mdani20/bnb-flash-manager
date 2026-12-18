@@ -147,3 +147,20 @@ html.electron-windows body *{
   text-shadow:none;
   font-synthesis:none;
 }
+
+
+/* Windows-only typography correction: make regular UI copy genuinely lighter.
+   The html.electron-windows class is added by the Electron Windows shell;
+   Android and browser builds do not match these selectors. */
+html.electron-windows body,
+html.electron-windows body * {
+  font-weight: 400 !important;
+  -webkit-text-stroke: 0 !important;
+  text-shadow: none !important;
+}
+html.electron-windows body :is(h1,h2,h3,h4,strong,b,th,.btn.primary,.stat .value) {
+  font-weight: 500 !important;
+}
+html.electron-windows body :is(.market-table td.price,.favorite-price) {
+  font-weight: 600 !important;
+}
