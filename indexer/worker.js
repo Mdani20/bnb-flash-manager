@@ -2,7 +2,7 @@ import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquid
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
-const API = "https://api.venus.io";
+import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -56,41 +56,6 @@ async function rpc(env, method, params) {
     }
   }
   throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
-}
-
-async function getCoreMarkets() {
-  const all = [];
-  const pageSize = 100;
-  let page = 0;
-  let total = Infinity;
-  while (all.length < total && page < 20) {
-    const response = await fetch(
-      API + "/markets?chainId=56&limit=" + pageSize + "&page=" + page,
-      { headers: { "accept-version": "stable" } }
-    );
-    if (!response.ok) throw new Error("Venus API HTTP " + response.status);
-    const payload = await response.json();
-    const rows = Array.isArray(payload) ? payload : payload.result;
-    if (!Array.isArray(rows)) throw new Error("Unexpected Venus markets response");
-    total = Number(payload.total ?? rows.length);
-    all.push(...rows);
-    if (rows.length < pageSize) break;
-    page++;
-  }
-  if (!Number.isFinite(total) || total < 0 || all.length < total) {
-    throw new Error("Venus API market pagination was incomplete");
-  }
-  const filtered = all.filter(m =>
-    /^0x[a-fA-F0-9]{40}$/.test(m.address || "") &&
-    String(m.chainId ?? "56") === "56" &&
-    String(m.poolComptrollerAddress || "").toLowerCase() === CORE_COMPTROLLER &&
-    m.isListed !== false
-  ).map(m => ({
-    address: m.address.toLowerCase(),
-    symbol: m.symbol || m.underlyingSymbol || m.name || "unknown"
-  }));
-  const unique = new Map(filtered.map(m => [m.address, m]));
-  return [...unique.values()];
 }
 
 function nativeMarketsFromEnv(env) {
@@ -304,10 +269,15 @@ async function scanCandidateHealth(env, limit, offset) {
 async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
-  const markets = await getCoreMarkets();
-  if (!markets.length) throw new Error("No BNB Core Pool markets returned by Venus API");
-
   const { latest, safeBlock: safeLatest } = await getSafeBlock(env);
+  const marketBlockTag = "0x" + safeLatest.toString(16);
+  const markets = await getCoreMarketsFromComptroller({
+    rpc: (method, params) => rpc(env, method, params),
+    db,
+    comptroller: CORE_COMPTROLLER,
+    blockTag: marketBlockTag
+  });
+  if (!markets.length) throw new Error("No BNB Core markets returned by the pinned Comptroller");
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
