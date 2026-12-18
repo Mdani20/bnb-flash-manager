@@ -6,6 +6,7 @@ const ADDRESS=/^0x[0-9a-fA-F]{40}$/;
 const ZERO="0x"+"0".repeat(40);
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDATOR="0x0870793286aaDA55D39CE7f82fb2766e8004cF43";
+export const PANCAKE_V2_BNB_FACTORY="0xca143ce32fe78f1f7019d7d551a6402fc5350c73";
 
 const word=v=>BigInt(v).toString(16).padStart(64,"0");
 function addressWord(v,label="address"){
@@ -84,6 +85,7 @@ export async function verifyPancakeFlashSwapExecutor({
 }){
  if(typeof rpc!=="function"||!/^0x[0-9a-fA-F]+$/i.test(blockTag||"")) throw new Error("RPC and fixed blockTag are required");
  for(const [name,a] of Object.entries({executor,executorCaller,factory,router,pairToken,debtToken,collateralToken,unitroller,liquidator})) addressWord(a,name);
+ if(factory.toLowerCase()!==PANCAKE_V2_BNB_FACTORY) throw new Error("Factory is not the canonical PancakeSwap V2 BNB Chain factory");
  if(!Array.isArray(path)||path.length<2||path.length>5) throw new Error("Invalid route token path");
  const chain=await rpcCall(rpc,"eth_chainId",[]);
  if(typeof chain!=="string"||BigInt(chain)!==56n) throw new Error("RPC is not BNB Chain 56");
