@@ -53,6 +53,12 @@ export function buildLiquidationPairs(positions) {
     }
     // Missing balances are unknown, not zero. Reject the entire snapshot so an
     // incomplete account cannot silently disappear from the candidate set.
+    if (position.borrowBalanceRaw === undefined || position.borrowBalanceRaw === null || position.borrowBalanceRaw === "") {
+      throw new Error("borrow balance for position " + index + " is missing");
+    }
+    if (position.underlyingBalanceRaw === undefined || position.underlyingBalanceRaw === null || position.underlyingBalanceRaw === "") {
+      throw new Error("underlying balance for position " + index + " is missing");
+    }
     uint(position.borrowBalanceRaw, "borrow balance for position " + index);
     uint(position.underlyingBalanceRaw, "underlying balance for position " + index);
   }
