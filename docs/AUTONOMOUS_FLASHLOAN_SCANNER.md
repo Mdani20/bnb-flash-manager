@@ -45,7 +45,7 @@ The example Cron trigger is not approval to deploy or activate the Worker. Keep 
 - The scanner uses the debt market as its flash-loan source. It does not yet search alternate same-underlying flash-loan sources.
 - Event-derived account coverage is bounded by the configured historical start block. Accounts with no indexed event in that range may be undiscovered.
 - `eth_estimateGas` is pinned and transaction-specific, but a separate fork simulation of the exact current transaction, state revalidation immediately before submission, and independent contract security review remain required.
-- The historic CAKE/USDC fork test demonstrated that the atomic route can execute locally but returned zero net profit after gas. It is a negative profitability control, not a live opportunity.
+- The historic CAKE/USDC fork test demonstrated that the atomic route can execute locally but returned zero net profit after gas. That test explicitly used a local `vm.store` override to simulate Venus flash-loan authorization and set `amountOutMin=1` / `minProfit=1` only to measure gross proceeds. It therefore proves neither live governance authorization nor safe live slippage/profit bounds. It is a negative profitability control, not a live opportunity.
 - Telegram delivery and live execution are deliberately disconnected from this scanner.
 
 ## Manual endpoints
