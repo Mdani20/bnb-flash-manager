@@ -43,7 +43,7 @@ async function rpc(method, params) {
   for (const endpoint of endpoints) {
     // Retry transient transport/HTTP failures on the same archive endpoint.
     // Never retry deterministic JSON-RPC errors such as missing/pruned trie state.
-    const maxAttempts = historicalStateRead ? 5 : Math.max(2, endpoints.length);
+    const maxAttempts = historicalStateRead ? 8 : Math.max(2, endpoints.length);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const response = await fetch(endpoint, {
@@ -81,14 +81,18 @@ async function rpc(method, params) {
           method,
           ...(blockTag ? { blockTag } : {}),
           ...(Number.isInteger(error.rpcCode) ? { code: error.rpcCode } : {}),
+          ...(Number.isInteger(error.httpStatus) ? { httpStatus: error.httpStatus } : {}),
+          ...(Number.isFinite(error.retryAfterMs) ? { retryAfterMs: error.retryAfterMs } : {}),
           message: error.rpcMessage || String(error)
         });
         // missing trie node / pruned state is deterministic for this endpoint
         // and block. Do not retry it or disguise it by rotating to a public RPC.
         if (!transient(error) || attempt === maxAttempts - 1) break;
         const backoffMs = Math.min(1000 * 2 ** attempt, 12000);
+        // Honor Retry-After exactly when the provider supplies it. Capping this
+        // value caused retries to hit the provider again before its quota window reset.
         const retryDelayMs = Number.isFinite(error.retryAfterMs)
-          ? Math.min(error.retryAfterMs, 30000)
+          ? Math.max(backoffMs, error.retryAfterMs)
           : backoffMs;
         await sleep(Math.max(backoffMs, retryDelayMs));
       }
@@ -141,6 +145,6 @@ try {
 }
 if (!Number.isSafeInteger(pinnedBlock) || pinnedBlock < 0) throw new Error("Could not establish a valid pinned BNB block");
 const markets = await discoverMarkets("0x" + pinnedBlock.toString(16));
-const boundaries = await discoverMarketDeploymentBlocks({ rpc, markets, latestBlock: pinnedBlock, concurrency: 2 });
+const boundaries = await discoverMarketDeploymentBlocks({ rpc, markets, latestBlock: pinnedBlock, concurrency: 1 });
 const manifest = { status: "verified", chainId: 56, unitroller: UNITROLLER, pinnedBlock, pinMethod, marketDiscoverySource: "BNB Core Unitroller getAllMarkets() at pinned block; VToken symbols read at same block", deploymentBoundaryMethod: "binary-search eth_getCode with verification at deploymentBlock and deploymentBlock-1", marketsDiscovered: boundaries.length, markets: boundaries };
 console.log(JSON.stringify(manifest, null, 2));
