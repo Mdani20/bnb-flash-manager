@@ -246,3 +246,33 @@ test("classifies actual accrued debt and collateral separately from event partic
  assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
  assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
 });
+
+
+test("account asset decoding rejects non-word-aligned ABI offsets", async () => {
+  const account = "0x1111111111111111111111111111111111111111";
+  const comptroller = "0x4444444444444444444444444444444444444444";
+  const blockTag = "0x123";
+  const invalidOffset = (33n).toString(16).padStart(64, "0");
+  const rpc = async (_method, params) => {
+    assert.equal(params[1], blockTag);
+    return "0x" + invalidOffset + "0".repeat(64);
+  };
+  await assert.rejects(
+    readAccountPositions({ rpc, comptroller, account, blockTag }),
+    /Assets array offset is invalid/
+  );
+});
+
+test("account asset decoding rejects truncated dynamic arrays", async () => {
+  const account = "0x1111111111111111111111111111111111111111";
+  const comptroller = "0x4444444444444444444444444444444444444444";
+  const blockTag = "0x123";
+  const offset = (32n).toString(16).padStart(64, "0");
+  const length = (2n).toString(16).padStart(64, "0");
+  const onlyOneAddress = (2n).toString(16).padStart(64, "0");
+  const rpc = async () => "0x" + offset + length + onlyOneAddress;
+  await assert.rejects(
+    readAccountPositions({ rpc, comptroller, account, blockTag }),
+    /Assets array data is truncated/
+  );
+});
