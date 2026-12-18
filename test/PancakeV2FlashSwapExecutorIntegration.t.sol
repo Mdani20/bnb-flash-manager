@@ -58,7 +58,7 @@ contract FlashMockVToken is IVTokenCoreExecutor {
     function approve(address s,uint256 a) external override returns(bool){allowance[msg.sender][s]=a;return true;}
     function transfer(address to,uint256 a) external override returns(bool){require(balanceOf[msg.sender]>=a,"VT_BAL");balanceOf[msg.sender]-=a;balanceOf[to]+=a;return true;}
     function transferFrom(address f,address t,uint256 a) external returns(bool){uint256 x=allowance[f][msg.sender];require(x>=a,"VT_ALLOW");require(balanceOf[f]>=a,"VT_BAL");if(x!=type(uint256).max)allowance[f][msg.sender]=x-a;balanceOf[f]-=a;balanceOf[t]+=a;return true;}
-    function borrowBalanceCurrent(address a) external override returns(uint256){return debts[a];}
+    function borrowBalanceCurrent(address a) external view override returns(uint256){return debts[a];}
     function setDebt(address a,uint256 v) external {debts[a]=v;}
     function setBalance(address a,uint256 v) external {balanceOf[a]=v;}
     function addBalance(address a,uint256 v) external {balanceOf[a]+=v;}
