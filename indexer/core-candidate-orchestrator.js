@@ -14,6 +14,7 @@ import {
   readCoreBorrowerPolicy,
   screenVerifiedCoreOpportunity
 } from "./opportunity-evaluator.js";
+import { verifyPancakeFlashSwapExecutor } from "./pancake-flashswap-adapter.js";
 import {
   quoteV2ExactInputAtBlock,
   estimateTransactionGasAtBlock
@@ -26,6 +27,7 @@ const DEFAULT_READERS = {
   calculateCoreLiquidationPair,
   inspectVenusCoreMarkets,
   verifyCoreFlashLoanExecutor,
+  verifyPancakeFlashSwapExecutor,
   verifyVenusLiquidator,
   readCoreBorrowerPolicy,
   screenVerifiedCoreOpportunity,
@@ -66,6 +68,9 @@ export async function screenBnbCoreCandidate({
   minimumProfitUsdWad = "0",
   maxGasLimit = "0",
   maxRepayUsdWad = "0",
+  fundingMode = "venus_flashloan",
+  pancakeFactory,
+  pancakePairToken,
   slippageBps = 100,
   maxFeePerGasWei,
   gasBufferBps = 12_000,
@@ -136,12 +141,21 @@ export async function screenBnbCoreCandidate({
       throw new Error("Market snapshot identity or block mismatch");
     }
 
-    const executorAuthorization = await readers.verifyCoreFlashLoanExecutor({
-      rpc, executor, blockTag, unitroller: comptroller
-    });
-    if (executorAuthorization.blockTag !== blockTag ||
-        executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase()) {
-      throw new Error("Custom executor authorization is not bound to the configured executor/block");
+    if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") {
+      throw new Error("Unsupported fundingMode");
+    }
+    if (fundingMode === "venus_flashloan" && (!pancakeFactory || !pancakePairToken)) {
+      // These values are intentionally irrelevant to the legacy Venus flash-loan path.
+    }
+    let executorAuthorization = null;
+    if (fundingMode === "venus_flashloan") {
+      executorAuthorization = await readers.verifyCoreFlashLoanExecutor({
+        rpc, executor, blockTag, unitroller: comptroller
+      });
+      if (executorAuthorization.blockTag !== blockTag ||
+          executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase()) {
+        throw new Error("Custom executor authorization is not bound to the configured executor/block");
+      }
     }
 
     const borrowKey = borrowedMarket.toLowerCase();
@@ -173,6 +187,26 @@ export async function screenBnbCoreCandidate({
       liquidatorSnapshot, blockTag
     });
 
+    let fundingQuote = null;
+    if (fundingMode === "pancake_v2_flashswap") {
+      if (!ADDRESS.test(pancakeFactory || "") || !ADDRESS.test(pancakePairToken || "")) {
+        throw new Error("Pancake V2 factory and pair token must be explicitly configured");
+      }
+      executorAuthorization = await readers.verifyPancakeFlashSwapExecutor({
+        rpc, executor, executorCaller: transactionBuilder.executorCaller,
+        factory: pancakeFactory, router, pairToken: pancakePairToken,
+        debtToken: debtPosition.underlying, collateralToken: collateralPosition.underlying,
+        path: swapPath, repayAmountRaw: pair.executableRepayRaw,
+        blockTag, unitroller: comptroller
+      });
+      if (executorAuthorization.blockTag !== blockTag ||
+          executorAuthorization.executor?.toLowerCase() !== executor.toLowerCase() ||
+          executorAuthorization.authorized !== true) {
+        throw new Error("Pancake executor owner/operator and on-chain configuration are not verified");
+      }
+      fundingQuote = executorAuthorization;
+    }
+
     const seizedVTokens = BigInt(pair.liquidatorSeizeTokensRaw);
     const exchangeRate = BigInt(collateralPosition.exchangeRateMantissa);
     const collateralUnderlyingRaw = seizedVTokens * exchangeRate / WAD;
@@ -190,7 +224,7 @@ export async function screenBnbCoreCandidate({
     const transaction = await transactionBuilder({
       blockTag, borrower, borrowedMarket, collateralMarket, executor, router, swapPath,
       pair, positions, marketSnapshot, liquidatorSnapshot,
-      executorAuthorization, borrowerPolicy, swapQuote
+      executorAuthorization, borrowerPolicy, swapQuote, fundingMode, fundingQuote
     });
     if (!transaction || transaction.to?.toLowerCase() !== executor.toLowerCase()) {
       throw new Error("Transaction builder must return calldata targeting the configured custom executor");
@@ -226,7 +260,7 @@ export async function screenBnbCoreCandidate({
     const result = readers.screenVerifiedCoreOpportunity({
       blockTag, borrower, borrowedMarket, collateralMarket, executor,
       positions, pair, marketSnapshot, liquidatorSnapshot, prices,
-      borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
+      borrowerPolicy, executorAuthorization, swapQuote, gasQuote, fundingMode, fundingQuote,
       minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad
     });
     return {
