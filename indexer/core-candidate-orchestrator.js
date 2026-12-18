@@ -64,6 +64,8 @@ export async function screenBnbCoreCandidate({
   nativeMarkets = {},
   positionsSnapshot,
   minimumProfitUsdWad = "0",
+  maxGasLimit = "0",
+  maxRepayUsdWad = "0",
   slippageBps = 100,
   maxFeePerGasWei,
   gasBufferBps = 12_000,
@@ -225,7 +227,7 @@ export async function screenBnbCoreCandidate({
       blockTag, borrower, borrowedMarket, collateralMarket, executor,
       positions, pair, marketSnapshot, liquidatorSnapshot, prices,
       borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
-      minimumProfitUsdWad
+      minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad
     });
     return {
       ...result,
