@@ -145,7 +145,7 @@ test("rejects opportunities above configured gas and repay-notional caps", () =>
 
   result = screenVerifiedCoreOpportunity(fixture({ maxRepayUsdWad: (10n * WAD).toString() }));
   assert.equal(result.status, "rejected");
-  assert.match(result.rejections.join(" "), /repay notional exceeds configured maximum/);
+  assert.match(result.rejections.join(" "), /repay notional exceeds configured maximum/i);
 });
 
 test("rejects native underlying until a verified wrapped-native swap path exists", () => {
