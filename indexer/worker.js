@@ -362,9 +362,15 @@ async function runOneChunk(env) {
 
 async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const missing = [];
+  const fundingMode = String(env.OPPORTUNITY_FUNDING_MODE || "venus_flashloan").trim().toLowerCase();
+  if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") missing.push("OPPORTUNITY_FUNDING_MODE must be venus_flashloan or pancake_v2_flashswap");
   if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_ADDRESS || "")) missing.push("valid EXECUTOR_ADDRESS");
   if (!/^0x[0-9a-fA-F]{40}$/.test(env.EXECUTOR_CALLER_ADDRESS || "")) missing.push("valid EXECUTOR_CALLER_ADDRESS");
   if (!env.DEX_ROUTER_ALLOWLIST_JSON) missing.push("DEX_ROUTER_ALLOWLIST_JSON");
+  if (fundingMode === "pancake_v2_flashswap") {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(env.PANCAKE_V2_FACTORY || "")) missing.push("valid PANCAKE_V2_FACTORY");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(env.PANCAKE_PAIR_TOKEN || "")) missing.push("valid PANCAKE_PAIR_TOKEN");
+  }
   try {
     if (BigInt(env.MAX_FEE_PER_GAS_WEI || "0") <= 0n) missing.push("MAX_FEE_PER_GAS_WEI (> 0)");
   } catch { missing.push("valid MAX_FEE_PER_GAS_WEI"); }
@@ -414,6 +420,9 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     executorCaller: env.EXECUTOR_CALLER_ADDRESS,
     allowedRouters: routers,
     bridgeTokens: bridges,
+    fundingMode,
+    pancakeFactory: env.PANCAKE_V2_FACTORY,
+    pancakePairToken: env.PANCAKE_PAIR_TOKEN,
     nativeMarkets: nativeMarketsFromEnv(env),
     minimumProfitUsdWad: env.MINIMUM_PROFIT_USD_WAD,
     maxGasLimit: env.MAX_GAS_LIMIT,
@@ -437,7 +446,9 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
         !/^0x[a-f0-9]{40}$/.test(borrowedMarket) ||
         !/^0x[a-f0-9]{40}$/.test(collateralMarket) ||
         !/^0x[a-f0-9]{40}$/.test(router)) continue;
-    const id = [blockNumber, borrower, borrowedMarket, collateralMarket, router, path.join(",")].join(":");
+    const fundingMode = String(item.fundingMode || "venus_flashloan");
+    const pairToken = String(item.pairToken || "").toLowerCase();
+    const id = [blockNumber, fundingMode, pairToken, borrower, borrowedMarket, collateralMarket, router, path.join(",")].join(":");
     statements.push(env.DB.prepare(
       "INSERT INTO indexed_opportunity_checks(id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,result_json,scanned_at) " +
       "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,net_profit_usd_wad=excluded.net_profit_usd_wad,result_json=excluded.result_json,scanned_at=excluded.scanned_at"
@@ -591,7 +602,7 @@ export default {
       if (url.pathname === "/opportunities") {
         const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") || 25)));
         const rows = await env.DB.prepare(
-          "SELECT id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,scanned_at " +
+          "SELECT id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,result_json,scanned_at " +
           "FROM indexed_opportunity_checks ORDER BY block_number DESC, scanned_at DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, opportunities: rows.results || [], note: "screened_profitable is a fixed-block estimate only; it is not transaction-verified and no transaction is submitted." });
