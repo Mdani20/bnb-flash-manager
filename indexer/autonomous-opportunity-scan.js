@@ -1,7 +1,7 @@
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { screenBnbCoreCandidate } from "./core-candidate-orchestrator.js";
 import { readAccruedAccountPositions } from "./liquidation-engine.js";
-import { encodePancakeFlashLiquidateCalldata } from "./pancake-flashswap-adapter.js";
+import { encodePancakeFlashLiquidateCalldata, verifyPancakeFlashSwapExecutor } from "./pancake-flashswap-adapter.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = "0x0000000000000000000000000000000000000000";
