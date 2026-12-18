@@ -1,7 +1,7 @@
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { screenBnbCoreCandidate } from "./core-candidate-orchestrator.js";
 import { readAccruedAccountPositions } from "./liquidation-engine.js";
-import { encodePancakeFlashLiquidateCalldata, verifyPancakeFlashSwapExecutor } from "./pancake-flashswap-adapter.js";
+import { encodePancakeFlashLiquidateCalldata } from "./pancake-flashswap-adapter.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -195,23 +195,39 @@ export async function scanAutonomousOpportunityBatch({
                   from: executorCaller,
                   to: executor,
                   value: "0x0",
-                  data: encodeFlashLiquidateCalldata({
-                    borrower,
-                    debtMarket: pair.borrowedMarket,
-                    collateralMarket: pair.collateralMarket,
-                    router,
-                    path,
-                    repayAmountRaw: sizedPair.executableRepayRaw,
-                    amountOutMinRaw: swapQuote.amountOutMinRaw,
-                    minProfitRaw: onchainMinimumProfitRaw > BigInt(minExecutorProfitRaw) ? onchainMinimumProfitRaw.toString() : minExecutorProfitRaw,
-                    deadline: (timestamp + 120n).toString()
-                  })
+                  data: fundingMode === "pancake_v2_flashswap"
+                    ? encodePancakeFlashLiquidateCalldata({
+                        factory: pancakeFactory,
+                        borrower,
+                        debtMarket: pair.borrowedMarket,
+                        collateralMarket: pair.collateralMarket,
+                        pairToken: pancakePairToken,
+                        router,
+                        path,
+                        repayAmountRaw: sizedPair.executableRepayRaw,
+                        amountOutMinRaw: swapQuote.amountOutMinRaw,
+                        minProfitRaw: onchainMinimumProfitRaw > BigInt(minExecutorProfitRaw) ? onchainMinimumProfitRaw.toString() : minExecutorProfitRaw,
+                        deadline: (timestamp + 120n).toString()
+                      })
+                    : encodeFlashLiquidateCalldata({
+                        borrower,
+                        debtMarket: pair.borrowedMarket,
+                        collateralMarket: pair.collateralMarket,
+                        router,
+                        path,
+                        repayAmountRaw: sizedPair.executableRepayRaw,
+                        amountOutMinRaw: swapQuote.amountOutMinRaw,
+                        minProfitRaw: onchainMinimumProfitRaw > BigInt(minExecutorProfitRaw) ? onchainMinimumProfitRaw.toString() : minExecutorProfitRaw,
+                        deadline: (timestamp + 120n).toString()
+                      })
                   };
                 },
                 readers
               });
               results.push({
                 ...result,
+                fundingMode,
+                pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null,
                 router,
                 swapPath: path,
                 borrowedMarket: pair.borrowedMarket,
