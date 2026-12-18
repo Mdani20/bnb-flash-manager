@@ -236,7 +236,7 @@ export async function scanAutonomousOpportunityBatch({
             } catch (error) {
               results.push({
                 status: "rejected", verified: false, alertEligible: false, blockTag,
-                borrower, router, swapPath: path,
+                borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, router, swapPath: path,
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
                 rejections: [String(error?.message || error).slice(0, 400)]
@@ -249,7 +249,7 @@ export async function scanAutonomousOpportunityBatch({
     } catch (error) {
       results.push({
         status: "rejected", verified: false, alertEligible: false, blockTag,
-        borrower, rejections: [String(error?.message || error).slice(0, 400)]
+        borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, rejections: [String(error?.message || error).slice(0, 400)]
       });
     }
   }
