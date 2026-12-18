@@ -4,6 +4,7 @@ import {
   buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad, scanAutonomousOpportunityBatch
 } from "./autonomous-opportunity-scan.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+import { encodePancakeFlashLiquidateCalldata, requiredPancakeV2Repayment } from "./pancake-flashswap-adapter.js";
 
 const a = "0x1111111111111111111111111111111111111111";
 const b = "0x2222222222222222222222222222222222222222";
@@ -51,6 +52,40 @@ test("encodes the exact dynamic LiquidationParams tuple for flashLiquidate", () 
   assert.equal(BigInt("0x"+words[11]), 2n);
   assert.equal("0x"+words[12].slice(-40), e);
   assert.equal("0x"+words[13].slice(-40), d);
+});
+
+
+test("encodes exact Pancake V2 flashLiquidate factory and dynamic Params tuple", () => {
+  const data = encodePancakeFlashLiquidateCalldata({
+    factory: a, borrower: b, debtMarket: c, collateralMarket: d,
+    pairToken: e, router: fToken, path: [a, e, fToken],
+    repayAmountRaw: "1000", amountOutMinRaw: "1200",
+    minProfitRaw: "5", deadline: "1700000120"
+  });
+  assert.equal(data.slice(0,10), selector("flashLiquidate(address,(address,address,address,address,address,address[],uint256,uint256,uint256,uint256))"));
+  const words = data.slice(10).match(/.{64}/g);
+  assert.equal("0x"+words[0].slice(-40), a);
+  assert.equal(BigInt("0x"+words[1]), 64n);
+  assert.equal("0x"+words[2].slice(-40), b);
+  assert.equal("0x"+words[3].slice(-40), c);
+  assert.equal("0x"+words[4].slice(-40), d);
+  assert.equal("0x"+words[5].slice(-40), e);
+  assert.equal("0x"+words[6].slice(-40), fToken);
+  assert.equal(BigInt("0x"+words[7]), 320n);
+  assert.equal(BigInt("0x"+words[8]), 1000n);
+  assert.equal(BigInt("0x"+words[9]), 1200n);
+  assert.equal(BigInt("0x"+words[10]), 5n);
+  assert.equal(BigInt("0x"+words[11]), 1700000120n);
+  assert.equal(BigInt("0x"+words[12]), 3n);
+  assert.equal("0x"+words[13].slice(-40), a);
+  assert.equal("0x"+words[14].slice(-40), e);
+  assert.equal("0x"+words[15].slice(-40), fToken);
+});
+
+test("calculates Pancake V2 same-token repayment with ceiling rounding", () => {
+  assert.equal(requiredPancakeV2Repayment("1000"), 1003n);
+  assert.equal(requiredPancakeV2Repayment("10000"), 10026n);
+  assert.throws(() => requiredPancakeV2Repayment("0"), /positive/);
 });
 
 test("converts a positive USD-WAD minimum into debt-token raw units with upward rounding", () => {
