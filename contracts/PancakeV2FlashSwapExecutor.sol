@@ -65,6 +65,8 @@ contract PancakeV2FlashSwapExecutor {
     bytes32 private activeHash;
     address private activePair;
     uint256 private startingDebtBalance;
+    uint256 private startingBorrowerDebt;
+    uint256 private expectedSeizeTokens;
     uint256 private callbackSeizedVTokens;
     uint256 private callbackCollateralOut;
 
@@ -193,6 +195,8 @@ contract PancakeV2FlashSwapExecutor {
             revert InsufficientBorrowerCollateral(seizeTokens, borrowerVTokens);
         }
         if (p.debtMarket.borrowBalanceCurrent(address(this)) != 0) revert InvalidAmount();
+        startingBorrowerDebt = borrowerDebt;
+        expectedSeizeTokens = seizeTokens;
 
         address pair = IPancakeV2FactoryFlash(factory).getPair(debtToken, p.pairToken);
         if (pair == address(0) || pair.code.length == 0 ||
@@ -223,6 +227,8 @@ contract PancakeV2FlashSwapExecutor {
         emit FlashSwapLiquidation(p.borrower, pair, debtToken, p.repayAmount,
             requiredPairRepayment(p.repayAmount), callbackSeizedVTokens, callbackCollateralOut, profit);
         startingDebtBalance = 0;
+        startingBorrowerDebt = 0;
+        expectedSeizeTokens = 0;
     }
 
     /// @notice PancakeSwap V2 callback. Pair identity is derived from the owner-allowlisted factory.
@@ -251,11 +257,15 @@ contract PancakeV2FlashSwapExecutor {
         _safeApprove(debtToken, address(liquidator), p.repayAmount);
         liquidator.liquidateBorrow(address(p.debtMarket), p.borrower, p.repayAmount, p.collateralMarket);
         _safeApprove(debtToken, address(liquidator), 0);
-        if (IERC20Flash(debtToken).balanceOf(address(this)) != initialBalance) revert LiquidationMismatch();
+        if (IERC20Flash(debtToken).balanceOf(address(this)) != initialBalance ||
+            p.debtMarket.borrowBalanceCurrent(p.borrower) != startingBorrowerDebt - p.repayAmount) {
+            revert LiquidationMismatch();
+        }
 
         uint256 vAfter = p.collateralMarket.balanceOf(address(this));
         uint256 seized = vAfter - vBefore;
         if (seized == 0) revert NoCollateralSeized();
+        if (seized != expectedSeizeTokens) revert LiquidationMismatch();
         uint256 cBefore = IERC20Flash(collateralToken).balanceOf(address(this));
         uint256 redeemError = p.collateralMarket.redeem(seized);
         if (redeemError != 0) revert RedeemFailed(redeemError);
