@@ -133,6 +133,7 @@ export function screenVerifiedCoreOpportunity({
   const rejections = [];
   const reject = message => rejections.push(message);
   try {
+    if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") throw new Error("Unsupported funding mode");
     if (!ADDRESS.test(borrower || "") || !ADDRESS.test(borrowedMarket || "") ||
         !ADDRESS.test(collateralMarket || "")) throw new Error("Borrower or market address is invalid");
     sameBlock(blockTag,
