@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "cloudflare-worker.js"
+      - ".github/scripts/market-prices.test.mjs"
       - "indexer/worker.js"
       - ".github/workflows/worker-check.yml"
   push:
@@ -23,5 +24,7 @@ jobs:
           node-version: 22
       - name: Check main Cloudflare Worker module syntax
         run: node --input-type=module --check < cloudflare-worker.js
+      - name: Test temporary market price feed
+        run: node .github/scripts/market-prices.test.mjs
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
