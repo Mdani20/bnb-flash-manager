@@ -38,6 +38,15 @@ Every result remains `verified: false` and `alertEligible: false`. Execution is 
 
 The example Cron trigger is not approval to deploy or activate the Worker. Keep the production Worker and D1 unchanged until the schema, RPC, start block, executor, authorization, router allowlist and first-run output are independently verified.
 
+
+## Flash-liquidity provider blocker
+
+The current executor path uses Venus Core `executeFlashLoan`. Venus checks the `authorizedFlashLoan` mapping for the **custom executor contract itself**; authorization of the official Liquidator proxy is not sufficient. The historic fork test sets that mapping with a local `vm.store` override, so it does not prove mainnet authorization.
+
+The deployed BNB BStockLiquidator is not a general-purpose substitute: its documented access model is owner/allowlisted-operator gated and its collateral scope is bStock-specific. A successful read-only inspection does not grant this project operator access.
+
+Therefore, no production flash-liquidity source is currently proven usable by this project. Before live execution, either obtain and verify Venus Core authorization for the deployed executor, or implement and fork-test a separate permissionless DEX flash-swap provider (for example, a verified Pancake V2 pair callback) with its own fee/invariant and callback-authentication checks. The scanner must keep returning non-executable results until one provider passes live-block verification.
+
 ## Known boundaries
 
 - Only standard ERC-20 Venus Core markets and V2-compatible routers are supported. vBNB/native-asset liquidation, VAI liquidation, RFQ assets and V3-specific routers are not modeled.
