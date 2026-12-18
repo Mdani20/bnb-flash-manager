@@ -152,7 +152,14 @@ contract PancakeV2FlashSwapExecutor {
 
     function requiredPairRepayment(uint256 amountOut) public pure returns (uint256) {
         if (amountOut == 0) revert InvalidAmount();
-        return (amountOut * FEE_NUMERATOR + FEE_DENOMINATOR - 1) / FEE_DENOMINATOR;
+        // Decompose before multiplying: amountOut * 10_000 can overflow even
+        // when the correctly rounded repayment itself still fits uint256.
+        uint256 quotient = amountOut / FEE_DENOMINATOR;
+        uint256 remainder = amountOut % FEE_DENOMINATOR;
+        uint256 whole = quotient * FEE_NUMERATOR;
+        uint256 fractional = (remainder * FEE_NUMERATOR + FEE_DENOMINATOR - 1)
+            / FEE_DENOMINATOR;
+        return whole + fractional;
     }
 
     function flashLiquidate(address factory, Params calldata p) external onlyOperator nonReentrant {
