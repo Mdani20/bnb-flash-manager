@@ -30,6 +30,28 @@ calls = [];
 globalThis.fetch = async (url) => {
   calls.push(String(url));
   if (String(url).startsWith("https://api.binance.com/")) {
+    const requested = JSON.parse(new URL(String(url)).searchParams.get("symbols"));
+    assert.deepEqual(requested, ["BNBUSDT"]);
+    return new Response(JSON.stringify([{ symbol: "BNBUSDT", price: "600.25" }]), {
+      status: 200, headers: { "Content-Type": "application/json" }
+    });
+  }
+  return new Response(JSON.stringify({ tether: { usd: 1.0002 } }), {
+    status: 200, headers: { "Content-Type": "application/json" }
+  });
+};
+response = await worker.fetch(new Request("https://worker.example/market-prices?assets=BNB,USDT"), {});
+body = await response.json();
+assert.equal(response.status, 200);
+assert.equal(body.prices.BNB.quote, "USDT");
+assert.equal(body.prices.USDT.price, 1.0002);
+assert.equal(body.prices.USDT.quote, "USD");
+assert.equal(calls.length, 2);
+
+calls = [];
+globalThis.fetch = async (url) => {
+  calls.push(String(url));
+  if (String(url).startsWith("https://api.binance.com/")) {
     return new Response("blocked", { status: 403 });
   }
   return new Response(JSON.stringify({
