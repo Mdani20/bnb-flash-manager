@@ -106,7 +106,7 @@ contract FlashMockPair is IPancakeV2PairFlash {
         uint amount=a0>0?a0:a1;
         uint beforeBalance=IERC20Test(outToken).balanceOf(address(this));
         require(IERC20Test(outToken).transfer(to,amount),"OUT");
-        IPancakeCallbackTest(to).pancakeCall(address(this),a0,a1,data);
+        IPancakeCallbackTest(to).pancakeCall(msg.sender,a0,a1,data);
         uint afterBalance=IERC20Test(outToken).balanceOf(address(this));
         uint received=afterBalance-(beforeBalance-amount);
         uint required=(amount*10_000+9_975-1)/9_975;
