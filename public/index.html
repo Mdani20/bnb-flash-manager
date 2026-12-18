@@ -730,7 +730,7 @@ async function refreshIranUsdtRate(){
   ["iranUsdtBid","iranUsdtAsk","iranFxUpdated"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="—";});
   if(status){status.textContent="نرخ در دسترس نیست";status.className="tag bad";}
   const source=document.getElementById("iranFxSource");if(source)source.textContent="خطا: "+String(error?.message||error);
- }finally{iranFxBusy=false;if(typeof calculate==="function")calculate();}
+ }finally{iranFxBusy=false;if(typeof calculate==="function")calculate();if(typeof renderMarketPrices==="function")renderMarketPrices();}
 }
 const FAVORITES_KEY="bnbfm_market_favorites_v1";
 const MAX_FAVORITES=20;
@@ -833,7 +833,7 @@ async function refreshMarketPrices(){
  }catch(error){
   if(source)source.textContent="دریافت قیمت زنده ناموفق بود: "+String(error.message||error);
   const body=document.getElementById("marketPriceRows");
-  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="6" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
+  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="8" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
  }finally{
   marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
  }
