@@ -398,13 +398,13 @@ html.electron-windows body :is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,
  <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="جست‌وجوی ارز بر اساس نماد یا نام" placeholder="جست‌وجوی نماد ارز…" tabindex="0"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
  <div class="rowline"><span class="market-source" id="marketPriceSource">در حال دریافت فهرست بازارها و قیمت‌ها…</span><span class="market-source" id="marketPriceUpdated">—</span></div>
  <div class="panel iran-fx-panel" style="margin:12px 0;background:#0b1928">
-  <div class="sectionhead"><div><h2>نرخ واقعی تتر در بازار ایران</h2><p>دفتر سفارش USDT/IRT نوبیتکس؛ قیمت خرید و فروش جداگانه</p></div><span class="tag" id="iranFxStatus">در حال دریافت نرخ</span></div>
+  <div class="sectionhead"><div><h2>نرخ واقعی تتر در بازار ایران</h2><p>دفتر سفارش USDT/TMN والکس؛ قیمت خرید و فروش جداگانه</p></div><span class="tag" id="iranFxStatus">در حال دریافت نرخ</span></div>
   <div class="grid stats iran-fx-stats">
    <article class="stat"><div class="label">خرید تتر از بازار ایران</div><div class="value" id="iranUsdtAsk">—</div><div class="hint">تومان برای هر USDT · سمت فروشنده</div></article>
    <article class="stat"><div class="label">فروش تتر به بازار ایران</div><div class="value" id="iranUsdtBid">—</div><div class="hint">تومان برای هر USDT · سمت خریدار</div></article>
-   <article class="stat"><div class="label">آخرین به‌روزرسانی دفتر سفارش</div><div class="value" id="iranFxUpdated" style="font-size:15px">—</div><div class="hint" id="iranFxSource">Nobitex public order book</div></article>
+   <article class="stat"><div class="label">آخرین به‌روزرسانی دفتر سفارش</div><div class="value" id="iranFxUpdated" style="font-size:15px">—</div><div class="hint" id="iranFxSource">Wallex public order book</div></article>
   </div>
-  <div class="notice">API نوبیتکس قیمت‌ها را به ریال می‌دهد؛ برنامه برای نمایش تومان بر ۱۰ تقسیم می‌کند. نرخ خرید/فروش USDT جایگزین نرخ رسمی دلار نیست و فقط نرخ بازار همان صرافی است.</div>
+  <div class="notice">والکس قیمت جفت USDTTMN را مستقیماً به تومان ارائه می‌کند. نرخ خرید/فروش تتر، نرخ رسمی دلار نیست و فقط نرخ دفتر سفارش والکس است.</div>
  </div>
  <div class="panel" style="margin:12px 0;background:#0b1928"><div class="sectionhead"><div><h2>★ علاقه‌مندی‌ها و واچ‌لیست</h2><p>ارزهای منتخب برای رصد سریع قیمت</p></div><div class="favorite-meta"><span class="tag good" id="favoriteCount">۰ ارز</span><span class="market-source" id="favoriteLimitNote">تا ۲۰ ارز قابل انتخاب</span></div></div><div id="favoriteRows" class="list"><div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div></div></div>
  <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD/USDT)</th><th>خرید تقریبی (تومان)</th><th>فروش تقریبی (تومان)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="8" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
@@ -682,7 +682,8 @@ let marketPriceRows = [];
 let marketPriceBusy = false;
 let iranUsdtOrderBook = null;
 let iranFxBusy = false;
-const IRAN_FX_API = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT";
+const IRAN_FX_API = "https://api.wallex.ir/v1/depth?symbol=USDTTMN";
+const IRAN_FX_TRADES_API = "https://api.wallex.ir/v1/trades?symbol=USDTTMN";
 function formatUsd(value){
  const n=Number(value);if(!Number.isFinite(n))return "—";
  return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?8:4});
@@ -697,7 +698,7 @@ function formatToman(value){
 }
 function getBestBookPrice(levels,side){
  if(!Array.isArray(levels))return NaN;
- const prices=levels.map(level=>Array.isArray(level)?Number(level[0]):NaN).filter(v=>Number.isFinite(v)&&v>0);
+ const prices=levels.map(level=>Number(level?.price)).filter(v=>Number.isFinite(v)&&v>0);
  if(!prices.length)return NaN;
  return side==="bid"?Math.max(...prices):Math.min(...prices);
 }
@@ -712,19 +713,25 @@ async function refreshIranUsdtRate(){
  const status=document.getElementById("iranFxStatus");
  if(status)status.textContent="در حال دریافت…";
  try{
-  const response=await fetch(IRAN_FX_API,{cache:"no-store",headers:{accept:"application/json"}});
-  if(!response.ok)throw new Error("HTTP "+response.status);
-  const data=await response.json();
-  if(data.status!=="ok"||!Array.isArray(data.bids)||!Array.isArray(data.asks))throw new Error("ساختار دفتر سفارش نامعتبر است");
-  const bidRial=getBestBookPrice(data.bids,"bid"),askRial=getBestBookPrice(data.asks,"ask"),updated=Number(data.lastUpdate);
-  if(!Number.isFinite(bidRial)||!Number.isFinite(askRial)||bidRial<=0||askRial<bidRial)throw new Error("قیمت خرید/فروش معتبر نیست");
-  if(!Number.isFinite(updated)||Date.now()-updated>180000||updated>Date.now()+30000)throw new Error("دفتر سفارش قدیمی یا زمان آن نامعتبر است");
-  iranUsdtOrderBook={bidToman:bidRial/10,askToman:askRial/10,lastUpdate:updated};
+  const [bookResponse,tradesResponse]=await Promise.all([
+   fetch(IRAN_FX_API,{cache:"no-store",headers:{accept:"application/json"}}),
+   fetch(IRAN_FX_TRADES_API,{cache:"no-store",headers:{accept:"application/json"}})
+  ]);
+  if(!bookResponse.ok||!tradesResponse.ok)throw new Error("Wallex HTTP "+(!bookResponse.ok?bookResponse.status:tradesResponse.status));
+  const [book,trades]=await Promise.all([bookResponse.json(),tradesResponse.json()]);
+  if(book.success!==true||!Array.isArray(book.result?.bid)||!Array.isArray(book.result?.ask))throw new Error("ساختار دفتر سفارش والکس نامعتبر است");
+  if(trades.success!==true||!Array.isArray(trades.result?.latestTrades)||!trades.result.latestTrades.length)throw new Error("زمان آخرین معامله والکس موجود نیست");
+  const bidToman=getBestBookPrice(book.result.bid,"bid"),askToman=getBestBookPrice(book.result.ask,"ask");
+  const tradeTimes=trades.result.latestTrades.filter(trade=>trade.symbol==="USDTTMN").map(trade=>Date.parse(trade.timestamp)).filter(Number.isFinite);
+  const updated=tradeTimes.length?Math.max(...tradeTimes):NaN;
+  if(!Number.isFinite(bidToman)||!Number.isFinite(askToman)||bidToman<=0||askToman<bidToman)throw new Error("قیمت خرید/فروش معتبر نیست");
+  if(!Number.isFinite(updated)||Date.now()-updated>180000||updated>Date.now()+30000)throw new Error("آخرین معامله والکس قدیمی یا زمان آن نامعتبر است");
+  iranUsdtOrderBook={bidToman,askToman,lastUpdate:updated};
   const bid=document.getElementById("iranUsdtBid"),ask=document.getElementById("iranUsdtAsk"),time=document.getElementById("iranFxUpdated");
   if(bid)bid.textContent=formatToman(iranUsdtOrderBook.bidToman);
   if(ask)ask.textContent=formatToman(iranUsdtOrderBook.askToman);
   if(time)time.textContent=new Date(updated).toLocaleTimeString("fa-IR");
-  if(status){status.textContent="زنده · نوبیتکس";status.className="tag good";}
+  if(status){status.textContent="زنده · والکس";status.className="tag good";}
  }catch(error){
   iranUsdtOrderBook=null;
   ["iranUsdtBid","iranUsdtAsk","iranFxUpdated"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="—";});
