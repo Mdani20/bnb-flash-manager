@@ -36,7 +36,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 .favorite-price{font-size:14px;font-weight:800}
 .iran-fx-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 body[data-theme="light"] .coin-icon{background:linear-gradient(135deg,#dceafa,#c9e9e5);color:#18334b}
-@media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}}
+@media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}.iran-fx-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 
 .font-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px solid var(--line);border-radius:11px;background:#0b1928}
@@ -692,7 +692,7 @@ function formatVolume(value){
  return "$"+n.toLocaleString("en-US",{maximumFractionDigits:0});
 }
 function formatToman(value){
- const n=Number(value);if(!Number.isFinite(n)||n<=0)return "—";
+ const n=Number(value);if(!Number.isFinite(n)||n<0)return "—";
  return Math.round(n).toLocaleString("fa-IR")+" تومان";
 }
 function getBestBookPrice(levels,side){
