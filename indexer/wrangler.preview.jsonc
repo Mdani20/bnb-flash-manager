@@ -1,0 +1,27 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bnb-flash-manager-readonly-preview",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bnb-flash-manager-preview",
+      "database_id": "8e31d24a-9947-480e-b523-8f44b672c292"
+    }
+  ],
+  "vars": {
+    "CHUNK_BLOCKS": "10",
+    "FINALITY_BLOCKS": "15",
+    "OPPORTUNITY_CANDIDATE_LIMIT": "3",
+    "MAX_OPPORTUNITY_CHECKS": "10",
+    "SLIPPAGE_BPS": "100",
+    "GAS_BUFFER_BPS": "12000",
+    "MIN_EXECUTOR_PROFIT_RAW": "1",
+    "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

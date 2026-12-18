@@ -1,0 +1,60 @@
+name: Deploy read-only preview indexer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bnb-flash-manager-readonly-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate required deployment secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ARCHIVE_RPC: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+        run: |
+          test -n "$CF_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN to repository Actions secrets"; exit 1; }
+          test -n "$ARCHIVE_RPC" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
+          test -n "$ADMIN_TOKEN" || { echo "::error::Add INDEXER_ADMIN_TOKEN to repository Actions secrets"; exit 1; }
+      - name: Discover and verify historical market deployment boundary
+        env:
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > venus-market-deployment-manifest.json
+          node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync("venus-market-deployment-manifest.json","utf8")); if(m.status!=="verified" || m.chainId!==56 || !Array.isArray(m.markets) || !m.markets.length || m.markets.some(x=>!Number.isSafeInteger(x.deploymentBlock))) process.exit(2); const start=Math.min(...m.markets.map(x=>x.deploymentBlock)); if(!Number.isSafeInteger(start)||start<0) process.exit(3); fs.appendFileSync(process.env.GITHUB_ENV,"START_BLOCK="+start+"\n"); console.log("Verified START_BLOCK="+start+" across "+m.markets.length+" markets at pinned block "+m.pinnedBlock);'
+      - name: Install Wrangler
+        run: npm install --global wrangler@4.173.1
+      - name: Bind isolated preview D1 and deploy read-only Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
+        run: |
+          wrangler deploy --config indexer/wrangler.preview.jsonc --var "START_BLOCK:$START_BLOCK" --var "CHUNK_BLOCKS:10"
+      - name: Configure private RPC and manual endpoint authentication
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+        run: |
+          printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
+          printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
+      - name: Save verified historical manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-preview-market-deployment-manifest
+          path: venus-market-deployment-manifest.json
+          if-no-files-found: error
+          retention-days: 30
