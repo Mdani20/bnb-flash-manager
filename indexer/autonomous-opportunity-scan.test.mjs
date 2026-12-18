@@ -109,3 +109,19 @@ test("autonomous scan stays inactive when executor configuration is absent", asy
   assert.equal(result.execution, "disabled");
   assert.deepEqual(result.results, []);
 });
+
+
+test("liquidation pair builder rejects missing balances instead of assuming zero", () => {
+  assert.throws(() => buildLiquidationPairs([
+    { market: a, underlying: d, underlyingBalanceRaw: "0" }
+  ]), /borrow balance for position 0 is missing/);
+  assert.throws(() => buildLiquidationPairs([
+    { market: a, underlying: d, borrowBalanceRaw: "1" }
+  ]), /underlying balance for position 0 is missing/);
+});
+
+test("liquidation pair builder rejects malformed market metadata instead of silently skipping it", () => {
+  assert.throws(() => buildLiquidationPairs([
+    { market: "not-an-address", underlying: d, borrowBalanceRaw: "1", underlyingBalanceRaw: "0" }
+  ]), /invalid market or underlying asset/);
+});
