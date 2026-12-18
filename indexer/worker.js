@@ -212,7 +212,7 @@ async function scanCandidateHealth(env, limit, offset) {
       positionSnapshot = await readAccruedAccountPositions({
         rpc: (method, params) => rpc(env, method, params),
         comptroller: CORE_COMPTROLLER,
-        account,
+        account: address,
         blockTag,
         nativeMarkets
       });
