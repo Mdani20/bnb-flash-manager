@@ -10,13 +10,29 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   const pageErrors = [];
+  const requestFailures = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  page.on("requestfailed", request => requestFailures.push({ url: request.url(), error: request.failure()?.errorText }));
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
   const result = await page.evaluate(async urls => {
-    const [marketsResponse, bookResponse, tradesResponse] = await Promise.all([
-      fetch(urls.markets, { cache: "no-store", headers: { accept: "application/json" } }),
-      fetch(urls.book, { cache: "no-store", headers: { accept: "application/json" } }),
-      fetch(urls.trades, { cache: "no-store", headers: { accept: "application/json" } })
+    async function checkedFetch(name, target) {
+      try {
+        const response = await fetch(target, { cache: "no-store", headers: { accept: "application/json" } });
+        return { response, error: null };
+      } catch (error) {
+        return { response: null, error: { name, message: error?.message || String(error), target } };
+      }
+    }
+    const [marketsFetch, bookFetch, tradesFetch] = await Promise.all([
+      checkedFetch("markets", urls.markets),
+      checkedFetch("book", urls.book),
+      checkedFetch("trades", urls.trades)
     ]);
+    const fetchErrors = [marketsFetch.error, bookFetch.error, tradesFetch.error].filter(Boolean);
+    if (fetchErrors.length) return { fetchErrors }; 
+    const marketsResponse = marketsFetch.response;
+    const bookResponse = bookFetch.response;
+    const tradesResponse = tradesFetch.response;
     const [markets, book, trades] = await Promise.all([
       marketsResponse.json(), bookResponse.json(),
       tradesResponse.ok ? tradesResponse.json() : Promise.resolve(null)
@@ -61,6 +77,12 @@ try {
     };
   }, endpoints);
   console.log("Wallex browser smoke result:", JSON.stringify(result));
+  if (result.fetchErrors?.length) {
+    console.error("Browser fetch failures:", JSON.stringify(result.fetchErrors));
+    console.error("Failed requests:", JSON.stringify(requestFailures));
+    throw new Error("Browser could not fetch one or more Wallex endpoints; see per-endpoint diagnostics");
+  }
+  if (requestFailures.length) console.warn("Browser request failures:", JSON.stringify(requestFailures));
   if (result.marketsHttpStatus !== 200 || result.bookHttpStatus !== 200 ||
       !result.marketValid || !result.bookValid || !result.consistent) {
     throw new Error("Wallex market statistics and order book failed browser validation");
