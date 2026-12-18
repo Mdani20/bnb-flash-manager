@@ -127,6 +127,7 @@ export function screenVerifiedCoreOpportunity({
   blockTag, borrower, borrowedMarket, collateralMarket, executor,
   positions, pair, marketSnapshot, liquidatorSnapshot, prices,
   borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
+  fundingMode = "venus_flashloan", fundingQuote = null,
   minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0"
 }) {
   const rejections = [];
@@ -205,15 +206,33 @@ export function screenVerifiedCoreOpportunity({
       reject("Custom flash-loan executor authorization is not verified");
     }
     requireTrue(executorAuthorization.authorized === true, "Custom executor authorization");
-    requireTrue(executorAuthorization.flashLoanPaused === false, "Executor flash-loan pause check");
-    requireTrue(executorAuthorization.executeFlashLoanRouteAvailable === true, "Executor flash-loan route check");
-
-    const flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
-    if (flash?.enabled !== true) reject("Flash loan is not explicitly enabled for the debt market");
-    const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
-    const flashCash = uint(flash?.cashRaw, "Flash-loan market cash");
     const repayRaw = uint(pair.executableRepayRaw, "Executable repay amount");
-    if (flashCash < repayRaw) reject("Flash-loan market cash is below the repay amount");
+    let flashFeeRaw;
+    if (fundingMode === "venus_flashloan") {
+      requireTrue(executorAuthorization.flashLoanPaused === false, "Executor flash-loan pause check");
+      requireTrue(executorAuthorization.executeFlashLoanRouteAvailable === true, "Executor flash-loan route check");
+      const flash = marketSnapshot.flashLoanMarkets?.[borrowKey];
+      if (flash?.enabled !== true) reject("Flash loan is not explicitly enabled for the debt market");
+      const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
+      const flashCash = uint(flash?.cashRaw, "Flash-loan market cash");
+      if (flashCash < repayRaw) reject("Flash-loan market cash is below the repay amount");
+      flashFeeRaw = repayRaw * feeMantissa / WAD;
+    } else {
+      if (!fundingQuote || fundingQuote.status !== "verified" ||
+          fundingQuote.fundingMode !== "pancake_v2_flashswap" ||
+          fundingQuote.blockTag !== blockTag || fundingQuote.chainId !== 56 ||
+          fundingQuote.executor?.toLowerCase() !== executor.toLowerCase()) {
+        reject("Pancake V2 pair funding quote is missing or not pinned to this executor/block");
+      } else {
+        const reserve = uint(fundingQuote.debtReserveRaw, "Pancake debt-token reserve");
+        const flashAmount = uint(fundingQuote.flashAmountRaw, "Pancake flash amount");
+        const pairRepayment = uint(fundingQuote.pairRepaymentRaw, "Pancake pair repayment");
+        if (flashAmount !== repayRaw || reserve <= flashAmount) reject("Pancake pair reserve does not cover the requested flash output");
+        const expectedRepayment = (flashAmount * 10_000n + 9_975n - 1n) / 9_975n;
+        if (pairRepayment !== expectedRepayment || pairRepayment <= flashAmount) reject("Pancake pair repayment does not match the 0.25% V2 invariant");
+        flashFeeRaw = pairRepayment - flashAmount;
+      }
+    }
 
     const borrowPosition = positions.positions?.find(p => p.market?.toLowerCase() === borrowKey);
     const collateralPosition = positions.positions?.find(p => p.market?.toLowerCase() === collateralKey);
@@ -281,6 +300,9 @@ export function screenVerifiedCoreOpportunity({
       seizedVTokensRaw: seizedVTokens.toString(),
       collateralUnderlyingRaw: collateralUnderlyingRaw.toString(),
       swapMinimumOutputRaw: amountOutMin.toString(),
+      fundingMode,
+      fundingPair: fundingQuote?.pair || null,
+      pairRepaymentRaw: fundingQuote?.pairRepaymentRaw || (repayRaw + flashFeeRaw).toString(),
       flashFeeRaw: flashFeeRaw.toString(),
       outputUsdWad: outputUsdWad.toString(),
       repayUsdWad: repayUsdWad.toString(),
@@ -291,7 +313,7 @@ export function screenVerifiedCoreOpportunity({
       alertEligible: false,
       limitations: [
         "This is a conservative screening result, not a transaction-level profitability proof.",
-        "A fork simulation of the exact Liquidator/flash-loan/swap path is still required.",
+        "A fork simulation of the exact Liquidator/funding/swap path is still required.",
         "The custom executor must remain independently authorized at execution time.",
         "DEX minimum output must include all swap fees and the stated slippage protection."
       ]
