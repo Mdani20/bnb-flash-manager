@@ -173,7 +173,7 @@ export function screenVerifiedCoreOpportunity({
       reject("Liquidation pair incentive does not match the borrower-specific market snapshot");
     }
     if (marketSnapshot.protocolPaused !== false) reject("Protocol pause state is not explicitly false");
-    if (marketSnapshot.flashLoan?.paused !== false) reject("Flash-loan pause state is not explicitly false");
+    if (fundingMode === "venus_flashloan" && marketSnapshot.flashLoan?.paused !== false) reject("Flash-loan pause state is not explicitly false");
 
     const borrowKey = borrowedMarket.toLowerCase();
     const collateralKey = collateralMarket.toLowerCase();
