@@ -62,6 +62,7 @@ export async function screenBnbCoreCandidate({
   swapPath,
   nativeGasMarket = VENUS_LIQUIDATOR_ADDRESSES.vBnb,
   nativeMarkets = {},
+  positionsSnapshot,
   minimumProfitUsdWad = "0",
   slippageBps = 100,
   maxFeePerGasWei,
@@ -90,7 +91,7 @@ export async function screenBnbCoreCandidate({
     }
 
     const comptroller = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
-    const positions = await readers.readAccruedAccountPositions({
+    const positions = positionsSnapshot || await readers.readAccruedAccountPositions({
       rpc, comptroller, account: borrower, blockTag, nativeMarkets
     });
     if (positions.blockTag !== blockTag ||
@@ -185,7 +186,7 @@ export async function screenBnbCoreCandidate({
     }
 
     const transaction = await transactionBuilder({
-      blockTag, borrower, borrowedMarket, collateralMarket, executor,
+      blockTag, borrower, borrowedMarket, collateralMarket, executor, router, swapPath,
       pair, positions, marketSnapshot, liquidatorSnapshot,
       executorAuthorization, borrowerPolicy, swapQuote
     });
