@@ -95,6 +95,23 @@ test("dashboard has persistent controls to enlarge and reduce small text", () =>
   assert.match(html, /setupFontScale\(\)/);
 });
 
+test("Iranian market conversion uses Wallex public USDTTMN order book and fresh trade timestamps", () => {
+  assert.match(html, /https:\/\/api\.wallex\.ir\/v1\/depth\?symbol=USDTTMN/);
+  assert.match(html, /https:\/\/api\.wallex\.ir\/v1\/trades\?symbol=USDTTMN/);
+  assert.match(html, /book\.result\?\.bid/);
+  assert.match(html, /book\.result\?\.ask/);
+  assert.match(html, /trade\.timestamp/);
+  assert.match(html, /bidToman,askToman,lastUpdate:updated/);
+  assert.match(html, /Date\.now\(\)-updated>180000/);
+  assert.doesNotMatch(html, /bidRial\/10|askRial\/10/);
+  assert.match(html, /id="iranUsdtBid"/);
+  assert.match(html, /id="iranUsdtAsk"/);
+  assert.match(html, /خرید تقریبی \(تومان\)/);
+  assert.match(html, /فروش تقریبی \(تومان\)/);
+  assert.match(html, /id="netProfitToman"/);
+  assert.match(html, /localNet=iranUsdtOrderBook\?net\*iranUsdtOrderBook\.bidToman:null/);
+});
+
 test("dashboard supports persistent light and dark themes with sun and moon controls", () => {
   assert.match(html, /id="themeToggle"/);
   assert.match(html, /id="themeIcon"/);
@@ -188,14 +205,13 @@ test("opportunity radar is wired to a read-only backend bridge and labels candid
 });
 
 
-test("Android and Windows apps load the live dashboard with an offline desktop fallback", () => {
+test("Android and Windows apps load the bundled dashboard", () => {
   const capacitor = JSON.parse(readFileSync(resolve(root, "..", "capacitor.config.json"), "utf8"));
-  assert.equal(capacitor.server.url, "https://mdani20.github.io/bnb-flash-manager/");
-  assert.ok(capacitor.server.allowNavigation.includes("mdani20.github.io"));
+  assert.equal(capacitor.appName, "BNB Flash Manager");
+  assert.equal(capacitor.webDir, "public");
   const desktop = readFileSync(resolve(root, "..", "desktop", "main.cjs"), "utf8");
-  assert.match(desktop, /win\.loadURL\(DASHBOARD_URL\)/);
+  assert.match(desktop, /DASHBOARD_FILE = path\.join\(__dirname, "\.\.", "public", "index\.html"\)/);
   assert.match(desktop, /win\.loadFile\(DASHBOARD_FILE\)/);
-  assert.match(desktop, /did-fail-load/);
 });
 
 test("in-app updater checks the hosted service worker on native and desktop web origins", () => {

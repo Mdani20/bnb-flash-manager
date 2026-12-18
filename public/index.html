@@ -32,10 +32,11 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{display:gr
 .coin-name strong{font-size:12px;line-height:1.4}
 .coin-name .muted{font-size:10px}
 .market-table td.price{font-size:14px;font-weight:800;letter-spacing:.01em}
-.favorite-row{grid-template-columns:1fr auto auto auto}
+.favorite-row{grid-template-columns:minmax(130px,1fr) auto minmax(150px,auto) auto auto}
 .favorite-price{font-size:14px;font-weight:800}
+.iran-fx-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 body[data-theme="light"] .coin-icon{background:linear-gradient(135deg,#dceafa,#c9e9e5);color:#18334b}
-@media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}}
+@media(max-width:760px){.coin-icon{width:28px;height:28px;flex-basis:28px}.market-table td.price,.favorite-price{font-size:13px}.iran-fx-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 
 .font-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;border:1px solid var(--line);border-radius:11px;background:#0b1928}
@@ -396,8 +397,17 @@ html.electron-windows body :is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,
 <section class="section panel" id="market-prices" aria-label="قیمت لحظه‌ای ارزها">
  <div class="sectionhead"><div><h2>قیمت لحظه‌ای ارزهای بازار</h2><p>قیمت‌های بازار اسپات؛ مستقل از آمار خام D1 و با منبع مشخص</p></div><div class="market-toolbar"><input class="market-search" id="marketSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="جست‌وجوی ارز بر اساس نماد یا نام" placeholder="جست‌وجوی نماد ارز…" tabindex="0"><button class="btn market-refresh" id="marketRefresh" type="button" onclick="refreshMarketPrices()">↻ بروزرسانی قیمت‌ها</button></div></div>
  <div class="rowline"><span class="market-source" id="marketPriceSource">در حال دریافت فهرست بازارها و قیمت‌ها…</span><span class="market-source" id="marketPriceUpdated">—</span></div>
+ <div class="panel iran-fx-panel" style="margin:12px 0;background:#0b1928">
+  <div class="sectionhead"><div><h2>نرخ واقعی تتر در بازار ایران</h2><p>آمار بازار و دفتر سفارش USDT/TMN والکس؛ قیمت خرید و فروش جداگانه</p></div><span class="tag" id="iranFxStatus">در حال دریافت نرخ</span></div>
+  <div class="grid stats iran-fx-stats">
+   <article class="stat"><div class="label">خرید تتر از بازار ایران</div><div class="value" id="iranUsdtAsk">—</div><div class="hint">تومان برای هر USDT · سمت فروشنده</div></article>
+   <article class="stat"><div class="label">فروش تتر به بازار ایران</div><div class="value" id="iranUsdtBid">—</div><div class="hint">تومان برای هر USDT · سمت خریدار</div></article>
+   <article class="stat"><div class="label">زمان دریافت دفتر سفارش</div><div class="value" id="iranFxUpdated" style="font-size:15px">—</div><div class="hint" id="iranFxSource">Wallex public order book</div></article>
+  </div>
+  <div class="notice">والکس قیمت جفت USDTTMN را مستقیماً به تومان ارائه می‌کند. نرخ خرید/فروش تتر، نرخ رسمی دلار نیست و فقط نرخ دفتر سفارش والکس است.</div>
+ </div>
  <div class="panel" style="margin:12px 0;background:#0b1928"><div class="sectionhead"><div><h2>★ علاقه‌مندی‌ها و واچ‌لیست</h2><p>ارزهای منتخب برای رصد سریع قیمت</p></div><div class="favorite-meta"><span class="tag good" id="favoriteCount">۰ ارز</span><span class="market-source" id="favoriteLimitNote">تا ۲۰ ارز قابل انتخاب</span></div></div><div id="favoriteRows" class="list"><div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div></div></div>
- <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="6" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
+ <div class="tablewrap market-table"><table><thead><tr><th>ارز</th><th>قیمت (USD/USDT)</th><th>خرید تقریبی (تومان)</th><th>فروش تقریبی (تومان)</th><th>تغییر ۲۴ساعته</th><th>حجم ۲۴ساعته</th><th>جفت معاملاتی</th><th>علاقه‌مندی</th></tr></thead><tbody id="marketPriceRows"><tr><td colspan="8" class="market-empty">در حال دریافت داده…</td></tr></tbody></table></div>
  <div class="notice">منبع قیمت: Binance Spot public market data. قیمت‌ها مرجع بازار هستند، نه قیمت تضمین‌شدهٔ اجرای معامله یا قیمت دقیق وثیقه در Venus. نمادهای فاقد جفت معاملاتی معتبر بدون قیمت نمایش داده نمی‌شوند.</div>
 </section>
 <section class="section grid charts" id="charts" aria-label="نمودارهای وضعیت پروژه">
@@ -468,7 +478,7 @@ html.electron-windows body :is(h1,h2,h3,h4,strong,b,.brandmark,.stat .value,
   <div class="field"><label for="dexfee">کارمزد DEX و مسیر (USD)</label><input id="dexfee" type="number" min="0" step="0.01" value="0"></div>
   <div class="field"><label for="slippage">هزینه اسلیپیج (USD)</label><input id="slippage" type="number" min="0" step="0.01" value="0"></div>
  </div>
- <div class="resultbox"><div><div class="muted" style="font-size:11px">سود خالص تخمینی</div><div class="notice">ارزش وثیقه − بازپرداخت − تمام هزینه‌ها</div></div><strong id="netProfit">$0.00</strong></div>
+ <div class="resultbox"><div><div class="muted" style="font-size:11px">سود خالص تخمینی دلاری</div><div class="notice">ارزش وثیقه − بازپرداخت − تمام هزینه‌ها</div><div class="muted" style="font-size:11px;margin-top:8px">معادل تقریبی با نرخ فروش USDT در نوبیتکس</div></div><div style="text-align:left"><strong id="netProfit">$0.00</strong><div id="netProfitToman" class="favorite-price" style="margin-top:6px">نرخ بازار ایران در دسترس نیست</div></div></div>
  <div class="notice">این ماشین‌حساب هیچ قیمت، نرخ کارمزد یا مسیر DEX را خودش فرض نمی‌کند. سود مثبت این فرم، اثبات سودآوری نیست و جایگزین شبیه‌سازی on-chain و بررسی نقدشوندگی نمی‌شود.</div>
 </section>
 <section class="section grid two">
@@ -670,6 +680,11 @@ async function refreshAll(){
 const MARKET_PRICE_APIS = [{url:"https://api.binance.com/api/v3/ticker/24hr",name:"Binance Spot",kind:"binance"},{url:"https://data-api.binance.vision/api/v3/ticker/24hr",name:"Binance Spot backup",kind:"binance"},{url:"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false",name:"CoinGecko fallback",kind:"coingecko"}];
 let marketPriceRows = [];
 let marketPriceBusy = false;
+let iranUsdtOrderBook = null;
+let iranFxBusy = false;
+const IRAN_FX_MARKETS_API = API_BASE + "/wallex/markets";
+const IRAN_FX_API = API_BASE + "/wallex/depth";
+const IRAN_FX_TRADES_API = API_BASE + "/wallex/trades";
 function formatUsd(value){
  const n=Number(value);if(!Number.isFinite(n))return "—";
  return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?8:4});
@@ -677,6 +692,62 @@ function formatUsd(value){
 function formatVolume(value){
  const n=Number(value);if(!Number.isFinite(n))return "—";
  return "$"+n.toLocaleString("en-US",{maximumFractionDigits:0});
+}
+function formatToman(value){
+ const n=Number(value);if(!Number.isFinite(n)||n<0)return "—";
+ return Math.round(n).toLocaleString("fa-IR")+" تومان";
+}
+function getBestBookPrice(levels,side){
+ if(!Array.isArray(levels))return NaN;
+ const prices=levels.map(level=>Number(level?.price)).filter(v=>Number.isFinite(v)&&v>0);
+ if(!prices.length)return NaN;
+ return side==="bid"?Math.max(...prices):Math.min(...prices);
+}
+function iranCoinPrices(usdPrice){
+ if(!iranUsdtOrderBook)return null;
+ const price=Number(usdPrice);
+ if(!Number.isFinite(price)||price<=0)return null;
+ return {buyToman:price*iranUsdtOrderBook.askToman,sellToman:price*iranUsdtOrderBook.bidToman};
+}
+async function refreshIranUsdtRate(){
+ if(iranFxBusy)return;iranFxBusy=true;
+ const status=document.getElementById("iranFxStatus");
+ if(status)status.textContent="در حال دریافت…";
+ try{
+  const [marketsResponse,bookResponse,tradesResponse]=await Promise.all([
+   fetch(IRAN_FX_MARKETS_API,{cache:"no-store",headers:{accept:"application/json"}}),
+   fetch(IRAN_FX_API,{cache:"no-store",headers:{accept:"application/json"}}),
+   fetch(IRAN_FX_TRADES_API,{cache:"no-store",headers:{accept:"application/json"}})
+  ]);
+  if(!marketsResponse.ok||!bookResponse.ok)throw new Error("Wallex HTTP "+(!marketsResponse.ok?marketsResponse.status:bookResponse.status));
+  const [markets,book,trades]=await Promise.all([marketsResponse.json(),bookResponse.json(),tradesResponse.ok?tradesResponse.json():Promise.resolve(null)]);
+  const market=markets.result?.symbols?.USDTTMN,stats=market?.stats;
+  if(markets.success!==true||market?.symbol!=="USDTTMN"||market?.quoteAsset!=="TMN")throw new Error("اطلاعات بازار USDTTMN در والکس معتبر نیست");
+  if(book.success!==true||!Array.isArray(book.result?.bid)||!Array.isArray(book.result?.ask))throw new Error("ساختار دفتر سفارش والکس نامعتبر است");
+  const bidToman=Number(stats?.bidPrice),askToman=Number(stats?.askPrice);
+  const bookBid=getBestBookPrice(book.result.bid,"bid"),bookAsk=getBestBookPrice(book.result.ask,"ask");
+  const validPrice=n=>Number.isFinite(n)&&n>0;
+  const closeEnough=(a,b)=>Math.abs(a-b)/Math.max(a,b)<=0.01;
+  if(!validPrice(bidToman)||!validPrice(askToman)||askToman<bidToman)throw new Error("قیمت بازار والکس معتبر نیست");
+  if(!validPrice(bookBid)||!validPrice(bookAsk)||bookAsk<bookBid||!closeEnough(bidToman,bookBid)||!closeEnough(askToman,bookAsk))throw new Error("قیمت بازار و دفتر سفارش والکس با هم سازگار نیستند");
+  const tradeTimes=trades?.success===true&&Array.isArray(trades.result?.latestTrades)?trades.result.latestTrades.filter(trade=>trade.symbol==="USDTTMN").map(trade=>Date.parse(trade.timestamp)).filter(Number.isFinite):[];
+  const lastTradeAt=tradeTimes.length?Math.max(...tradeTimes):NaN;
+  const receivedAt=Date.now();
+  iranUsdtOrderBook={bidToman,askToman,lastUpdate:receivedAt,lastTradeAt:Number.isFinite(lastTradeAt)?lastTradeAt:null};
+  const bid=document.getElementById("iranUsdtBid"),ask=document.getElementById("iranUsdtAsk"),time=document.getElementById("iranFxUpdated");
+  if(bid)bid.textContent=formatToman(bidToman);
+  if(ask)ask.textContent=formatToman(askToman);
+  if(time)time.textContent=new Date(receivedAt).toLocaleTimeString("fa-IR");
+  const source=document.getElementById("iranFxSource");
+  if(source)source.textContent=Number.isFinite(lastTradeAt)?"آخرین معامله: "+new Date(lastTradeAt).toLocaleString("fa-IR"):"زمان آخرین معامله در دسترس نیست";
+  const tradeAge=Number.isFinite(lastTradeAt)?receivedAt-lastTradeAt:Infinity;
+  if(status){status.textContent=tradeAge>=0&&tradeAge<=180000?"زنده · والکس":"دفتر سفارش تازه · معامله اخیر قدیمی";status.className=tradeAge>=0&&tradeAge<=180000?"tag good":"tag";}
+ }catch(error){
+  iranUsdtOrderBook=null;
+  ["iranUsdtBid","iranUsdtAsk","iranFxUpdated"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="—";});
+  if(status){status.textContent="نرخ در دسترس نیست";status.className="tag bad";}
+  const source=document.getElementById("iranFxSource");if(source)source.textContent="خطا: "+String(error?.message||error);
+ }finally{iranFxBusy=false;if(typeof calculate==="function")calculate();if(typeof renderMarketPrices==="function")renderMarketPrices();}
 }
 const FAVORITES_KEY="bnbfm_market_favorites_v1";
 const MAX_FAVORITES=20;
@@ -724,20 +795,22 @@ function renderMarketPrices(){
  if(count)count.textContent=favorites.length.toLocaleString("fa-IR")+" ارز";
  if(favoriteHost)favoriteHost.innerHTML=selected.length?selected.map(x=>{
   const change=Number(x.change),cls=change>0?"up":change<0?"down":"";
-  return '<div class="favorite-row">'+coinIdentityHtml(x)+'<span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
+  const local=iranCoinPrices(x.price);
+  return '<div class="favorite-row">'+coinIdentityHtml(x)+'<span class="favorite-price">'+formatUsd(x.price)+'</span><span class="favorite-change">'+(local?'خرید '+formatToman(local.buyToman)+' · فروش '+formatToman(local.sellToman):'نرخ تومان در دسترس نیست')+'</span><span class="favorite-change market-change '+cls+'">'+(Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—")+'</span><button class="favorite-remove" type="button" data-unfavorite="'+escapeMarketText(x.symbol)+'">حذف</button></div>';
  }).join(""):'<div class="market-empty">هنوز ارزی انتخاب نشده است؛ از ستاره کنار هر ارز استفاده کن.</div>';
  const rows=marketPriceRows.filter(x=>{
   if(!query)return true;
   const searchable=[x.symbol,x.name,x.pair].map(normalizeMarketSearchText);
   return searchable.some(value=>value.includes(query));
  });
- if(!rows.length){body.innerHTML='<tr><td colspan="6" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
+ if(!rows.length){body.innerHTML='<tr><td colspan="8" class="market-empty">برای این جست‌وجو قیمت معتبری در دسترس نیست.</td></tr>';return;}
  body.innerHTML=rows.map(x=>{
   const change=Number(x.change);
   const changeText=Number.isFinite(change)?(change>0?"+":"")+change.toFixed(2)+"%":"—";
   const cls=Number.isFinite(change)?(change>0?"up":change<0?"down":""):"";
   const active=favorites.includes(x.symbol);
-  return '<tr><td>'+coinIdentityHtml(x)+'</td><td class="price">'+formatUsd(x.price)+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td><td><button class="favorite-star '+(active?"active":"")+'" type="button" data-favorite="'+escapeMarketText(x.symbol)+'" aria-label="'+(active?"حذف از":"افزودن به")+' علاقه‌مندی‌ها">'+(active?"★":"☆")+'</button></td></tr>';
+  const local=iranCoinPrices(x.price);
+  return '<tr><td>'+coinIdentityHtml(x)+'</td><td class="price">'+formatUsd(x.price)+'</td><td class="price">'+(local?formatToman(local.buyToman):"—")+'</td><td class="price">'+(local?formatToman(local.sellToman):"—")+'</td><td class="market-change '+cls+'">'+changeText+'</td><td class="price">'+formatVolume(x.volume)+'</td><td dir="ltr">'+escapeMarketText(x.pair)+'</td><td><button class="favorite-star '+(active?"active":"")+'" type="button" data-favorite="'+escapeMarketText(x.symbol)+'" aria-label="'+(active?"حذف از":"افزودن به")+' علاقه‌مندی‌ها">'+(active?"★":"☆")+'</button></td></tr>';
  }).join("");
 }
 function coinIdentityHtml(coin){
@@ -752,6 +825,7 @@ async function refreshMarketPrices(){
  const button=document.getElementById("marketRefresh");if(button){button.disabled=true;button.textContent="در حال دریافت…";}
  const source=document.getElementById("marketPriceSource");
  try{
+  await refreshIranUsdtRate();
   let tickers=null,lastPriceError=null,priceSourceName="Binance Spot";
   for(const endpoint of MARKET_PRICE_APIS){
    try{
@@ -776,7 +850,7 @@ async function refreshMarketPrices(){
  }catch(error){
   if(source)source.textContent="دریافت قیمت زنده ناموفق بود: "+String(error.message||error);
   const body=document.getElementById("marketPriceRows");
-  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="6" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
+  if(body&&!marketPriceRows.length)body.innerHTML='<tr><td colspan="8" class="market-empty">قیمت زنده دریافت نشد؛ داده ساختگی یا قدیمی جایگزین نمی‌شود.</td></tr>';
  }finally{
   marketPriceBusy=false;if(button){button.disabled=false;button.textContent="↻ بروزرسانی قیمت‌ها";}
  }
@@ -909,6 +983,8 @@ function calculate(){
  const val=id=>Math.max(0,Number(document.getElementById(id).value)||0);
  const net=val("seized")-val("repay")-val("flash")-val("gas")-val("dexfee")-val("slippage");
  const el=document.getElementById("netProfit");el.textContent=(net<0?"−":"")+"$"+Math.abs(net).toFixed(2);el.style.color=net>0?"var(--green)":net<0?"var(--red)":"var(--text)";
+ const toman=document.getElementById("netProfitToman");
+ if(toman){const localNet=iranUsdtOrderBook?net*iranUsdtOrderBook.bidToman:null;toman.textContent=localNet===null?"نرخ بازار ایران در دسترس نیست":(localNet<0?"−":"")+formatToman(Math.abs(localNet));toman.style.color=localNet>0?"var(--green)":localNet<0?"var(--red)":"var(--text)";}
 }
 ["seized","repay","flash","gas","dexfee","slippage"].forEach(id=>document.getElementById(id).addEventListener("input",calculate));
 
