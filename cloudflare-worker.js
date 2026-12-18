@@ -259,6 +259,37 @@ export default {
       return Boolean(env.INGEST_TOKEN && auth === `Bearer ${env.INGEST_TOKEN}`);
     };
 
+    // Read-only Wallex relay: fixed public GET endpoints only.
+    // Browser clients can use this Worker origin to avoid upstream CORS restrictions.
+    const wallexTargets = {
+      "/wallex/markets": "https://api.wallex.ir/v1/markets",
+      "/wallex/depth": "https://api.wallex.ir/v1/depth?symbol=USDTTMN",
+      "/wallex/trades": "https://api.wallex.ir/v1/trades?symbol=USDTTMN"
+    };
+    if (Object.hasOwn(wallexTargets, url.pathname)) {
+      if (request.method !== "GET") return json({ error: "GET required" }, 405);
+      try {
+        const upstream = await fetch(wallexTargets[url.pathname], {
+          method: "GET",
+          headers: { "accept": "application/json" },
+          redirect: "error"
+        });
+        const body = await upstream.text();
+        return new Response(body, {
+          status: upstream.status,
+          headers: {
+            ...cors,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      } catch {
+        return json({ success: false, error: "Wallex upstream unavailable" }, 502, {
+          "Cache-Control": "no-store"
+        });
+      }
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({
         status: "ok",
