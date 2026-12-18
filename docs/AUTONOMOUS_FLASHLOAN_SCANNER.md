@@ -33,7 +33,7 @@ Every result remains `verified: false` and `alertEligible: false`. Execution is 
 - Deploy the reviewed executor separately and configure its exact address in `EXECUTOR_ADDRESS`. The executor must be authorized by Venus Core for `executeFlashLoan`; a local fork storage override is not mainnet authorization.
 - Set `EXECUTOR_CALLER_ADDRESS` to an actual owner/operator of that deployed executor.
 - Populate `DEX_ROUTER_ALLOWLIST_JSON` only with independently reviewed V2-compatible router addresses. Router code presence alone is not source verification.
-- Configure bridge tokens, a positive `MINIMUM_PROFIT_USD_WAD`, `MAX_FEE_PER_GAS_WEI`, slippage and batch limits. Do not use a zero profit threshold or an unbounded gas cap.
+- Configure bridge tokens, a positive `MINIMUM_PROFIT_USD_WAD`, `MAX_FEE_PER_GAS_WEI`, `MAX_GAS_LIMIT`, `MAX_REPAY_USD_WAD`, slippage and batch limits. The scanner rejects a route whose estimated gas or repay notional exceeds these caps. Do not use a zero profit threshold or an unbounded gas/notional cap.
 - Confirm the deployed executor ABI matches the encoder in `autonomous-opportunity-scan.js`.
 
 The example Cron trigger is not approval to deploy or activate the Worker. Keep the production Worker and D1 unchanged until the schema, RPC, start block, executor, authorization, router allowlist and first-run output are independently verified.
