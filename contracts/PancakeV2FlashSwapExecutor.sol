@@ -30,7 +30,8 @@ interface IERC20Flash {
 /// @notice Venus Core liquidation funded by a PancakeSwap V2-style pair flash swap.
 /// @dev This removes the Venus executeFlashLoan/authorizedFlashLoan dependency only.
 ///      Venus Liquidator borrower restrictions and allowed-liquidator policy still apply.
-///      ERC-20 assets only; native BNB/vBNB, fee-on-transfer tokens and taxed tokens fail closed.
+///      Standard ERC-20 assets only; native BNB/vBNB are unsupported. Fee-on-transfer, taxed,
+///      and rebasing tokens must never be allowlisted.
 contract PancakeV2FlashSwapExecutor {
     uint256 public constant FEE_NUMERATOR = 10_000;
     uint256 public constant FEE_DENOMINATOR = 9_975; // PancakeSwap V2 fixed 0.25% fee
@@ -237,9 +238,13 @@ contract PancakeV2FlashSwapExecutor {
         address debtToken = p.debtMarket.underlying();
         address collateralToken = p.collateralMarket.underlying();
         address token0 = IPancakeV2PairFlash(msg.sender).token0();
-        uint256 borrowed = token0 == debtToken ? amount0 : amount1;
-        uint256 otherAmount = token0 == debtToken ? amount1 : amount0;
-        if (borrowed != p.repayAmount || otherAmount != 0 ||
+        address token1 = IPancakeV2PairFlash(msg.sender).token1();
+        bool debtIs0 = token0 == debtToken && token1 == p.pairToken;
+        bool debtIs1 = token1 == debtToken && token0 == p.pairToken;
+        if (!debtIs0 && !debtIs1) revert CallbackUnauthorized();
+        uint256 borrowed = debtIs0 ? amount0 : amount1;
+        uint256 otherAmount = debtIs0 ? amount1 : amount0;
+        if (initialBalance != startingDebtBalance || borrowed != p.repayAmount || otherAmount != 0 ||
             IERC20Flash(debtToken).balanceOf(address(this)) != initialBalance + borrowed) revert BadFlashAmounts();
 
         uint256 vBefore = p.collateralMarket.balanceOf(address(this));
