@@ -478,30 +478,54 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   };
 }
 
+async function acquireScheduledCycleLock(db) {
+  const now = Date.now();
+  const leaseUntil = String(now + 10 * 60 * 1000);
+  const result = await db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES('scheduled_cycle_lock',?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at " +
+    "WHERE CAST(indexer_state.value AS INTEGER) < ?"
+  ).bind(leaseUntil, new Date(now).toISOString(), now).run();
+  return Number(result?.meta?.changes || 0) > 0 ? leaseUntil : null;
+}
+
+async function releaseScheduledCycleLock(db, leaseUntil) {
+  await db.prepare(
+    "UPDATE indexer_state SET value='0',updated_at=? WHERE key='scheduled_cycle_lock' AND value=?"
+  ).bind(new Date().toISOString(), leaseUntil).run();
+}
+
 export async function runScheduledScanCycle(env, batchSize = 25) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
-  const indexing = await runOneChunk(env);
-  const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
-  const totalCandidates = Number(countRow?.n || 0);
-  const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
-  const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
-  const health = window.limit > 0
-    ? await scanCandidateHealth(env, window.limit, window.offset)
-    : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
-  await setState(env.DB, "health_scan_offset", window.nextOffset);
-  await setState(env.DB, "last_health_scan_at", new Date().toISOString());
-  const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
-    ? await runOpportunityScan(env, health.evaluatedAtBlock, Math.max(1, Math.min(20, Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3))))
-    : { status: "no_health_block", checked: 0, execution: "disabled" };
-  return {
-    status: "autonomous_opportunity_scan_cycle",
-    indexing,
-    health,
-    opportunities,
-    candidateTotal: totalCandidates,
-    nextHealthScanOffset: window.nextOffset,
-    execution: "disabled"
-  };
+  const leaseUntil = await acquireScheduledCycleLock(env.DB);
+  if (!leaseUntil) return { status: "already_running", execution: "disabled" };
+  try {
+    const indexing = await runOneChunk(env);
+    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+    const totalCandidates = Number(countRow?.n || 0);
+    const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
+    const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
+    const health = window.limit > 0
+      ? await scanCandidateHealth(env, window.limit, window.offset)
+      : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
+    await setState(env.DB, "health_scan_offset", window.nextOffset);
+    await setState(env.DB, "last_health_scan_at", new Date().toISOString());
+    const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
+    const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
+      ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+      : { status: "no_health_block", checked: 0, execution: "disabled" };
+    return {
+      status: "autonomous_opportunity_scan_cycle",
+      indexing,
+      health,
+      opportunities,
+      candidateTotal: totalCandidates,
+      nextHealthScanOffset: window.nextOffset,
+      execution: "disabled"
+    };
+  } finally {
+    await releaseScheduledCycleLock(env.DB, leaseUntil);
+  }
 }
 
 export default {
