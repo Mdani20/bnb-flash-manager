@@ -26,6 +26,14 @@ contract PancakeV2FlashSwapMathTest {
         require(!ok, "zero amount must revert");
     }
 
+    function testLargeRepaymentDoesNotOverflowIntermediateMultiplication() public {
+        PancakeV2FlashSwapExecutor executor = _deploy();
+        uint256 amount = type(uint256).max / 2;
+        uint256 repayment = executor.requiredPairRepayment(amount);
+        require(repayment > amount, "fee must be included");
+        require(repayment < type(uint256).max, "valid repayment should fit uint256");
+    }
+
     function _deploy() private returns (PancakeV2FlashSwapExecutor) {
         // Pure fee math is independent of constructor dependencies; use minimal code mocks.
         MockComptrollerForFee c = new MockComptrollerForFee();
