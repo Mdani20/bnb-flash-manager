@@ -20,16 +20,42 @@ function json(data, status = 200) {
 }
 
 async function rpc(env, method, params) {
-  if (!env.BSC_RPC_URL) throw new Error("BSC_RPC_URL secret is not configured");
-  const response = await fetch(env.BSC_RPC_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+  const endpoints = [...new Set([
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
+    String(env.BSC_RPC_URL || "").trim()
+  ].filter(Boolean))];
+  if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
+  const failures = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (!response.ok) {
+        const error = "RPC HTTP " + response.status;
+        failures.push(error);
+        if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
+        if (endpoints.length > 1) continue;
+        throw new Error(error);
+      }
+      const payload = await response.json();
+      if (payload.error) {
+        const message = String(payload.error.message || "RPC error").slice(0, 240);
+        failures.push("RPC error: " + message);
+        if (/rate.?limit|too many requests|timeout|temporar|overload|missing trie node|historical state unavailable|header not found/i.test(message) && endpoints.length > 1) continue;
+        if (endpoints.length > 1) continue;
+        throw new Error(message);
+      }
+      if (payload.result === undefined) throw new Error("RPC response has no result");
+      return payload.result;
+    } catch (error) {
+      failures.push(String(error?.message || error).slice(0, 240));
+      if (endpoints.length === 1) throw error;
+    }
+  }
+  throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
 }
 
 async function getCoreMarkets() {
@@ -68,12 +94,12 @@ async function getCoreMarkets() {
 }
 
 function nativeMarketsFromEnv(env) {
-  if (!env.NATIVE_MARKETS_JSON) return {};
+  const normalized = { "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18 };
+  if (!env.NATIVE_MARKETS_JSON) return normalized;
   const parsed = JSON.parse(env.NATIVE_MARKETS_JSON);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("NATIVE_MARKETS_JSON must be an address-to-decimals object");
   }
-  const normalized = {};
   for (const [address, decimals] of Object.entries(parsed)) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(address) ||
         !Number.isInteger(Number(decimals)) || Number(decimals) < 0 || Number(decimals) > 36) {
