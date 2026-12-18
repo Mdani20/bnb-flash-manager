@@ -14,6 +14,7 @@ on:
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
+      - ".github/workflows/venus-readonly-backfill.yml"
 
 jobs:
   test:
@@ -41,6 +42,8 @@ jobs:
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
           node --experimental-default-type=module --check indexer/market-start-blocks.js
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
+          node --experimental-default-type=module --check indexer/historical-backfill.mjs
+          node --experimental-default-type=module --check indexer/scan-candidate-health.mjs
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
       - name: Read-only BNB Core Unitroller verification
