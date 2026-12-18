@@ -1,5 +1,6 @@
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { screenBnbCoreCandidate } from "./core-candidate-orchestrator.js";
+import { readAccruedAccountPositions } from "./liquidation-engine.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -149,7 +150,8 @@ export async function scanAutonomousOpportunityBatch({
     }
     if (checks >= maxChecks) break;
     try {
-      const snapshot = await readers.readAccruedAccountPositions({
+      const readPositions = readers?.readAccruedAccountPositions || readAccruedAccountPositions;
+      const snapshot = await readPositions({
         rpc, comptroller: "0xfd36e2c2a6789db23113685031d7f16329158384",
         account: borrower, blockTag, nativeMarkets
       });
