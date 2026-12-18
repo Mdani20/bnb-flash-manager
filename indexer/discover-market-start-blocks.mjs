@@ -41,7 +41,9 @@ async function rpc(method, params) {
 
   const failures = [];
   for (const endpoint of endpoints) {
-    const maxAttempts = historicalStateRead ? 1 : Math.max(2, endpoints.length);
+    // Retry transient transport/HTTP failures on the same archive endpoint.
+    // Never retry deterministic JSON-RPC errors such as missing/pruned trie state.
+    const maxAttempts = historicalStateRead ? 5 : Math.max(2, endpoints.length);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const response = await fetch(endpoint, {
@@ -50,7 +52,19 @@ async function rpc(method, params) {
           body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
           signal: AbortSignal.timeout(20000)
         });
-        if (!response.ok) throw new Error("HTTP " + response.status);
+        if (!response.ok) {
+          const error = new Error("HTTP " + response.status);
+          error.httpStatus = response.status;
+          const retryAfter = response.headers.get("retry-after");
+          if (retryAfter) {
+            const seconds = Number(retryAfter);
+            const dateDelay = Date.parse(retryAfter) - Date.now();
+            error.retryAfterMs = Number.isFinite(seconds)
+              ? Math.max(0, seconds * 1000)
+              : Number.isFinite(dateDelay) ? Math.max(0, dateDelay) : null;
+          }
+          throw error;
+        }
         const payload = await response.json();
         if (payload.error) {
           const rpcError = new Error(method + " RPC error: " + JSON.stringify(payload.error));
@@ -71,8 +85,12 @@ async function rpc(method, params) {
         });
         // missing trie node / pruned state is deterministic for this endpoint
         // and block. Do not retry it or disguise it by rotating to a public RPC.
-        if (historicalStateRead || !transient(error) || attempt === maxAttempts - 1) break;
-        await sleep(Math.min(1000 * 2 ** attempt, 8000));
+        if (!transient(error) || attempt === maxAttempts - 1) break;
+        const backoffMs = Math.min(1000 * 2 ** attempt, 12000);
+        const retryDelayMs = Number.isFinite(error.retryAfterMs)
+          ? Math.min(error.retryAfterMs, 30000)
+          : backoffMs;
+        await sleep(Math.max(backoffMs, retryDelayMs));
       }
     }
     if (historicalStateRead) break;
