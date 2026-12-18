@@ -50,3 +50,16 @@ The pair's counter-token (for example WBNB) may also be an intermediate token in
 The Foundry suite includes fee rounding and mocked end-to-end tests for successful liquidation, pair repayment, net minimum profit, insufficient profit rollback, callback caller validation, factory allowlisting, missing pair, restricted borrower policy, insufficient collateral, seize quote errors, router allowlisting, minimum output, route validation and allowance cleanup.
 
 Mock-based tests are not a substitute for a production fork simulation or an independent security review.
+
+
+## Scanner integration
+
+The read-only candidate scanner supports an explicit opt-in funding mode:
+
+- `OPPORTUNITY_FUNDING_MODE=pancake_v2_flashswap`
+- `PANCAKE_V2_FACTORY=0xca143ce32fe78f1f7019d7d551a6402fc5350c73` (canonical PancakeSwap V2 BNB Chain factory; the scanner rejects other factories because its repayment model assumes the 0.25% fee)
+- `PANCAKE_PAIR_TOKEN` must be a reviewed ERC-20 paired with each candidate debt underlying.
+
+The scanner then verifies, at the same pinned block, executor code and Comptroller/Liquidator identity, owner/operator authorization, factory/router/token allowlists, factory-derived pair identity, pair token orientation, and debt-token reserve depth. It builds the exact Pancake executor ABI calldata only for fixed-block gas estimation; it never signs or submits it. Net screening cost includes the exact rounded pair fee and estimated gas reserve.
+
+This mode is not active by default. It cannot produce a usable scan until an audited executor is deployed and its address, owner/operator, factory, router and token allowlists are configured. A deployed executor is also required to verify Venus per-borrower restrictions against the actual Liquidator caller address. The current Worker and D1 remain unchanged until separately approved deployment and isolated D1 preview configuration.
