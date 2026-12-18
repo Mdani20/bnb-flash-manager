@@ -64,6 +64,8 @@ contract PancakeV2FlashSwapExecutor {
     bytes32 private activeHash;
     address private activePair;
     uint256 private startingDebtBalance;
+    uint256 private callbackSeizedVTokens;
+    uint256 private callbackCollateralOut;
 
     error Unauthorized();
     error InvalidAddress();
@@ -204,6 +206,8 @@ contract PancakeV2FlashSwapExecutor {
         activePair = pair;
         activeHash = keccak256(abi.encode(factory, p));
         callbackUsed = false;
+        callbackSeizedVTokens = 0;
+        callbackCollateralOut = 0;
         callbackActive = true;
         bytes memory data = abi.encode(factory, p, startingDebtBalance);
         IPancakeV2PairFlash(pair).swap(debtIs0 ? p.repayAmount : 0, debtIs1 ? p.repayAmount : 0, address(this), data);
@@ -216,7 +220,7 @@ contract PancakeV2FlashSwapExecutor {
         uint256 profit = finalBalance > startingDebtBalance ? finalBalance - startingDebtBalance : 0;
         if (profit < p.minProfit) revert InsufficientSwapOutput(profit, p.minProfit);
         emit FlashSwapLiquidation(p.borrower, pair, debtToken, p.repayAmount,
-            requiredPairRepayment(p.repayAmount), seizeTokens, 0, profit);
+            requiredPairRepayment(p.repayAmount), callbackSeizedVTokens, callbackCollateralOut, profit);
         startingDebtBalance = 0;
     }
 
@@ -253,6 +257,8 @@ contract PancakeV2FlashSwapExecutor {
         uint256 cAfter = IERC20Flash(collateralToken).balanceOf(address(this));
         if (cAfter <= cBefore) revert NoCollateralSeized();
         uint256 collateralOut = cAfter - cBefore;
+        callbackSeizedVTokens = seized;
+        callbackCollateralOut = collateralOut;
 
         _safeApprove(collateralToken, p.router, collateralOut);
         IPancakeV2RouterFlash(p.router).swapExactTokensForTokens(
