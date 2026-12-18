@@ -129,7 +129,7 @@ async function blockTimestamp(rpc, blockTag) {
 export async function scanAutonomousOpportunityBatch({
   rpc, blockTag, candidates, executor, executorCaller,
   allowedRouters, bridgeTokens = [], nativeMarkets = {},
-  minimumProfitUsdWad = "0", minExecutorProfitRaw = "1",
+  minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0", minExecutorProfitRaw = "1",
   slippageBps = 100, maxFeePerGasWei, gasBufferBps = 12_000,
   maxChecks = 20, readers
 }) {
@@ -179,7 +179,7 @@ export async function scanAutonomousOpportunityBatch({
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
                 executor, router, allowedRouters: routers, swapPath: path,
-                nativeMarkets, positionsSnapshot: snapshot, minimumProfitUsdWad, slippageBps,
+                nativeMarkets, positionsSnapshot: snapshot, minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad, slippageBps,
                 maxFeePerGasWei, gasBufferBps,
                 transactionBuilder: async ({ pair: sizedPair, swapQuote, marketSnapshot }) => {
                   const price = marketSnapshot?.oraclePrices?.[pair.borrowedMarket]?.raw;
