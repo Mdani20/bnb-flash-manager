@@ -401,6 +401,12 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   try {
     if (BigInt(env.MINIMUM_PROFIT_USD_WAD || "0") <= 0n) missing.push("MINIMUM_PROFIT_USD_WAD (> 0)");
   } catch { missing.push("valid MINIMUM_PROFIT_USD_WAD"); }
+  try {
+    if (BigInt(env.MAX_GAS_LIMIT || "0") <= 0n) missing.push("MAX_GAS_LIMIT (> 0)");
+  } catch { missing.push("valid MAX_GAS_LIMIT"); }
+  try {
+    if (BigInt(env.MAX_REPAY_USD_WAD || "0") <= 0n) missing.push("MAX_REPAY_USD_WAD (> 0)");
+  } catch { missing.push("valid MAX_REPAY_USD_WAD"); }
   if (missing.length) return { status: "not_configured", missing, execution: "disabled", checked: 0 };
 
   const routers = parseAddressListJson(env.DEX_ROUTER_ALLOWLIST_JSON, "DEX_ROUTER_ALLOWLIST_JSON");
@@ -440,6 +446,8 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     bridgeTokens: bridges,
     nativeMarkets: nativeMarketsFromEnv(env),
     minimumProfitUsdWad: env.MINIMUM_PROFIT_USD_WAD,
+    maxGasLimit: env.MAX_GAS_LIMIT,
+    maxRepayUsdWad: env.MAX_REPAY_USD_WAD,
     minExecutorProfitRaw: env.MIN_EXECUTOR_PROFIT_RAW || "1",
     slippageBps,
     maxFeePerGasWei: env.MAX_FEE_PER_GAS_WEI,
