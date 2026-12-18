@@ -682,9 +682,9 @@ let marketPriceRows = [];
 let marketPriceBusy = false;
 let iranUsdtOrderBook = null;
 let iranFxBusy = false;
-const IRAN_FX_MARKETS_API = "https://api.wallex.ir/v1/markets";
-const IRAN_FX_API = "https://api.wallex.ir/v1/depth?symbol=USDTTMN";
-const IRAN_FX_TRADES_API = "https://api.wallex.ir/v1/trades?symbol=USDTTMN";
+const IRAN_FX_MARKETS_API = API_BASE + "/wallex/markets";
+const IRAN_FX_API = API_BASE + "/wallex/depth";
+const IRAN_FX_TRADES_API = API_BASE + "/wallex/trades";
 function formatUsd(value){
  const n=Number(value);if(!Number.isFinite(n))return "—";
  return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?8:4});
