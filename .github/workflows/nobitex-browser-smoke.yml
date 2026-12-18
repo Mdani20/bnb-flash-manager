@@ -2,6 +2,13 @@ name: Nobitex live browser smoke test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "feature/iran-market-profit-view"
+    paths:
+      - "public/**"
+      - ".github/scripts/nobitex-browser-smoke.mjs"
+      - ".github/workflows/nobitex-browser-smoke.yml"
   pull_request:
     paths:
       - "public/**"
