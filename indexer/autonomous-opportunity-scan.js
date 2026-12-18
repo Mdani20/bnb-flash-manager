@@ -4,6 +4,7 @@ import { readAccruedAccountPositions } from "./liquidation-engine.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = "0x0000000000000000000000000000000000000000";
+const WAD = 10n ** 18n;
 
 function uint(value, label) {
   let n;
@@ -33,6 +34,13 @@ export function parseAddressListJson(value, label) {
   let parsed;
   try { parsed = JSON.parse(value); } catch { throw new Error(label + " is not valid JSON"); }
   return normalizeAddressList(parsed, label);
+}
+
+export function minimumProfitRawFromUsdWad(minimumProfitUsdWad, tokenPriceMantissa) {
+  const minimum = uint(minimumProfitUsdWad, "minimumProfitUsdWad");
+  const price = uint(tokenPriceMantissa, "tokenPriceMantissa");
+  if (minimum === 0n || price === 0n) throw new Error("Minimum USD profit and token price must be positive");
+  return ((minimum * WAD) + price - 1n) / price;
 }
 
 export function buildLiquidationPairs(positions) {
@@ -173,7 +181,10 @@ export async function scanAutonomousOpportunityBatch({
                 executor, router, allowedRouters: routers, swapPath: path,
                 nativeMarkets, positionsSnapshot: snapshot, minimumProfitUsdWad, slippageBps,
                 maxFeePerGasWei, gasBufferBps,
-                transactionBuilder: async ({ pair: sizedPair, swapQuote }) => ({
+                transactionBuilder: async ({ pair: sizedPair, swapQuote, marketSnapshot }) => {
+                  const price = marketSnapshot?.oraclePrices?.[pair.borrowedMarket]?.raw;
+                  const onchainMinimumProfitRaw = minimumProfitRawFromUsdWad(minimumProfitUsdWad, price);
+                  return {
                   from: executorCaller,
                   to: executor,
                   value: "0x0",
@@ -185,10 +196,11 @@ export async function scanAutonomousOpportunityBatch({
                     path,
                     repayAmountRaw: sizedPair.executableRepayRaw,
                     amountOutMinRaw: swapQuote.amountOutMinRaw,
-                    minProfitRaw: minExecutorProfitRaw,
+                    minProfitRaw: onchainMinimumProfitRaw > BigInt(minExecutorProfitRaw) ? onchainMinimumProfitRaw.toString() : minExecutorProfitRaw,
                     deadline: (timestamp + 120n).toString()
                   })
-                }),
+                  };
+                },
                 readers
               });
               results.push({
