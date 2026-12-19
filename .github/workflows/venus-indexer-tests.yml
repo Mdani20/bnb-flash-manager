@@ -14,10 +14,12 @@ on:
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
       - "test/bounded-rpc-range-diagnostics"
+      - "test/drpc-bounded-venus-diagnostic"
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
       - ".github/workflows/venus-readonly-backfill.yml"
+      - ".github/workflows/venus-indexer-tests.yml"
 
 jobs:
   test:
