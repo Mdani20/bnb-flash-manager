@@ -33,7 +33,10 @@ jobs:
             if (m.status !== "verified" || m.chainId !== 56 || !Array.isArray(m.markets) || !m.markets.length) {
               throw new Error("Downloaded deployment manifest is not verified BNB Chain data");
             }
-            console.log(JSON.stringify({status:m.status, chainId:m.chainId, pinnedBlock:m.pinnedBlock, markets:m.markets.length}));
+            const market = m.markets.find(x => x.symbol === "vUSDC" && x.address?.toLowerCase() === "0xeca88125a5adbe82614ffc12d0db554e2e2867c8");
+            if (!market || !Number.isSafeInteger(market.deploymentBlock)) throw new Error("Verified vUSDC market is missing or invalid");
+            if (m.markets[0]?.address?.toLowerCase() !== market.address.toLowerCase()) throw new Error("Diagnostic script expects vUSDC to be the first manifest market");
+            console.log(JSON.stringify({status:m.status, chainId:m.chainId, pinnedBlock:m.pinnedBlock, market:market.symbol, address:market.address, deploymentBlock:market.deploymentBlock}));
           '
       - name: Test bounded RPC diagnostic span configuration
         run: node --test indexer/rpc-range-spans.test.mjs
