@@ -144,7 +144,11 @@ jobs:
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
           import { existsSync, readFileSync } from "node:fs";
-          const read = path => existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+          const read = path => {
+            if (!existsSync(path)) return null;
+            try { return JSON.parse(readFileSync(path, "utf8")); }
+            catch { return null; }
+          };
           const manifest = read("artifacts/venus-market-deployment-manifest.json");
           const backfill = read("artifacts/venus-historical-backfill-report.json");
           const health = read("artifacts/venus-candidate-health-report.json");
