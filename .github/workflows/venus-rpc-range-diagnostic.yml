@@ -2,6 +2,14 @@ name: Bounded Venus dRPC range diagnostic
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "test/drpc-bounded-venus-diagnostic"
+    paths:
+      - "indexer/rpc-range-diagnostic.mjs"
+      - "indexer/rpc-range-spans.mjs"
+      - "indexer/rpc-provider-errors.mjs"
+      - ".github/workflows/venus-rpc-range-diagnostic.yml"
 
 permissions:
   contents: read
