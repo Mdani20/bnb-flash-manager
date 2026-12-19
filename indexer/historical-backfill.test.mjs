@@ -24,7 +24,8 @@ test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
     calls++;
     if (calls < 3) return {
       ok: false, status: 429,
-      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null }
+      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null },
+      text: async () => "rate limit exceeded"
     };
     return { ok: true, status: 200, json: async () => ({ result: "0x38" }) };
   };
