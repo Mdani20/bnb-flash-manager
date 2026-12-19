@@ -19,3 +19,26 @@ export function parseDiagnosticSpans(value) {
   }
   return spans;
 }
+
+/**
+ * Prefer the provider's finalized block only when it is a valid, current
+ * block at or above the selected market's deployment. Some public RPCs
+ * return an unsupported/null finalized tag; in that case use a conservative
+ * latest-minus-confirmations fallback.
+ */
+export function selectDiagnosticSafeBlock({ latestBlock, finalizedBlock, deploymentBlock, confirmationDepth = 30 }) {
+  for (const [name, value] of Object.entries({ latestBlock, deploymentBlock, confirmationDepth })) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid ${name}: ${value}`);
+  }
+  if (latestBlock < deploymentBlock) {
+    throw new Error(`Latest block ${latestBlock} is before market deployment block ${deploymentBlock}`);
+  }
+  if (Number.isSafeInteger(finalizedBlock) &&
+      finalizedBlock >= deploymentBlock &&
+      finalizedBlock <= latestBlock) return finalizedBlock;
+  const fallback = Math.max(0, latestBlock - confirmationDepth);
+  if (fallback < deploymentBlock) {
+    throw new Error(`No safe diagnostic block: latest=${latestBlock}, finalized=${finalizedBlock}, deployment=${deploymentBlock}, fallback=${fallback}`);
+  }
+  return fallback;
+}
