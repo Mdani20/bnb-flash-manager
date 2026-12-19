@@ -5,7 +5,7 @@ export function terminalProviderStopReason(httpStatus, detail = "") {
   if (httpStatus === 413 || /payload too large|request entity too large|range.{0,30}(too large|limit)|block range limit/i.test(detail)) {
     return "provider rejected this range size; larger probes skipped";
   }
-  if (httpStatus === 429 || /rate.?limit|too many requests|daily request limit|quota exceeded|request limit exceeded|\b-32005\b/i.test(detail)) {
+  if (httpStatus === 429 || /rate.?limit|too many requests|daily request limit|quota exceeded|request limit exceeded|-32005/i.test(detail)) {
     return "provider throttled or quota-limited requests; larger probes skipped";
   }
   return null;
