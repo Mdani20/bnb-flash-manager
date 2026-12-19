@@ -48,7 +48,6 @@ jobs:
         run: npm install --global wrangler@4.173.1
       - name: Bind isolated preview D1 and deploy read-only Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
         run: |
           wrangler deploy --config indexer/wrangler.preview.jsonc --var "START_BLOCK:$START_BLOCK" --var "CHUNK_BLOCKS:10"
