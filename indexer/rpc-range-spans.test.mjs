@@ -52,3 +52,7 @@ test("rejects a chain head before market deployment or a fallback before deploym
   assert.throws(() => selectDiagnosticSafeBlock({ latestBlock: 50, finalizedBlock: NaN, deploymentBlock: 100 }), /before market deployment/);
   assert.throws(() => selectDiagnosticSafeBlock({ latestBlock: 110, finalizedBlock: NaN, deploymentBlock: 100, confirmationDepth: 30 }), /No safe diagnostic block/);
 });
+
+test("stops when dRPC free plan reports its 100-block range cap", () => {
+  assert.match(terminalProviderStopReason(400, 'eth_getLogs HTTP 400: {"error":{"message":"ranges over 100 blocks are not supported on free plan","code":35}}'), /range size/);
+});
