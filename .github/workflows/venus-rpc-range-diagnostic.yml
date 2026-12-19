@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   diagnostic:
@@ -15,20 +16,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify archive RPC and discover market boundary
-        env:
-          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          FINALITY_BLOCKS: "30"
+      - name: Download previously verified Venus deployment manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-readonly-backfill-health-50458603544
+          repository: ${{ github.repository }}
+          run-id: 50458603544
+          github-token: ${{ github.token }}
+          path: artifacts
+      - name: Validate the reused manifest
         run: |
-          test -n "$BSC_RPC_URL"
-          mkdir -p artifacts
-          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+          test -s artifacts/venus-market-deployment-manifest.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const m = JSON.parse(fs.readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+            if (m.status !== "verified" || m.chainId !== 56 || !Array.isArray(m.markets) || !m.markets.length) {
+              throw new Error("Downloaded deployment manifest is not verified BNB Chain data");
+            }
+            console.log(JSON.stringify({status:m.status, chainId:m.chainId, pinnedBlock:m.pinnedBlock, markets:m.markets.length}));
+          '
       - name: Run bounded range probes (maximum five requests)
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
         run: |
+          test -n "$BSC_RPC_URL"
           node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
       - name: Upload diagnostic report
         if: always()
