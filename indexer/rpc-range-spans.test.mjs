@@ -35,3 +35,20 @@ test("stops immediately on archive authorization, payload, and throttling errors
   assert.match(terminalProviderStopReason(null, "JSON-RPC error -32005: limit exceeded"), /quota-limited/);
   assert.match(terminalProviderStopReason(null, "archive access required"), /authorization/);
 });
+
+import { selectDiagnosticSafeBlock } from "./rpc-range-spans.mjs";
+
+test("uses a valid finalized block within latest and deployment bounds", () => {
+  assert.equal(selectDiagnosticSafeBlock({ latestBlock: 1000, finalizedBlock: 950, deploymentBlock: 100 }), 950);
+});
+
+test("falls back when finalized is unavailable or outside latest bounds", () => {
+  assert.equal(selectDiagnosticSafeBlock({ latestBlock: 1000, finalizedBlock: NaN, deploymentBlock: 100 }), 970);
+  assert.equal(selectDiagnosticSafeBlock({ latestBlock: 1000, finalizedBlock: 1200, deploymentBlock: 100 }), 970);
+  assert.equal(selectDiagnosticSafeBlock({ latestBlock: 1000, finalizedBlock: 50, deploymentBlock: 100 }), 970);
+});
+
+test("rejects a chain head before market deployment or a fallback before deployment", () => {
+  assert.throws(() => selectDiagnosticSafeBlock({ latestBlock: 50, finalizedBlock: NaN, deploymentBlock: 100 }), /before market deployment/);
+  assert.throws(() => selectDiagnosticSafeBlock({ latestBlock: 110, finalizedBlock: NaN, deploymentBlock: 100, confirmationDepth: 30 }), /No safe diagnostic block/);
+});
