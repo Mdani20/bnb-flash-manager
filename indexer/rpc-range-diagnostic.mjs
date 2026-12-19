@@ -83,7 +83,9 @@ console.log(JSON.stringify({
   finalizedBlock: Number.isSafeInteger(finalizedBlock) ? finalizedBlock : null,
   finalizedError,
   safeBlock,
-  marketDeploymentBlock: market.deploymentBlock
+  marketDeploymentBlock: market.deploymentBlock,
+  manifestPinnedBlock,
+  providerHeadLagBlocks
 }));
 
 const results = [];
