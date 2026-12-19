@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 import { parseDiagnosticSpans } from "./rpc-range-spans.mjs";
+import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
 const endpoint = process.env.BSC_RPC_URL;
 const manifestPath = process.argv[2] || "artifacts/venus-market-deployment-manifest.json";
@@ -20,7 +21,7 @@ async function rpc(method, params) {
   const text = await response.text();
   let payload = null;
   try { payload = JSON.parse(text); } catch {}
-  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\s+/g, " ").slice(0, 180));
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\\s+/g, " ").slice(0, 180));
   if (payload?.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload?.result;
 }
@@ -40,7 +41,7 @@ async function probe(market, safeBlock, span) {
     return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
   } catch (error) {
     const message = String(error?.message || error);
-    const http = message.match(/HTTP (\d{3})/);
+    const http = message.match(/HTTP (\\d{3})/);
     return {
       spanRequested: span, fromBlock, toBlock,
       status: "error", httpStatus: http ? Number(http[1]) : null,
@@ -72,8 +73,8 @@ let stopReason = null;
 for (const span of spans) {
   const result = await probe(market, safeBlock, span);
   results.push(result);
-  if (result.httpStatus === 429) { stopReason = "provider throttled requests; larger probes skipped"; break; }
-  if (result.httpStatus === 413) { stopReason = "provider rejected this range size; larger probes skipped"; break; }
+  const terminalReason = terminalProviderStopReason(result.httpStatus);
+  if (terminalReason) { stopReason = terminalReason; break; }
   await sleep(1000);
 }
 const report = {
@@ -81,8 +82,8 @@ const report = {
   chainId: 56, market: { address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock },
   latestBlock: latest, safeBlock, probes: results, stopReason,
   completeHistoricalCoverage: false,
-  note: "At most five sequential eth_getLogs probes against one verified market. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
+  note: "At most five sequential eth_getLogs probes against one verified market. Stops on provider authorization, payload, or throttling errors. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
+await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\\n");
 console.log(JSON.stringify(report, null, 2));
