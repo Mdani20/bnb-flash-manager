@@ -37,7 +37,8 @@ jobs:
           '
       - name: Run bounded range probes (maximum five requests)
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          # PublicNode supports address-filtered historical eth_getLogs; shared endpoint may be rate limited.
+          BSC_RPC_URL: https://bsc-rpc.publicnode.com
         run: |
           test -n "$BSC_RPC_URL"
           node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
