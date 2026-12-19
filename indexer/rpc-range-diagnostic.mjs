@@ -1,11 +1,12 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
+import { parseDiagnosticSpans } from "./rpc-range-spans.mjs";
 
 const endpoint = process.env.BSC_RPC_URL;
 const manifestPath = process.argv[2] || "artifacts/venus-market-deployment-manifest.json";
 if (!endpoint) throw new Error("BSC_RPC_URL is required");
-const spans = [1, 10, 100, 500, 2000];
+const spans = parseDiagnosticSpans(process.env.RPC_DIAGNOSTIC_SPANS);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hex = n => "0x" + n.toString(16);
 
