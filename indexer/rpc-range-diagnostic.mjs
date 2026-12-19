@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
-import { parseDiagnosticSpans } from "./rpc-range-spans.mjs";
+import { parseDiagnosticSpans, selectDiagnosticSafeBlock } from "./rpc-range-spans.mjs";
 import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
 const endpoint = process.env.BSC_RPC_URL;
@@ -59,14 +59,30 @@ if (!/^0x[a-fA-F0-9]{40}$/.test(market.address) || !Number.isSafeInteger(market.
   throw new Error("First manifest market is invalid");
 }
 if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain");
-const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
-let safeBlock;
+const latestRaw = await rpc("eth_blockNumber", []);
+const latest = Number(BigInt(latestRaw));
+let finalizedBlock = NaN;
+let finalizedError = null;
 try {
   const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
-  safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
-} catch { safeBlock = NaN; }
-if (!Number.isSafeInteger(safeBlock)) safeBlock = Math.max(0, latest - 30);
-if (safeBlock > latest || safeBlock < market.deploymentBlock) throw new Error("No valid safe block for selected market");
+  if (finalized?.number != null) finalizedBlock = Number(BigInt(finalized.number));
+  else finalizedError = "finalized block response had no number";
+} catch (error) {
+  finalizedError = String(error?.message || error).slice(0, 180);
+}
+const safeBlock = selectDiagnosticSafeBlock({
+  latestBlock: latest,
+  finalizedBlock,
+  deploymentBlock: market.deploymentBlock
+});
+console.log(JSON.stringify({
+  blockSelection: "validated-finalized-or-latest-minus-30",
+  latestBlock: latest,
+  finalizedBlock: Number.isSafeInteger(finalizedBlock) ? finalizedBlock : null,
+  finalizedError,
+  safeBlock,
+  marketDeploymentBlock: market.deploymentBlock
+}));
 
 const results = [];
 let stopReason = null;
