@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_DIAGNOSTIC_SPANS, parseDiagnosticSpans } from "./rpc-range-spans.mjs";
+import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
 test("defaults to the original five bounded probe spans", () => {
   assert.deepEqual(parseDiagnosticSpans(""), DEFAULT_DIAGNOSTIC_SPANS);
@@ -21,4 +22,13 @@ test("rejects zero, malformed and oversized spans", () => {
   assert.throws(() => parseDiagnosticSpans("0"), /between 1/);
   assert.throws(() => parseDiagnosticSpans("abc"), /positive integers/);
   assert.throws(() => parseDiagnosticSpans("100001"), /between 1/);
+});
+
+test("stops immediately on archive authorization, payload, and throttling errors", () => {
+  assert.match(terminalProviderStopReason(401), /authorization/);
+  assert.match(terminalProviderStopReason(403), /authorization/);
+  assert.match(terminalProviderStopReason(413), /range size/);
+  assert.match(terminalProviderStopReason(429), /throttled/);
+  assert.equal(terminalProviderStopReason(500), null);
+  assert.equal(terminalProviderStopReason(null), null);
 });
