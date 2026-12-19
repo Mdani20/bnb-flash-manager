@@ -7,7 +7,7 @@ export function parseDiagnosticSpans(value) {
   const parts = value.split(",").map(part => part.trim());
   if (parts.length > MAX_DIAGNOSTIC_SPANS) throw new Error("At most five RPC diagnostic spans are allowed");
   const spans = parts.map(part => {
-    if (!/^\\d+$/.test(part)) throw new Error("RPC diagnostic spans must be positive integers");
+    if (!/^\d+$/.test(part)) throw new Error("RPC diagnostic spans must be positive integers");
     const number = Number(part);
     if (!Number.isSafeInteger(number) || number < 1 || number > MAX_DIAGNOSTIC_SPAN_BLOCKS) {
       throw new Error("RPC diagnostic spans must be between 1 and 100000 blocks");
