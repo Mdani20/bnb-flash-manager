@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
+import { jsonRpc, validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const address = "0x1111111111111111111111111111111111111111";
@@ -16,6 +16,23 @@ const transferLog = (blockNumber = "0x2") => ({
   data: "0x" + word("9"), transactionHash: tx, blockNumber, logIndex: "0x0"
 });
 const market = { address, symbol: "vTEST", deploymentBlock: 2 };
+
+test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
+  let calls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    calls++;
+    if (calls < 3) return {
+      ok: false, status: 429,
+      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null }
+    };
+    return { ok: true, status: 200, json: async () => ({ result: "0x38" }) };
+  };
+  const result = await jsonRpc("https://rpc.invalid", "eth_chainId", [], fetchImpl, async ms => delays.push(ms));
+  assert.equal(result, "0x38");
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [2000, 2000]);
+});
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
   assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /chainId=56/);
