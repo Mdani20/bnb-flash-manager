@@ -6,7 +6,7 @@ import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
 const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
+const RANGE_LIMIT = /HTTP 413|payload too large|range too large|block range|too many results|response size|query returned more than/i;
 
 export function validateManifest(manifest) {
   if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
@@ -25,16 +25,52 @@ export function validateManifest(manifest) {
   });
 }
 
-export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const maxRetries = 5;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetchImpl(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (!response.ok) {
+        const responseText = await response.text().catch(() => "");
+        const detail = responseText.replace(/\\s+/g, " ").slice(0, 240);
+        const error = new Error("RPC HTTP " + response.status + (detail ? ": " + detail : ""));
+        if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+          const retryAfterHeader = response.headers?.get?.("retry-after");
+          const retryAfterSeconds = Number(retryAfterHeader);
+          const retryAfterDate = retryAfterHeader ? Date.parse(retryAfterHeader) : NaN;
+          const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+            ? retryAfterSeconds * 1000
+            : Number.isFinite(retryAfterDate) ? Math.max(0, retryAfterDate - Date.now()) : 0;
+          const delay = retryAfterMs > 0
+            ? Math.min(30000, retryAfterMs)
+            : Math.min(30000, 1000 * (2 ** attempt));
+          await sleepImpl(delay);
+          continue;
+        }
+        throw error;
+      }
+      const payload = await response.json();
+      if (payload.error) {
+        const error = new Error(payload.error.message || "RPC error");
+        if (TRANSIENT.test(error.message) && attempt < maxRetries) {
+          await sleepImpl(Math.min(30000, 1000 * (2 ** attempt)));
+          continue;
+        }
+        throw error;
+      }
+      return payload.result;
+    } catch (error) {
+      if (attempt < maxRetries && TRANSIENT.test(String(error?.message || error))) {
+        await sleepImpl(Math.min(30000, 1000 * (2 ** attempt)));
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 const hexBlock = value => "0x" + value.toString(16);

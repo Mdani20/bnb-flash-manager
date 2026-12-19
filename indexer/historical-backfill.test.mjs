@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
+import { jsonRpc, validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const address = "0x1111111111111111111111111111111111111111";
@@ -16,6 +16,35 @@ const transferLog = (blockNumber = "0x2") => ({
   data: "0x" + word("9"), transactionHash: tx, blockNumber, logIndex: "0x0"
 });
 const market = { address, symbol: "vTEST", deploymentBlock: 2 };
+
+test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
+  let calls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    calls++;
+    if (calls < 3) return {
+      ok: false, status: 429,
+      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null },
+      text: async () => "rate limit exceeded"
+    };
+    return { ok: true, status: 200, json: async () => ({ result: "0x38" }) };
+  };
+  const result = await jsonRpc("https://rpc.invalid", "eth_chainId", [], fetchImpl, async ms => delays.push(ms));
+  assert.equal(result, "0x38");
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [2000, 2000]);
+});
+
+test("HTTP 413 preserves a bounded provider response detail for diagnosis", async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 413,
+    text: async () => "provider range cap exceeded"
+  });
+  await assert.rejects(
+    () => jsonRpc("https://rpc.invalid", "eth_getLogs", [], fetchImpl, async () => {}),
+    /RPC HTTP 413: provider range cap exceeded/
+  );
+});
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
   assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /chainId=56/);
@@ -61,6 +90,21 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
   assert.equal(result.complete, true);
   assert.equal(result.rangeSplits, 1);
   assert.equal(result.rpcLogRequests, 3);
+
+  const payloadCalls = [];
+  const payloadRpc = async (_method, params) => {
+    const filter = params[0];
+    payloadCalls.push(filter);
+    const start = Number(BigInt(filter.fromBlock));
+    const end = Number(BigInt(filter.toBlock));
+    if (end - start > 0) throw new Error("RPC HTTP 413");
+    return [];
+  };
+  const payloadResult = await scanMarketRange(payloadRpc, market, 2, 5);
+  assert.equal(payloadResult.complete, true);
+  assert.equal(payloadResult.rangeSplits, 3);
+  assert.equal(payloadResult.rpcLogRequests, 7);
+  assert.equal(payloadCalls.length, 7);
 
   await assert.rejects(() => scanMarketRange(async () => { throw new Error("HTTP 429 rate limit exceeded"); }, market, 2, 3), /429/);
 });

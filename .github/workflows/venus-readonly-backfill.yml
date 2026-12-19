@@ -1,0 +1,174 @@
+name: Read-only Venus historical backfill and health scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      markets_to_scan:
+        description: "Number of verified markets to backfill (1-3)"
+        required: true
+        default: "1"
+        type: choice
+        options: ["1", "2", "3"]
+      max_candidates:
+        description: "Maximum unique event-derived accounts to health-scan (25-100)"
+        required: true
+        default: "50"
+        type: choice
+        options: ["25", "50", "100"]
+      chunk_blocks:
+        description: "Backfill chunk size in blocks"
+        required: true
+        default: "2000"
+        type: choice
+        options: ["500", "1000", "2000"]
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify configured archive RPC without exposing its URL
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          const endpoint = process.env.BSC_RPC_URL;
+          if (!endpoint) throw new Error("BSC_ARCHIVE_RPC_URL secret is missing or empty");
+          let host = "unparseable";
+          try { host = new URL(endpoint).host; } catch {}
+          async function rpc(method, params) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw new Error(method + " HTTP " + response.status);
+            const body = await response.json();
+            if (body.error) throw new Error(method + " RPC error " + body.error.code + ": " + String(body.error.message).slice(0, 180));
+            return body.result;
+          }
+          const chainId = await rpc("eth_chainId", []);
+          if (BigInt(chainId) !== 56n) throw new Error("Archive endpoint returned unexpected chainId");
+          const latest = await rpc("eth_blockNumber", []);
+          let finalized = "unsupported";
+          try {
+            const block = await rpc("eth_getBlockByNumber", ["finalized", false]);
+            if (block?.number) finalized = BigInt(block.number).toString();
+          } catch (error) {
+            finalized = "unavailable: " + String(error.message).slice(0, 180);
+          }
+          console.log(JSON.stringify({ archiveHost: host, chainId: 56, latestBlock: BigInt(latest).toString(), finalizedBlock: finalized }));
+          NODE
+
+      - name: Discover and verify current Venus market deployment boundaries
+        env:
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          FINALITY_BLOCKS: "30"
+        run: |
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+
+      - name: Limit the run to the requested number of markets
+        env:
+          MARKETS_TO_SCAN: ${{ inputs.markets_to_scan || '1' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          const count = Number(process.env.MARKETS_TO_SCAN);
+          if (manifest.status !== "verified" || manifest.chainId !== 56 || !Array.isArray(manifest.markets) || !Number.isInteger(count) || count < 1 || count > 3 || manifest.markets.length < count) {
+            throw new Error("Verified manifest is invalid or does not contain the requested market count");
+          }
+          writeFileSync("artifacts/venus-backfill-input.json", JSON.stringify({ ...manifest, markets: manifest.markets.slice(0, count) }, null, 2) + "\n");
+          console.log("Verified markets selected for read-only backfill: " + count);
+          NODE
+
+      - name: Run bounded historical event backfill (local checkpoint only)
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '2000' }}
+        run: |
+          node --experimental-default-type=module indexer/historical-backfill.mjs \
+            --manifest artifacts/venus-backfill-input.json \
+            --checkpoint artifacts/venus-backfill-checkpoint.json \
+            --chunk-blocks "$CHUNK_BLOCKS" > artifacts/venus-historical-backfill-report.json
+
+      - name: Prepare capped event-derived candidate list
+        env:
+          MAX_CANDIDATES: ${{ inputs.max_candidates || '25' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/venus-historical-backfill-report.json", "utf8"));
+          if (report.chainId !== 56 || !report.coverageComplete || !Array.isArray(report.markets)) {
+            throw new Error("Backfill coverage is not complete; refusing candidate health scan");
+          }
+          const max = Number(process.env.MAX_CANDIDATES);
+          if (![25, 50, 100].includes(max)) throw new Error("Candidate cap is outside the allowed range");
+          const candidates = [...new Set(report.markets.flatMap(m => (m.chunks || []).flatMap(c => c.candidates || [])))].sort().slice(0, max);
+          writeFileSync("artifacts/venus-health-scan-input.json", JSON.stringify({ candidates }, null, 2) + "\n");
+          console.log("Unique event-derived candidates selected: " + candidates.length);
+          NODE
+
+      - name: Run fixed-block read-only candidate health scan
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          SAFE_BLOCK=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r = JSON.parse(readFileSync("artifacts/venus-historical-backfill-report.json", "utf8"));
+            if (!Number.isSafeInteger(r.safeBlock)) throw new Error("Missing fixed safe block");
+            process.stdout.write(String(r.safeBlock));
+          ')
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates artifacts/venus-health-scan-input.json \
+            --block "$SAFE_BLOCK" \
+            --concurrency 2 > artifacts/venus-candidate-health-report.json
+
+      - name: Summarize read-only results
+        if: always()
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          import { existsSync, readFileSync } from "node:fs";
+          const read = path => {
+            if (!existsSync(path)) return null;
+            try { return JSON.parse(readFileSync(path, "utf8")); }
+            catch { return null; }
+          };
+          const manifest = read("artifacts/venus-market-deployment-manifest.json");
+          const backfill = read("artifacts/venus-historical-backfill-report.json");
+          const health = read("artifacts/venus-candidate-health-report.json");
+          console.log("## Read-only Venus historical scan");
+          console.log("");
+          console.log("- Verified markets discovered: " + (manifest?.marketsDiscovered ?? "not completed"));
+          console.log("- Historical coverage complete: " + (backfill?.coverageComplete ?? "not completed"));
+          console.log("- Safe block: " + (backfill?.safeBlock ?? "not available"));
+          console.log("- Markets backfilled: " + (backfill?.marketCount ?? "not available"));
+          console.log("- Unique candidates scanned: " + (health?.uniqueCandidateCount ?? "not available"));
+          console.log("- Accounts with debt: " + (health?.accountsWithDebt ?? "not available"));
+          console.log("- Accounts with collateral: " + (health?.accountsWithCollateral ?? "not available"));
+          console.log("- Shortfall accounts: " + (health?.shortfallAccounts ?? "not available"));
+          console.log("- Scan errors: " + (health?.errors ?? "not available"));
+          console.log("");
+          console.log("This workflow uses read-only RPC calls and local Actions artifacts/checkpoints only. It does not write D1, deploy Workers, or submit transactions.");
+          NODE
+
+      - name: Upload read-only reports and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-readonly-backfill-health-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
