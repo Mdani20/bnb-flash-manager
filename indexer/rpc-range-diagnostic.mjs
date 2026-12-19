@@ -70,7 +70,9 @@ try {
 } catch (error) {
   finalizedError = String(error?.message || error).slice(0, 180);
 }
-const manifestPinnedBlock = Number.isSafeInteger(manifest.pinnedBlock) ? manifest.pinnedBlock : null;\nconst providerHeadLagBlocks = manifestPinnedBlock != null && latest < manifestPinnedBlock ? manifestPinnedBlock - latest : 0;\nconst safeBlock = selectDiagnosticSafeBlock({
+const manifestPinnedBlock = Number.isSafeInteger(manifest.pinnedBlock) ? manifest.pinnedBlock : null;
+const providerHeadLagBlocks = manifestPinnedBlock != null && latest < manifestPinnedBlock ? manifestPinnedBlock - latest : 0;
+const safeBlock = selectDiagnosticSafeBlock({
   latestBlock: latest,
   finalizedBlock,
   deploymentBlock: market.deploymentBlock
