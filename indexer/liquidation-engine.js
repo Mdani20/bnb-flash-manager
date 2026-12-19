@@ -21,16 +21,27 @@ function word(hex, index) {
   return BigInt("0x" + value);
 }
 function addressWord(hex, index) {
-  return "0x" + word(hex, index).toString(16).padStart(40, "0").slice(-40);
+  const value = word(hex, index);
+  if (value >= (1n << 160n)) throw new Error("ABI address word has non-zero upper bits");
+  return "0x" + value.toString(16).padStart(40, "0");
 }
 function encodeAddress(address) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("Invalid address");
   return address.slice(2).toLowerCase().padStart(64, "0");
 }
 function decodeAddressArray(hex) {
-  const offset = Number(word(hex, 0) / 32n);
-  const length = Number(word(hex, offset));
-  if (!Number.isSafeInteger(length) || length > 256) throw new Error("Assets array length is invalid");
+  const offsetBytes = word(hex, 0);
+  if (offsetBytes < 32n || offsetBytes % 32n !== 0n || offsetBytes > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Assets array offset is invalid");
+  }
+  const offset = Number(offsetBytes / 32n);
+  const lengthRaw = word(hex, offset);
+  if (lengthRaw > 256n) throw new Error("Assets array length is invalid");
+  const length = Number(lengthRaw);
+  const bodyWords = (hex.length - 2) / 64;
+  if (!Number.isInteger(bodyWords) || offset + 1 + length > bodyWords) {
+    throw new Error("Assets array data is truncated");
+  }
   const values = [];
   for (let i = 0; i < length; i++) values.push(addressWord(hex, offset + 1 + i).toLowerCase());
   return values;

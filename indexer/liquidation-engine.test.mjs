@@ -246,3 +246,31 @@ test("classifies actual accrued debt and collateral separately from event partic
  assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
  assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
 });
+
+
+test("liquidation engine rejects malformed dynamic array offsets and truncated address arrays", async () => {
+ const account="0x1111111111111111111111111111111111111111";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const blockTag="0xabc";
+ const rpc=async(_method,params)=>{
+  assert.equal(params[1],blockTag);
+  return "0x"+(1n).toString(16).padStart(64,"0");
+ };
+ await assert.rejects(readAccruedAccountPositions({rpc,comptroller,account,blockTag}),/Assets array offset is invalid/);
+ const misaligned=async()=> "0x"+(64n+1n).toString(16).padStart(64,"0")+"0".repeat(64);
+ await assert.rejects(readAccruedAccountPositions({rpc:misaligned,comptroller,account,blockTag}),/Assets array offset is invalid/);
+ const truncated=async()=> "0x"+(32n).toString(16).padStart(64,"0")+(1n).toString(16).padStart(64,"0");
+ await assert.rejects(readAccruedAccountPositions({rpc:truncated,comptroller,account,blockTag}),/Assets array data is truncated/);
+});
+
+test("liquidation engine rejects non-zero upper bits in ABI market addresses", async () => {
+ const account="0x1111111111111111111111111111111111111111";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const blockTag="0xabc";
+ const marketWord=(1n<<160n)+BigInt("0x2222222222222222222222222222222222222222");
+ const rpc=async(_method,params)=>{
+  assert.equal(params[1],blockTag);
+  return "0x"+(32n).toString(16).padStart(64,"0")+(1n).toString(16).padStart(64,"0")+marketWord.toString(16).padStart(64,"0");
+ };
+ await assert.rejects(readAccruedAccountPositions({rpc,comptroller,account,blockTag}),/ABI address word has non-zero upper bits/);
+});
