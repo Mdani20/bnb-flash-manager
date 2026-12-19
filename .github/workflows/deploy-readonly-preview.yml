@@ -30,6 +30,7 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ARCHIVE_RPC: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          ARCHIVE_RPCS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
           test -n "$CF_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN to repository Actions secrets"; exit 1; }
@@ -110,9 +111,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
           printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
+          if [ -n "$BSC_RPC_URLS" ]; then
+            printf '%s' "$BSC_RPC_URLS" | wrangler secret put BSC_RPC_URLS --config indexer/wrangler.preview.jsonc
+            echo "Configured optional RPC failover endpoints."
+          else
+            echo "::warning::BSC_ARCHIVE_RPC_URLS is not configured; Preview will use the single primary RPC endpoint."
+          fi
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
       - name: Save the exact manifest used by this Preview deployment
         uses: actions/upload-artifact@v4
