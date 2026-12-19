@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
+import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const endpoint = process.env.BSC_RPC_URL;
 const manifestPath = process.argv[2] || "artifacts/venus-market-deployment-manifest.json";
@@ -18,7 +19,7 @@ async function rpc(method, params) {
   const text = await response.text();
   let payload = null;
   try { payload = JSON.parse(text); } catch {}
-  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\\s+/g, " ").slice(0, 180));
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\s+/g, " ").slice(0, 180));
   if (payload?.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload?.result;
 }
@@ -32,15 +33,13 @@ async function probe(market, safeBlock, span) {
       address: market.address,
       fromBlock: hex(fromBlock),
       toBlock: hex(toBlock),
-      topics: [[
-        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
-        "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d7c8e1f9e3e6f7e4f6f6f6f6f"
-      ]]
+      topics: [Object.values(EVENT_TOPICS)]
     }]);
-    return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: Array.isArray(logs) ? logs.length : null, elapsedMs: Date.now() - started };
+    if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
+    return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
   } catch (error) {
     const message = String(error?.message || error);
-    const http = message.match(/HTTP (\\d{3})/);
+    const http = message.match(/HTTP (\d{3})/);
     return {
       spanRequested: span, fromBlock, toBlock,
       status: "error", httpStatus: http ? Number(http[1]) : null,
@@ -84,5 +83,5 @@ const report = {
   note: "At most five sequential eth_getLogs probes against one verified market. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\\n");
+await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));
