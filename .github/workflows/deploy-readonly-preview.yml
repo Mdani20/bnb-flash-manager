@@ -112,14 +112,19 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          PUBLICNODE_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
           printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
-          if [ -n "$BSC_RPC_URLS" ]; then
-            printf '%s' "$BSC_RPC_URLS" | wrangler secret put BSC_RPC_URLS --config indexer/wrangler.preview.jsonc
+          RPC_ENDPOINTS="$BSC_RPC_URLS"
+          if [ -n "$PUBLICNODE_RPC_URL" ]; then
+            RPC_ENDPOINTS="$PUBLICNODE_RPC_URL${RPC_ENDPOINTS:+,$RPC_ENDPOINTS}"
+          fi
+          if [ -n "$RPC_ENDPOINTS" ]; then
+            printf '%s' "$RPC_ENDPOINTS" | wrangler secret put BSC_RPC_URLS --config indexer/wrangler.preview.jsonc
             echo "Configured optional RPC failover endpoints."
           else
-            echo "::warning::BSC_ARCHIVE_RPC_URLS is not configured; Preview will use the single primary RPC endpoint."
+            echo "::warning::No optional RPC failover endpoint is configured; Preview will use the primary RPC endpoint."
           fi
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
       - name: Save the exact manifest used by this Preview deployment
