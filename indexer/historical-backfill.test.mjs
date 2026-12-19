@@ -34,6 +34,17 @@ test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
   assert.deepEqual(delays, [2000, 2000]);
 });
 
+test("HTTP 413 preserves a bounded provider response detail for diagnosis", async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 413,
+    text: async () => "provider range cap exceeded"
+  });
+  await assert.rejects(
+    () => jsonRpc("https://rpc.invalid", "eth_getLogs", [], fetchImpl, async () => {}),
+    /RPC HTTP 413: provider range cap exceeded/
+  );
+});
+
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
   assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /chainId=56/);
   assert.throws(() => validateManifest({ chainId: 56, markets: [market, market] }), /Duplicate/);
