@@ -1,9 +1,9 @@
 name: One bounded read-only Preview indexer chunk
 
 on:
-  push:
+  pull_request:
     branches:
-      - ops/preview-run-once-20261219
+      - test/drpc-bounded-venus-diagnostic
     paths:
       - .github/workflows/preview-run-once.yml
 
