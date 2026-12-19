@@ -21,6 +21,9 @@ on:
         default: "2000"
         type: choice
         options: ["500", "1000", "2000"]
+  push:
+    branches:
+      - "ops/readonly-historical-backfill-workflow"
 
 permissions:
   contents: read
@@ -81,7 +84,7 @@ jobs:
 
       - name: Limit the run to the requested number of markets
         env:
-          MARKETS_TO_SCAN: ${{ inputs.markets_to_scan }}
+          MARKETS_TO_SCAN: ${{ inputs.markets_to_scan || '1' }}
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
@@ -97,7 +100,7 @@ jobs:
       - name: Run bounded historical event backfill (local checkpoint only)
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '2000' }}
         run: |
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest artifacts/venus-backfill-input.json \
@@ -106,7 +109,7 @@ jobs:
 
       - name: Prepare capped event-derived candidate list
         env:
-          MAX_CANDIDATES: ${{ inputs.max_candidates }}
+          MAX_CANDIDATES: ${{ inputs.max_candidates || '25' }}
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
