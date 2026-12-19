@@ -21,9 +21,6 @@ on:
         default: "2000"
         type: choice
         options: ["500", "1000", "2000"]
-  push:
-    branches:
-      - "ops/readonly-historical-backfill-workflow"
 
 permissions:
   contents: read
