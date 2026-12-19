@@ -25,16 +25,45 @@ export function validateManifest(manifest) {
   });
 }
 
-export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const maxRetries = 5;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetchImpl(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (!response.ok) {
+        const error = new Error("RPC HTTP " + response.status);
+        if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+          const retryAfter = Number(response.headers?.get?.("retry-after"));
+          const delay = Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(30000, retryAfter * 1000)
+            : Math.min(30000, 1000 * (2 ** attempt));
+          await sleepImpl(delay);
+          continue;
+        }
+        throw error;
+      }
+      const payload = await response.json();
+      if (payload.error) {
+        const error = new Error(payload.error.message || "RPC error");
+        if (TRANSIENT.test(error.message) && attempt < maxRetries) {
+          await sleepImpl(Math.min(30000, 1000 * (2 ** attempt)));
+          continue;
+        }
+        throw error;
+      }
+      return payload.result;
+    } catch (error) {
+      if (attempt < maxRetries && TRANSIENT.test(String(error?.message || error))) {
+        await sleepImpl(Math.min(30000, 1000 * (2 ** attempt)));
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 const hexBlock = value => "0x" + value.toString(16);
