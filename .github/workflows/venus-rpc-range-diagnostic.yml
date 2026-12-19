@@ -1,11 +1,15 @@
-name: Bounded Venus dRPC range diagnostic
+name: Bounded Venus PublicNode archive diagnostic
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test/drpc-bounded-venus-diagnostic
+    paths:
+      - .github/workflows/venus-rpc-range-diagnostic.yml
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   diagnostic:
@@ -16,42 +20,93 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Download previously verified Venus deployment manifest
-        uses: actions/download-artifact@v4
-        with:
-          name: venus-readonly-backfill-health-50458603544
-          repository: ${{ github.repository }}
-          run-id: 50458603544
-          github-token: ${{ github.token }}
-          path: artifacts
-      - name: Validate the reused manifest
-        run: |
-          test -s artifacts/venus-market-deployment-manifest.json
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const m = JSON.parse(fs.readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
-            if (m.status !== "verified" || m.chainId !== 56 || !Array.isArray(m.markets) || !m.markets.length) {
-              throw new Error("Downloaded deployment manifest is not verified BNB Chain data");
-            }
-            const market = m.markets.find(x => x.symbol === "vUSDC" && x.address?.toLowerCase() === "0xeca88125a5adbe82614ffc12d0db554e2e2867c8");
-            if (!market || !Number.isSafeInteger(market.deploymentBlock)) throw new Error("Verified vUSDC market is missing or invalid");
-            if (m.markets[0]?.address?.toLowerCase() !== market.address.toLowerCase()) throw new Error("Diagnostic script expects vUSDC to be the first manifest market");
-            console.log(JSON.stringify({status:m.status, chainId:m.chainId, pinnedBlock:m.pinnedBlock, market:market.symbol, address:market.address, deploymentBlock:market.deploymentBlock}));
-          '
-      - name: Test bounded RPC diagnostic span configuration
+      - name: Test bounded RPC configuration
         run: node --test indexer/rpc-range-spans.test.mjs
-      - name: Run progressive bounded dRPC range probes (maximum five requests)
+      - name: Probe PublicNode archive token transport without exposing credentials
         env:
-          BSC_RPC_URL: https://bsc.drpc.org
-          RPC_DIAGNOSTIC_SPANS: 1,100,1000,2000,5000
+          PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+          BSC_RPC_URL: https://bsc-rpc.publicnode.com
         run: |
-          test -n "$BSC_RPC_URL"
-          node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
-      - name: Upload diagnostic report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: venus-drpc-diagnostic-${{ github.run_id }}
-          path: artifacts/
-          if-no-files-found: warn
-          retention-days: 14
+          node --input-type=module <<'NODE'
+          const endpoint = process.env.BSC_RPC_URL;
+          const token = process.env.PUBLICNODE_TOKEN;
+          if (!token) throw new Error("ALLNODES_PUBLICNODE_TOKEN secret is missing or empty");
+          if (new URL(endpoint).hostname !== "bsc-rpc.publicnode.com") throw new Error("Unexpected RPC host");
+          const market = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
+          const deploymentBlock = 2472670;
+          async function rpc(method, params, headers = {}) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json", ...headers },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            let body;
+            try { body = await response.json(); } catch { body = null; }
+            if (!response.ok || body?.error) {
+              const error = new Error("RPC request rejected");
+              error.httpStatus = response.status;
+              error.rpcCode = body?.error?.code ?? null;
+              throw error;
+            }
+            return body?.result;
+          }
+          const chainId = await rpc("eth_chainId", []);
+          if (BigInt(chainId) !== 56n) throw new Error("PublicNode did not return BNB Chain chainId 56");
+          const latest = BigInt(await rpc("eth_blockNumber", []));
+          const historicalBlock = await rpc("eth_getBlockByNumber", ["0x" + deploymentBlock.toString(16), false]);
+          if (!historicalBlock?.number || BigInt(historicalBlock.number) !== BigInt(deploymentBlock)) {
+            throw new Error("Historical deployment block lookup failed");
+          }
+          const transports = [
+            ["authorization-bearer", { authorization: "Bearer " + token }],
+            ["x-api-key", { "x-api-key": token }]
+          ];
+          let accepted = null;
+          let historicalCode = null;
+          const attempts = [];
+          for (const [name, headers] of transports) {
+            try {
+              const code = await rpc("eth_getCode", [market, "0x" + deploymentBlock.toString(16)], headers);
+              if (typeof code !== "string" || !/^0x[0-9a-f]+$/i.test(code) || /^0x0*$/i.test(code)) {
+                throw new Error("Historical contract code was empty or malformed");
+              }
+              accepted = name;
+              historicalCode = code;
+              break;
+            } catch (error) {
+              attempts.push({ transport: name, httpStatus: error.httpStatus ?? null, rpcCode: error.rpcCode ?? null });
+            }
+          }
+          if (!accepted) {
+            console.log(JSON.stringify({
+              chainId: 56,
+              rpcHost: new URL(endpoint).hostname,
+              latestBlock: latest.toString(),
+              historicalBlock: deploymentBlock,
+              archiveAccess: "not-verified",
+              credentialAttempts: attempts
+            }));
+            throw new Error("No tested token transport unlocked historical eth_getCode; token value was not logged");
+          }
+          const previousCode = await rpc("eth_getCode", [market, "0x" + (deploymentBlock - 1).toString(16)], transports.find(x => x[0] === accepted)[1]);
+          if (!/^0x0*$/i.test(previousCode)) throw new Error("Contract code unexpectedly exists before the verified deployment block");
+          const logs = await rpc("eth_getLogs", [{
+            address: market,
+            fromBlock: "0x" + deploymentBlock.toString(16),
+            toBlock: "0x" + (deploymentBlock + 99).toString(16)
+          }]);
+          if (!Array.isArray(logs)) throw new Error("Historical eth_getLogs returned a non-array result");
+          console.log(JSON.stringify({
+            chainId: 56,
+            rpcHost: new URL(endpoint).hostname,
+            latestBlock: latest.toString(),
+            historicalBlock: deploymentBlock,
+            contractCodeBytes: (historicalCode.length - 2) / 2,
+            codeAbsentAtPreviousBlock: true,
+            archiveAccess: "verified",
+            acceptedCredentialTransport: accepted,
+            historicalLogsRange: { fromBlock: deploymentBlock, toBlock: deploymentBlock + 99 },
+            historicalLogCount: logs.length
+          }));
+          NODE
