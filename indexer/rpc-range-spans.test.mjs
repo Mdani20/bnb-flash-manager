@@ -31,4 +31,7 @@ test("stops immediately on archive authorization, payload, and throttling errors
   assert.match(terminalProviderStopReason(429), /throttled/);
   assert.equal(terminalProviderStopReason(500), null);
   assert.equal(terminalProviderStopReason(null), null);
+  assert.match(terminalProviderStopReason(null, "rate limit exceeded"), /quota-limited/);
+  assert.match(terminalProviderStopReason(null, "JSON-RPC error -32005: limit exceeded"), /quota-limited/);
+  assert.match(terminalProviderStopReason(null, "archive access required"), /authorization/);
 });
