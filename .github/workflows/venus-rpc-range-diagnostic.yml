@@ -1,4 +1,4 @@
-name: Bounded Venus RPC range diagnostic
+name: Bounded Venus dRPC range diagnostic
 
 on:
   workflow_dispatch:
@@ -37,10 +37,10 @@ jobs:
           '
       - name: Test bounded RPC diagnostic span configuration
         run: node --test indexer/rpc-range-spans.test.mjs
-      - name: Run progressive bounded range probes (maximum five requests)
+      - name: Run progressive bounded dRPC range probes (maximum five requests)
         env:
-          BSC_RPC_URL: https://bsc-rpc.publicnode.com
-          RPC_DIAGNOSTIC_SPANS: 2000,5000,10000,20000,40000
+          BSC_RPC_URL: https://bsc.drpc.org
+          RPC_DIAGNOSTIC_SPANS: 1,100,1000,2000,5000
         run: |
           test -n "$BSC_RPC_URL"
           node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
@@ -48,7 +48,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-rpc-range-diagnostic-${{ github.run_id }}
+          name: venus-drpc-diagnostic-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
