@@ -32,10 +32,18 @@ jobs:
           ARCHIVE_RPC: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           ARCHIVE_RPCS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+          PUBLICNODE_RPC: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
           test -n "$CF_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN to repository Actions secrets"; exit 1; }
           test -n "$ARCHIVE_RPC" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
+          test -n "$PUBLICNODE_RPC" || { echo "::error::Add PUBLICNODE_BSC_RPC_URL (tokenized BNB Chain RPC) to repository Actions secrets"; exit 1; }
           test -n "$ADMIN_TOKEN" || { echo "::error::Add INDEXER_ADMIN_TOKEN to repository Actions secrets"; exit 1; }
+          RPC_RESULT="$(curl --fail --silent --show-error --max-time 15 \
+            -H 'content-type: application/json' \
+            --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
+            "$PUBLICNODE_RPC" | jq -r '.result // empty')"
+          test "$RPC_RESULT" = "0x38" || { echo "::error::PublicNode RPC did not return BNB Chain chainId 56"; exit 1; }
+          echo "PublicNode RPC preflight passed (BNB Chain chainId 56)."
       - name: Download and validate a recent verified deployment manifest
         env:
           GH_TOKEN: ${{ github.token }}
