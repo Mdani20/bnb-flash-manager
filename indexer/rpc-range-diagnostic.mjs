@@ -70,7 +70,7 @@ try {
 } catch (error) {
   finalizedError = String(error?.message || error).slice(0, 180);
 }
-const safeBlock = selectDiagnosticSafeBlock({
+const manifestPinnedBlock = Number.isSafeInteger(manifest.pinnedBlock) ? manifest.pinnedBlock : null;\nconst providerHeadLagBlocks = manifestPinnedBlock != null && latest < manifestPinnedBlock ? manifestPinnedBlock - latest : 0;\nconst safeBlock = selectDiagnosticSafeBlock({
   latestBlock: latest,
   finalizedBlock,
   deploymentBlock: market.deploymentBlock
@@ -96,7 +96,7 @@ for (const span of spans) {
 const report = {
   mode: "bounded-read-only-eth_getLogs-diagnostic",
   chainId: 56, market: { address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock },
-  latestBlock: latest, safeBlock, probes: results, stopReason,
+  latestBlock: latest, safeBlock, manifestPinnedBlock, providerHeadLagBlocks, probes: results, stopReason,
   completeHistoricalCoverage: false,
   note: "At most five sequential eth_getLogs probes against one verified market. Stops on provider authorization, payload, or throttling errors. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
