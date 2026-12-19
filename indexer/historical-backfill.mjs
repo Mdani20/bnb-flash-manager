@@ -35,11 +35,18 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch, sleepIm
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
       });
       if (!response.ok) {
-        const error = new Error("RPC HTTP " + response.status);
+        const responseText = await response.text().catch(() => "");
+        const detail = responseText.replace(/\\s+/g, " ").slice(0, 240);
+        const error = new Error("RPC HTTP " + response.status + (detail ? ": " + detail : ""));
         if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
-          const retryAfter = Number(response.headers?.get?.("retry-after"));
-          const delay = Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.min(30000, retryAfter * 1000)
+          const retryAfterHeader = response.headers?.get?.("retry-after");
+          const retryAfterSeconds = Number(retryAfterHeader);
+          const retryAfterDate = retryAfterHeader ? Date.parse(retryAfterHeader) : NaN;
+          const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+            ? retryAfterSeconds * 1000
+            : Number.isFinite(retryAfterDate) ? Math.max(0, retryAfterDate - Date.now()) : 0;
+          const delay = retryAfterMs > 0
+            ? Math.min(30000, retryAfterMs)
             : Math.min(30000, 1000 * (2 ** attempt));
           await sleepImpl(delay);
           continue;
