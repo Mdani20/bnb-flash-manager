@@ -1,11 +1,13 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
+import { parseDiagnosticSpans } from "./rpc-range-spans.mjs";
+import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
 const endpoint = process.env.BSC_RPC_URL;
 const manifestPath = process.argv[2] || "artifacts/venus-market-deployment-manifest.json";
 if (!endpoint) throw new Error("BSC_RPC_URL is required");
-const spans = [1, 10, 100, 500, 2000];
+const spans = parseDiagnosticSpans(process.env.RPC_DIAGNOSTIC_SPANS);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hex = n => "0x" + n.toString(16);
 
@@ -71,8 +73,8 @@ let stopReason = null;
 for (const span of spans) {
   const result = await probe(market, safeBlock, span);
   results.push(result);
-  if (result.httpStatus === 429) { stopReason = "provider throttled requests; larger probes skipped"; break; }
-  if (result.httpStatus === 413) { stopReason = "provider rejected this range size; larger probes skipped"; break; }
+  const terminalReason = terminalProviderStopReason(result.httpStatus);
+  if (terminalReason) { stopReason = terminalReason; break; }
   await sleep(1000);
 }
 const report = {
@@ -80,7 +82,7 @@ const report = {
   chainId: 56, market: { address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock },
   latestBlock: latest, safeBlock, probes: results, stopReason,
   completeHistoricalCoverage: false,
-  note: "At most five sequential eth_getLogs probes against one verified market. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
+  note: "At most five sequential eth_getLogs probes against one verified market. Stops on provider authorization, payload, or throttling errors. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
 await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
