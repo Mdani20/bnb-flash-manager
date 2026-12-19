@@ -73,7 +73,7 @@ let stopReason = null;
 for (const span of spans) {
   const result = await probe(market, safeBlock, span);
   results.push(result);
-  const terminalReason = terminalProviderStopReason(result.httpStatus);
+  const terminalReason = terminalProviderStopReason(result.httpStatus, result.detail);
   if (terminalReason) { stopReason = terminalReason; break; }
   await sleep(1000);
 }
