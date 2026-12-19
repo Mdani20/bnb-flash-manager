@@ -24,7 +24,8 @@ test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
     calls++;
     if (calls < 3) return {
       ok: false, status: 429,
-      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null }
+      headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null },
+      text: async () => "rate limit exceeded"
     };
     return { ok: true, status: 200, json: async () => ({ result: "0x38" }) };
   };
@@ -32,6 +33,17 @@ test("JSON-RPC retries HTTP 429 with bounded exponential backoff", async () => {
   assert.equal(result, "0x38");
   assert.equal(calls, 3);
   assert.deepEqual(delays, [2000, 2000]);
+});
+
+test("HTTP 413 preserves a bounded provider response detail for diagnosis", async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 413,
+    text: async () => "provider range cap exceeded"
+  });
+  await assert.rejects(
+    () => jsonRpc("https://rpc.invalid", "eth_getLogs", [], fetchImpl, async () => {}),
+    /RPC HTTP 413: provider range cap exceeded/
+  );
 });
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
