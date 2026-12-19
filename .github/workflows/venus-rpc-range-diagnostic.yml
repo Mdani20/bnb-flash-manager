@@ -39,9 +39,7 @@ jobs:
         run: node --test indexer/rpc-range-spans.test.mjs
       - name: Run progressive bounded range probes (maximum five requests)
         env:
-          # PublicNode supports address-filtered historical eth_getLogs; shared endpoint may be rate limited.
           BSC_RPC_URL: https://bsc-rpc.publicnode.com
-          # Each probe covers the most recent N blocks; stop on provider 413/429.
           RPC_DIAGNOSTIC_SPANS: 2000,5000,10000,20000,40000
         run: |
           test -n "$BSC_RPC_URL"
