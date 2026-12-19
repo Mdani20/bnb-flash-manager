@@ -21,7 +21,7 @@ async function rpc(method, params) {
   const text = await response.text();
   let payload = null;
   try { payload = JSON.parse(text); } catch {}
-  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\\s+/g, " ").slice(0, 180));
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\s+/g, " ").slice(0, 180));
   if (payload?.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload?.result;
 }
@@ -41,7 +41,7 @@ async function probe(market, safeBlock, span) {
     return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
   } catch (error) {
     const message = String(error?.message || error);
-    const http = message.match(/HTTP (\\d{3})/);
+    const http = message.match(/HTTP (\d{3})/);
     return {
       spanRequested: span, fromBlock, toBlock,
       status: "error", httpStatus: http ? Number(http[1]) : null,
@@ -85,5 +85,5 @@ const report = {
   note: "At most five sequential eth_getLogs probes against one verified market. Stops on provider authorization, payload, or throttling errors. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\\n");
+await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));
