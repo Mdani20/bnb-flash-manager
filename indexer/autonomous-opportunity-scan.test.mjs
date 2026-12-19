@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad, scanAutonomousOpportunityBatch
+  buildLiquidationPairs, buildSwapPaths, encodeFlashLiquidateCalldata, minimumProfitRawFromUsdWad, rankOpportunityResults, scanAutonomousOpportunityBatch
 } from "./autonomous-opportunity-scan.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { encodePancakeFlashLiquidateCalldata, requiredPancakeV2Repayment } from "./pancake-flashswap-adapter.js";
@@ -108,4 +108,12 @@ test("autonomous scan stays inactive when executor configuration is absent", asy
   assert.equal(result.status, "not_configured");
   assert.equal(result.execution, "disabled");
   assert.deepEqual(result.results, []);
+});
+test("ranks screened candidates by net profit and keeps rejected entries last", () => {
+  const low = { status: "screened_profitable", netProfitUsdWad: "100", borrower: b };
+  const high = { status: "screened_profitable", netProfitUsdWad: "900", borrower: a };
+  const notProfitable = { status: "screened_not_profitable", netProfitUsdWad: "-50", borrower: c };
+  const rejected = { status: "rejected", borrower: d };
+  assert.deepEqual(rankOpportunityResults([low, rejected, notProfitable, high]), [high, low, notProfitable, rejected]);
+  assert.deepEqual(rankOpportunityResults([low, high]), [high, low]);
 });
