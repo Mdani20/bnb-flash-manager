@@ -1,0 +1,40 @@
+name: Bounded Venus RPC range diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify archive RPC and discover market boundary
+        env:
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          FINALITY_BLOCKS: "30"
+        run: |
+          test -n "$BSC_RPC_URL"
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+      - name: Run bounded range probes (maximum five requests)
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-rpc-range-diagnostic-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
