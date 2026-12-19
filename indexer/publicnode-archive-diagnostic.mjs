@@ -25,6 +25,7 @@ async function rpc(method, params, extraHeaders = {}) {
     const error = new Error("RPC request rejected");
     error.httpStatus = response.status;
     error.rpcCode = payload?.error?.code ?? null;
+    error.rpcMessage = String(payload?.error?.message ?? "").replaceAll(token, "[REDACTED]").slice(0, 180);
     throw error;
   }
   if (!payload || !Object.hasOwn(payload, "result")) throw new Error("RPC response omitted result");
@@ -72,7 +73,8 @@ for (const [name, headers] of transports) {
     report.credentialAttempts.push({
       transport: name,
       httpStatus: error.httpStatus ?? null,
-      rpcCode: error.rpcCode ?? null
+      rpcCode: error.rpcCode ?? null,
+      rpcMessage: error.rpcMessage ?? null
     });
   }
 }
@@ -100,7 +102,8 @@ try {
   report.historicalLogs = {
     status: "error",
     httpStatus: error.httpStatus ?? null,
-    rpcCode: error.rpcCode ?? null
+    rpcCode: error.rpcCode ?? null,
+    rpcMessage: error.rpcMessage ?? null
   };
 }
 
