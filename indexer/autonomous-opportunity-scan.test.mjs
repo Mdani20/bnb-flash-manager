@@ -12,6 +12,7 @@ const c = "0x3333333333333333333333333333333333333333";
 const d = "0x4444444444444444444444444444444444444444";
 const e = "0x5555555555555555555555555555555555555555";
 const fToken = "0x6666666666666666666666666666666666666666";
+const g = "0x7777777777777777777777777777777777777777";
 
 test("builds only distinct positive debt/collateral market pairs", () => {
   const pairs = buildLiquidationPairs([
@@ -120,7 +121,7 @@ test("opportunity scan resumes at the exact next router/path/pair without skips 
     executor: a,
     executorCaller: b,
     allowedRouters: [c, d],
-    bridgeTokens: [fToken],
+    bridgeTokens: [g],
     maxFeePerGasWei: "1",
     maxChecks: 3,
     readers: {
@@ -159,7 +160,7 @@ test("opportunity scan marks exact-budget final route complete without a redunda
     executor: a,
     executorCaller: b,
     allowedRouters: [c, d],
-    bridgeTokens: [fToken],
+    bridgeTokens: [g],
     maxFeePerGasWei: "1",
     maxChecks: 8,
     readers: {
