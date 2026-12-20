@@ -2,6 +2,11 @@ name: PublicNode Venus early-history coverage scan
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/publicnode-venus-early-history-scan.yml
   push:
     branches:
       - research/venus-early-history-scan
