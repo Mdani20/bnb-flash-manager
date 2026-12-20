@@ -54,7 +54,7 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
     calls.push(filter);
     const start = Number(BigInt(filter.fromBlock));
     const end = Number(BigInt(filter.toBlock));
-    if (end - start > 1) throw new Error("block range too large");
+    if (end - start > 1) throw new Error("query exceeds max results 20000, retry with the range " + start + "-" + end);
     return [];
   };
   const result = await scanMarketRange(rpc, market, 2, 5);
