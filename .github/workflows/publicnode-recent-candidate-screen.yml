@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/publicnode-recent-candidate-screen.yml
       - indexer/historical-backfill.mjs
+      - indexer/vtoken-events.js
 
 permissions:
   contents: read
