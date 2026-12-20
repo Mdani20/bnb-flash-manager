@@ -112,17 +112,16 @@ jobs:
           const maxBlocksPerMarket = 20000;
           const checkpointPath = "artifacts/checkpoints/venus-core.json";
           await (await import("node:fs/promises")).mkdir("artifacts/checkpoints", { recursive: true });
-          for (const market of manifest.markets) {
-            const report = await runHistoricalBackfill({
-              rpc,
-              manifest: { chainId: 56, markets: [market] },
-              checkpointPath,
-              chunkBlocks: 2000,
-              maxBlocksPerMarket,
-              safeBlock: manifest.pinnedBlock
-            });
-            const item = report.markets[0];
-            marketReports.push(item);
+          const backfill = await runHistoricalBackfill({
+            rpc,
+            manifest,
+            checkpointPath,
+            chunkBlocks: 2000,
+            maxBlocksPerMarket,
+            safeBlock: manifest.pinnedBlock
+          });
+          marketReports.push(...backfill.markets);
+          for (const item of marketReports) {
             for (const chunk of item.chunks) for (const account of chunk.candidates) candidateSet.add(account);
           }
 
