@@ -53,6 +53,33 @@ jobs:
         run: |
           printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
+      - name: Run one authenticated read-only Preview cycle
+        env:
+          PREVIEW_URL: https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev
+          ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail-with-body \
+            --retry 2 --retry-delay 2 \
+            --request POST "$PREVIEW_URL/run-cycle" \
+            --header "Authorization: Bearer $ADMIN_TOKEN" \
+            --header "Content-Type: application/json")"
+          printf '%s\n' "$response" > preview-cycle-result.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync("preview-cycle-result.json", "utf8"));
+            if (r.status !== "autonomous_opportunity_scan_cycle") throw new Error("Preview cycle did not complete");
+            if (!["indexed", "caught_up"].includes(r.indexing?.status)) throw new Error("Indexer did not reach a valid state: " + JSON.stringify(r.indexing));
+            if (Number(r.indexing?.markets || 0) < 1) throw new Error("No Venus Core markets were read");
+            if (!["scanned", "no_candidates"].includes(r.health?.status)) throw new Error("Health scan did not complete: " + JSON.stringify(r.health));
+            console.log(JSON.stringify({
+              status: r.status,
+              indexing: r.indexing,
+              health: r.health,
+              opportunities: r.opportunities,
+              execution: r.execution
+            }, null, 2));
+          '
       - name: Save verified historical manifest
         uses: actions/upload-artifact@v4
         with:
