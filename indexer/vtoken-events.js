@@ -12,9 +12,10 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const WORD = /^[0-9a-fA-F]{64}$/;
 const TOPIC = /^0x[0-9a-fA-F]{64}$/;
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
-// Venus Core VToken logs: Mint=3 words, Redeem=4 (includes totalSupply),
-// Borrow=4, RepayBorrow=5. Transfer stores its amount in data and accounts in topics.
-const EVENT_WORDS = Object.freeze({ Mint: 3, Redeem: 4, Borrow: 4, RepayBorrow: 5, Transfer: 1 });
+// Venus Core VToken logs: Mint and Redeem each encode the account plus
+// three uint256 values (including totalSupply); Borrow=4, RepayBorrow=5.
+// Transfer stores its amount in data and accounts in indexed topics.
+const EVENT_WORDS = Object.freeze({ Mint: 4, Redeem: 4, Borrow: 4, RepayBorrow: 5, Transfer: 1 });
 
 export function decodeVTokenEventAccount(log, eventName) {
   if (!EVENT_WORDS[eventName] || typeof log?.data !== "string" || !log.data.startsWith("0x")) return null;
