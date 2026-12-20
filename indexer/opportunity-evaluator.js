@@ -108,6 +108,15 @@ function priceToUsdWad(amountRaw, priceMantissa) {
   return amountRaw * priceMantissa / WAD;
 }
 
+// A zero/omitted cap means no arbitrary USD notional ceiling. Actual repay
+// remains bounded by Venus close factor, borrower debt/collateral and live
+// flash-liquidity checks performed earlier in this evaluator.
+export function isWithinOptionalRepayCap(repayUsdWad, maxRepayUsdWad = "0") {
+  const repay = uint(repayUsdWad, "Repay notional");
+  const cap = uint(maxRepayUsdWad ?? "0", "Maximum repay USD");
+  return cap === 0n || repay <= cap;
+}
+
 /**
  * Screen one borrower/borrow-market/collateral-market pair.
  *
@@ -277,9 +286,8 @@ export function screenVerifiedCoreOpportunity({
     if (gasLimit === 0n || maxFeePerGas === 0n || nativePrice === 0n) reject("Gas limit, gas price and native price must be positive");
 
     const minimumProfit = uint(minimumProfitUsdWad, "Minimum profit");
-    const maxRepayUsd = uint(maxRepayUsdWad, "Maximum repay USD");
     const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
-    if (maxRepayUsd > 0n && repayUsdWad > maxRepayUsd) reject("Repay notional exceeds configured maximum USD amount");
+    if (!isWithinOptionalRepayCap(repayUsdWad, maxRepayUsdWad)) reject("Repay notional exceeds the optional configured USD cap");
     if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
 
     const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
