@@ -124,6 +124,49 @@ test("resumed backfill preserves candidates from already-checkpointed chunks", a
   }
 });
 
+test("bounded backfill resumes at the next block and advances coverage without rescanning", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-bounded-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const scannedRanges = [];
+  try {
+    const rpc = async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") {
+        scannedRanges.push([Number(BigInt(params[0].fromBlock)), Number(BigInt(params[0].toBlock))]);
+        return [];
+      }
+      throw new Error("unexpected method " + method);
+    };
+    const first = await runHistoricalBackfill({
+      rpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, maxBlocksPerMarket: 3, safeBlock: 8
+    });
+    assert.equal(first.coverageComplete, false);
+    assert.equal(first.markets[0].indexedThrough, 4);
+    assert.equal(first.markets[0].nextBlock, 5);
+    assert.equal(first.markets[0].complete, false);
+
+    const second = await runHistoricalBackfill({
+      rpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, maxBlocksPerMarket: 3, safeBlock: 8
+    });
+    assert.equal(second.coverageComplete, false);
+    assert.equal(second.markets[0].indexedThrough, 7);
+    assert.equal(second.markets[0].nextBlock, 8);
+
+    const third = await runHistoricalBackfill({
+      rpc, manifest: { chainId: 56, markets: [market] },
+      checkpointPath, chunkBlocks: 2, maxBlocksPerMarket: 3, safeBlock: 8
+    });
+    assert.equal(third.coverageComplete, true);
+    assert.equal(third.markets[0].indexedThrough, 8);
+    assert.equal(third.markets[0].nextBlock, null);
+    assert.deepEqual(scannedRanges, [[2, 3], [4, 4], [5, 6], [7, 7], [8, 8]]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("checkpoint refuses a changed deployment manifest", async () => {
   const directory = await mkdtemp(join(tmpdir(), "venus-backfill-manifest-"));
   const checkpointPath = join(directory, "checkpoint.json");

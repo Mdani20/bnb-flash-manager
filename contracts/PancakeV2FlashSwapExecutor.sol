@@ -272,7 +272,11 @@ contract PancakeV2FlashSwapExecutor {
         uint256 vAfter = p.collateralMarket.balanceOf(address(this));
         uint256 seized = vAfter - vBefore;
         if (seized == 0) revert NoCollateralSeized();
-        if (seized != expectedSeizeTokens) revert LiquidationMismatch();
+        // Venus Liquidator may route the protocol's treasury share away from this executor.
+        // The Comptroller preflight quote is gross seizure; the executor must redeem only
+        // the actual net vTokens received. Reject over-seizure, but do not reject a smaller
+        // legitimate net amount after treasury deduction. The final minProfit gate remains.
+        if (seized > expectedSeizeTokens) revert LiquidationMismatch();
         uint256 cBefore = IERC20Flash(collateralToken).balanceOf(address(this));
         uint256 redeemError = p.collateralMarket.redeem(seized);
         if (redeemError != 0) revert RedeemFailed(redeemError);

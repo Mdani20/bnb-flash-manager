@@ -249,13 +249,22 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         require(vDebt.debts(BORROWER)==1_000,"PARTIAL_DEBT_ATOMIC_ROLLBACK");
     }
 
-    function testRejectsSeizureDifferentFromVenusPreflightQuote() public {
-        liquidator.setLiquidationBehavior(99,10_000);
+    function testAcceptsNetSeizureBelowGrossPreflightQuoteAfterTreasuryShare() public {
+        // Comptroller quote is gross 100 vTokens; model 5 vTokens routed to treasury.
+        liquidator.setLiquidationBehavior(95,10_000);
+        executor.flashLiquidate(address(factory),_params(1_100,100));
+        require(vDebt.debts(BORROWER)==0,"BORROWER_DEBT");
+        require(vCollateral.balanceOf(address(executor))==0,"NET_COLLATERAL_REDEEMED");
+        require(debt.balanceOf(address(executor))==197,"PROFIT_GATE");
+    }
+
+    function testRejectsSeizureAboveGrossVenusPreflightQuote() public {
+        liquidator.setLiquidationBehavior(101,10_000);
         (bool ok,)=address(executor).call(abi.encodeWithSelector(
             executor.flashLiquidate.selector,address(factory),_params(1_100,100)
         ));
-        require(!ok,"SEIZE_MISMATCH_MUST_REVERT");
-        require(vCollateral.balanceOf(address(executor))==0,"SEIZE_MISMATCH_ROLLBACK");
+        require(!ok,"OVER_SEIZURE_MUST_REVERT");
+        require(vCollateral.balanceOf(address(executor))==0,"OVER_SEIZURE_ROLLBACK");
     }
 
     function testRejectsInsufficientCollateralBeforePairSwap() public {

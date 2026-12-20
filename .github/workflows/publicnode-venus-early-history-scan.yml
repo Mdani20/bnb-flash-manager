@@ -1,0 +1,192 @@
+name: PublicNode Venus early-history coverage scan
+# Re-run the pinned-block health check on push to refresh early-history candidates against the latest finalized chain state.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - test/publicnode-token-path-auth-clean
+    paths:
+      - .github/workflows/publicnode-venus-early-history-scan.yml
+  push:
+    branches:
+      - research/venus-early-history-scan
+    paths:
+      - .github/workflows/publicnode-venus-early-history-scan.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venus-early-history-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  early-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/venus-early-history-scan
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate read-only backfill modules
+        run: |
+          node --check indexer/discover-market-start-blocks.mjs
+          node --check indexer/historical-backfill.mjs
+          node --check indexer/scan-candidate-health.mjs
+          node --check indexer/vtoken-events.js
+          node --test indexer/historical-backfill.test.mjs indexer/scan-candidate-health.test.mjs
+      - name: Discover verified market deployments
+        env:
+          ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+          FINALITY_BLOCKS: "30"
+        run: |
+          test -n "$ALLNODES_PUBLICNODE_TOKEN"
+          mkdir -p artifacts
+          node --input-type=module > artifacts/venus-market-deployment-manifest.json <<'NODE'
+          const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
+          const endpoint = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
+          process.env.BSC_ARCHIVE_RPC_URL = endpoint;
+          process.env.BSC_RPC_URL = endpoint;
+          process.env.BSC_RPC_URLS = endpoint;
+          await import("./indexer/discover-market-start-blocks.mjs");
+          NODE
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
+            if (m.status !== "verified" || m.chainId !== 56 || !Number.isSafeInteger(m.pinnedBlock) || !Array.isArray(m.markets) || m.markets.length !== 55) {
+              throw new Error("Expected a verified BNB Core manifest containing exactly 55 markets");
+            }
+            if (m.markets.some(x => !Number.isSafeInteger(x.deploymentBlock) || x.deploymentBlock < 1 || x.deploymentBlock > m.pinnedBlock)) {
+              throw new Error("Invalid deployment boundary in manifest");
+            }
+          '
+      - name: Restore resumable historical checkpoints
+        uses: actions/cache/restore@v4
+        with:
+          path: artifacts/checkpoints
+          key: venus-core-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            venus-core-history-${{ github.head_ref || github.ref_name }}-
+
+      - name: Scan historical coverage in bounded resumable batches
+        env:
+          ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from "node:fs/promises";
+          import { createHash } from "node:crypto";
+          import { runHistoricalBackfill } from "./indexer/historical-backfill.mjs";
+          import { scanCandidatesAtBlock } from "./indexer/scan-candidate-health.mjs";
+
+          const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
+          if (!token) throw new Error("ALLNODES_PUBLICNODE_TOKEN is required");
+          const rpcUrl = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
+          let id = 0;
+          async function rpc(method, params) {
+            const response = await fetch(rpcUrl, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw new Error("RPC HTTP " + response.status);
+            const payload = await response.json();
+            if (payload.error) {
+              const message = String(payload.error.message || "RPC error")
+                .replaceAll(token, "[REDACTED]")
+                .replaceAll(encodeURIComponent(token), "[REDACTED]");
+              throw new Error(method + " RPC " + payload.error.code + ": " + message);
+            }
+            if (!Object.hasOwn(payload, "result")) throw new Error(method + " omitted result");
+            return payload.result;
+          }
+
+          if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC is not BNB Chain");
+          const manifest = JSON.parse(await readFile("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          const marketReports = [];
+          const candidateSet = new Set();
+          const maxBlocksPerMarket = 20000;
+          const checkpointPath = "artifacts/checkpoints/venus-core.json";
+          await (await import("node:fs/promises")).mkdir("artifacts/checkpoints", { recursive: true });
+          const backfill = await runHistoricalBackfill({
+            rpc,
+            manifest,
+            checkpointPath,
+            chunkBlocks: 2000,
+            maxBlocksPerMarket,
+            safeBlock: manifest.pinnedBlock
+          });
+          marketReports.push(...backfill.markets);
+          for (const item of marketReports) {
+            for (const chunk of item.chunks) for (const account of chunk.candidates) candidateSet.add(account);
+          }
+
+          const allCandidates = [...candidateSet];
+          const selectedCandidates = allCandidates
+            .sort((a, b) => createHash("sha256").update(a).digest("hex").localeCompare(createHash("sha256").update(b).digest("hex")))
+            .slice(0, 500);
+          const health = await scanCandidatesAtBlock({
+            rpc,
+            candidates: selectedCandidates,
+            blockNumber: manifest.pinnedBlock,
+            concurrency: 2
+          });
+          const coverage = {
+            chainId: 56,
+            pinnedBlock: manifest.pinnedBlock,
+            marketCount: marketReports.length,
+            maxBlocksPerMarketPerRun: maxBlocksPerMarket,
+            coverageMode: "incremental-from-verified-deployment",
+            totalLogs: marketReports.reduce((n, m) => n + m.chunks.reduce((s, c) => s + c.logs, 0), 0),
+            uniqueEventParticipants: allCandidates.length,
+            completeMarkets: marketReports.filter(m => m.complete).length,
+            markets: marketReports.map(m => ({
+              address: m.address,
+              symbol: m.symbol,
+              deploymentBlock: m.deploymentBlock,
+              indexedFrom: m.indexedFrom,
+              indexedThrough: m.indexedThrough,
+              complete: m.complete,
+              chunks: m.chunks.length,
+              logs: m.chunks.reduce((n, c) => n + c.logs, 0),
+              candidateCount: m.candidateCountInScannedChunks
+            })),
+            scope: "incremental coverage from each verified deployment block through the pinned block; each run advances at most 20000 blocks per market, and completion is true only when indexedThrough reaches pinnedBlock"
+          };
+          const summary = {
+            ...coverage,
+            healthSampleLimit: 500,
+            healthSampled: health.scanned,
+            healthErrors: health.errors,
+            sampledAccountsWithDebt: health.accountsWithDebt,
+            sampledAccountsWithCollateral: health.accountsWithCollateral,
+            sampledShortfallAccounts: health.shortfallAccounts,
+            unsampledCandidates: Math.max(0, allCandidates.length - selectedCandidates.length),
+            actionableLiquidations: 0,
+            safety: "Read-only. No D1 writes, deployment, signing, transaction simulation, or transaction submission.",
+            checkpoint: "GitHub Actions cache stores completed chunks only; if cache is unavailable, coverage safely restarts rather than assuming missing history."
+          };
+          await writeFile("artifacts/venus-early-history-coverage.json", JSON.stringify(coverage, null, 2) + "\n");
+          await writeFile("artifacts/venus-early-history-health-sample.json", JSON.stringify(health, null, 2) + "\n");
+          await writeFile("artifacts/venus-early-history-summary.json", JSON.stringify(summary, null, 2) + "\n");
+          process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+          NODE
+      - name: Save resumable historical checkpoints
+        if: always() && hashFiles('artifacts/checkpoints/venus-core.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: artifacts/checkpoints
+          key: venus-core-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
+
+      - name: Upload historical coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-early-history-coverage-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
