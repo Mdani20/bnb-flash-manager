@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/drpc-bounded-venus-diagnostic
+      - test/publicnode-token-path-auth
     paths:
       - indexer/publicnode-archive-diagnostic.mjs
       - .github/workflows/venus-rpc-range-diagnostic.yml
