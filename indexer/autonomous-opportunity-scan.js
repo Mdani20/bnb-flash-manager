@@ -267,6 +267,9 @@ export async function scanAutonomousOpportunityBatch({
                 collateralMarket: pair.collateralMarket
               });
             } catch (error) {
+              // Cursor integrity errors must abort the batch; they are not
+              // candidate-level rejections and must never be swallowed here.
+              if (String(error?.message || error).startsWith("Stored opportunity continuation ")) throw error;
               results.push({
                 status: "rejected", verified: false, alertEligible: false, blockTag,
                 borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, router, swapPath: path,
