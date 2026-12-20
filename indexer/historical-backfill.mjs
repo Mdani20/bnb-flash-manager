@@ -100,7 +100,16 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
     const eventName = Object.entries(EVENT_TOPICS).find(([, value]) => value === topic)?.[0];
     if (!eventName || !validateVTokenEventLog(log, eventName)) {
       malformedLogs++;
-      throw new Error("Malformed or unknown matching log; refusing coverage for " + market.address);
+      const shape = {
+        eventName: eventName || "unrecognized-topic",
+        topic0: String(log?.topics?.[0] || "").toLowerCase(),
+        topicsLength: Array.isArray(log?.topics) ? log.topics.length : null,
+        dataBytes: typeof log?.data === "string" && log.data.startsWith("0x") ? (log.data.length - 2) / 2 : null,
+        transactionHashValid: /^0x[a-fA-F0-9]{64}$/.test(String(log?.transactionHash || "")),
+        blockNumberPresent: log?.blockNumber != null,
+        logIndexPresent: log?.logIndex != null
+      };
+      throw new Error("Malformed or unknown matching log; refusing coverage: " + JSON.stringify(shape));
     }
     const identity = String(log.transactionHash).toLowerCase() + ":" + String(BigInt(log.logIndex));
     if (seenLogs.has(identity)) continue;
