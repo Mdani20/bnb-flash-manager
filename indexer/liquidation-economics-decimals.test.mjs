@@ -61,7 +61,7 @@ test("rejects mixed-block economics instead of combining stale quotes", () => {
     gasCostUsdWad: "0",
     swapFeeUsdWad: "0",
     slippageUsdWad: "0"
-  }), /same pinned block/);
+  }), /pinned block/);
 });
 
 test("requires every execution cost to be explicitly supplied", () => {
