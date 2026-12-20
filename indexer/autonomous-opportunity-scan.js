@@ -280,6 +280,9 @@ export async function scanAutonomousOpportunityBatch({
       }
       if (!pairs.length) skippedPairs++;
     } catch (error) {
+      // A malformed saved cursor is a state-integrity failure, not a candidate
+      // rejection. Propagate it so the worker cannot mark this batch complete.
+      if (String(error?.message || error).startsWith("Stored opportunity continuation ")) throw error;
       results.push({
         status: "rejected", verified: false, alertEligible: false, blockTag,
         borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, rejections: [String(error?.message || error).slice(0, 400)]
