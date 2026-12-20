@@ -84,7 +84,12 @@ jobs:
             });
             if (!response.ok) throw new Error("RPC HTTP " + response.status);
             const payload = await response.json();
-            if (payload.error) throw new Error(method + " RPC error " + payload.error.code + ": " + payload.error.message);
+            if (payload.error) {
+              const safeMessage = String(payload.error.message || "RPC error")
+                .replaceAll(token, "[REDACTED]")
+                .replaceAll(encodeURIComponent(token), "[REDACTED]");
+              throw new Error(method + " RPC error " + payload.error.code + ": " + safeMessage);
+            }
             if (!Object.hasOwn(payload, "result")) throw new Error(method + " omitted result");
             return payload.result;
           }
@@ -132,9 +137,10 @@ jobs:
           process.stdout.write(JSON.stringify(summary, null, 2) + "\\n");
           NODE
       - name: Upload read-only discovery and candidate reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: authenticated-venus-readiness-${{ github.run_id }}
           path: artifacts/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
