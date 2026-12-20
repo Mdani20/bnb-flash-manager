@@ -178,3 +178,33 @@ test("opportunity scan marks exact-budget final route complete without a redunda
   assert.equal(result.completed, true);
   assert.equal(result.continuationCursor, null);
 });
+
+
+test("rejects malformed continuation cursors instead of silently restarting at index zero", async () => {
+  const base = {
+    rpc: async () => null, blockTag: "0x1234", candidates: [a],
+    executor: a, executorCaller: b, allowedRouters: [c, d],
+    readers: { readAccruedAccountPositions: async () => ({ positions: [
+      { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+      { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" }
+    ] }) },
+    screenCandidate: async () => ({ status: "screened_not_profitable" })
+  };
+  const cursor = { candidateIndex: 0, pairIndex: 0, pathIndex: 0, routerIndex: 0, candidates: [a], blockTag: "0x1234" };
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, candidateIndex: 9 } }),
+    /malformed or does not match/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, pairIndex: 9 } }),
+    /pairIndex is outside/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, routerIndex: 2 } }),
+    /routerIndex is outside/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, blockTag: "0x9999" } }),
+    /malformed or does not match/
+  );
+});
