@@ -20,18 +20,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate discovery script
-        run: node --check indexer/discover-market-start-blocks.mjs
+      - name: Validate discovery and scan scripts
+        run: |
+          node --check indexer/discover-market-start-blocks.mjs
+          node --check indexer/historical-backfill.mjs
+          node --check indexer/scan-candidate-health.mjs
       - name: Discover and verify BNB Core deployment boundaries
         env:
-          BSC_ARCHIVE_RPC_URL: https://bsc-rpc.publicnode.com/${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
-          BSC_RPC_URL: https://bsc-rpc.publicnode.com/${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
-          BSC_RPC_URLS: https://bsc-rpc.publicnode.com/${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+          ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
           FINALITY_BLOCKS: "30"
         run: |
-          test -n "$BSC_ARCHIVE_RPC_URL"
+          test -n "$ALLNODES_PUBLICNODE_TOKEN"
           mkdir -p artifacts
-          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > artifacts/venus-market-deployment-manifest.json
+          node --input-type=module <<'NODE' > artifacts/venus-market-deployment-manifest.json
+          const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
+          const endpoint = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
+          process.env.BSC_ARCHIVE_RPC_URL = endpoint;
+          process.env.BSC_RPC_URL = endpoint;
+          process.env.BSC_RPC_URLS = endpoint;
+          await import("./indexer/discover-market-start-blocks.mjs");
+          NODE
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             const report = JSON.parse(readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
@@ -54,10 +62,79 @@ jobs:
               "Read-only artifact only. No D1 writes, Production changes, or transactions."
             ].join("\\n") + "\\n");
           ' >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload verified deployment manifest
+      - name: Run bounded historical backfill and fixed-block candidate health scan
+        env:
+          ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from "node:fs/promises";
+          import { runHistoricalBackfill } from "./indexer/historical-backfill.mjs";
+          import { scanCandidatesAtBlock } from "./indexer/scan-candidate-health.mjs";
+
+          const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
+          if (!token) throw new Error("ALLNODES_PUBLICNODE_TOKEN is required");
+          const rpcUrl = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
+          let requestId = 0;
+          async function rpc(method, params) {
+            const response = await fetch(rpcUrl, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw new Error("RPC HTTP " + response.status);
+            const payload = await response.json();
+            if (payload.error) throw new Error(method + " RPC error " + payload.error.code + ": " + payload.error.message);
+            if (!Object.hasOwn(payload, "result")) throw new Error(method + " omitted result");
+            return payload.result;
+          }
+
+          const manifest = JSON.parse(await readFile("artifacts/venus-market-deployment-manifest.json", "utf8"));
+          if (manifest.status !== "verified" || manifest.chainId !== 56 || !Number.isSafeInteger(manifest.pinnedBlock)) {
+            throw new Error("Verified pinned deployment manifest is required");
+          }
+          const knownMarket = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
+          const market = manifest.markets.find(x => x.address.toLowerCase() === knownMarket) ?? manifest.markets[0];
+          const safeBlock = Math.min(manifest.pinnedBlock, market.deploymentBlock + 99);
+          const backfill = await runHistoricalBackfill({
+            rpc,
+            manifest: { chainId: 56, markets: [market] },
+            checkpointPath: "artifacts/bounded-backfill-checkpoint.json",
+            chunkBlocks: 100,
+            safeBlock
+          });
+          await writeFile("artifacts/bounded-historical-backfill-report.json", JSON.stringify(backfill, null, 2) + "\\n");
+
+          const candidates = backfill.markets.flatMap(item => item.chunks.flatMap(chunk => chunk.candidates));
+          const health = await scanCandidatesAtBlock({
+            rpc,
+            candidates,
+            blockNumber: manifest.pinnedBlock,
+            concurrency: 2
+          });
+          await writeFile("artifacts/fixed-block-candidate-health-report.json", JSON.stringify(health, null, 2) + "\\n");
+
+          const summary = {
+            chainId: 56,
+            historicalMarket: market.address,
+            historicalRange: { fromBlock: market.deploymentBlock, toBlock: safeBlock },
+            historicalLogs: backfill.markets.reduce((n, item) => n + item.chunks.reduce((m, chunk) => m + chunk.logs, 0), 0),
+            uniqueEventCandidates: candidates.length,
+            evaluatedAtBlock: manifest.pinnedBlock,
+            accountsScanned: health.scanned,
+            scanErrors: health.errors,
+            accountsWithDebt: health.accountsWithDebt,
+            accountsWithCollateral: health.accountsWithCollateral,
+            shortfallAccounts: health.shortfallAccounts,
+            scope: "one-market, 100-block historical sample only; not protocol-wide coverage or execution authorization"
+          };
+          await writeFile("artifacts/bounded-readiness-summary.json", JSON.stringify(summary, null, 2) + "\\n");
+          process.stdout.write(JSON.stringify(summary, null, 2) + "\\n");
+          NODE
+      - name: Upload read-only discovery and candidate reports
         uses: actions/upload-artifact@v4
         with:
-          name: authenticated-venus-market-deployment-manifest-${{ github.run_id }}
-          path: artifacts/venus-market-deployment-manifest.json
+          name: authenticated-venus-readiness-${{ github.run_id }}
+          path: artifacts/
           if-no-files-found: error
           retention-days: 14
