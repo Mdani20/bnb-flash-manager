@@ -200,6 +200,10 @@ test("rejects malformed continuation cursors instead of silently restarting at i
     /pairIndex is outside/
   );
   await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, pathIndex: 9 } }),
+    /pathIndex is outside/
+  );
+  await assert.rejects(
     scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, routerIndex: 2 } }),
     /routerIndex is outside/
   );
