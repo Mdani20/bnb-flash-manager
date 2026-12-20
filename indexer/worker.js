@@ -36,7 +36,7 @@ export async function rpc(env, method, params) {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
       });
       if (!response.ok) {
-        const error = "RPC HTTP " + response.status;
+        const error = String(method).slice(0, 80) + ": RPC HTTP " + response.status;
         failures.push(error);
         if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
         if (endpoints.length > 1) continue;
@@ -45,7 +45,7 @@ export async function rpc(env, method, params) {
       const payload = await response.json();
       if (payload.error) {
         const message = String(payload.error.message || "RPC error").slice(0, 240);
-        failures.push("RPC error: " + message);
+        failures.push(String(method).slice(0, 80) + ": RPC error: " + message);
         // Only provider/transient failures should rotate to another endpoint.
         // Reverts, invalid params, and unavailable historical state are deterministic.
         if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
@@ -60,7 +60,7 @@ export async function rpc(env, method, params) {
       if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
-  throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
+  throw new Error("All configured BNB RPC endpoints failed for " + String(method).slice(0, 80) + ": " + failures.join(" | "));
 }
 
 function nativeMarketsFromEnv(env) {
