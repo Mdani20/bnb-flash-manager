@@ -7,6 +7,7 @@ on:
       - test/publicnode-token-path-auth-clean
     paths:
       - .github/workflows/publicnode-recent-candidate-screen.yml
+      - indexer/historical-backfill.mjs
 
 permissions:
   contents: read
