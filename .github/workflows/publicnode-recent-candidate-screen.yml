@@ -134,10 +134,10 @@ jobs:
             actionableLiquidations: 0,
             note: "Shortfall is only a screening signal. No repay/seize profitability proof, executor authorization, transaction simulation, signing or submission."
           };
-          await writeFile("artifacts/recent-window-candidate-discovery.json", JSON.stringify(discovery, null, 2) + "\\n");
-          await writeFile("artifacts/recent-window-candidate-health.json", JSON.stringify(health, null, 2) + "\\n");
-          await writeFile("artifacts/recent-window-candidate-summary.json", JSON.stringify(summary, null, 2) + "\\n");
-          process.stdout.write(JSON.stringify(summary, null, 2) + "\\n");
+          await writeFile("artifacts/recent-window-candidate-discovery.json", JSON.stringify(discovery, null, 2) + "\n");
+          await writeFile("artifacts/recent-window-candidate-health.json", JSON.stringify(health, null, 2) + "\n");
+          await writeFile("artifacts/recent-window-candidate-summary.json", JSON.stringify(summary, null, 2) + "\n");
+          process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
           NODE
       - name: Upload read-only candidate screening reports
         if: always()
