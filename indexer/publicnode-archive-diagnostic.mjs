@@ -4,16 +4,20 @@ const endpoint = process.env.BSC_RPC_URL;
 const token = process.env.PUBLICNODE_TOKEN;
 if (!endpoint || !token) throw new Error("BSC_RPC_URL and ALLNODES_PUBLICNODE_TOKEN are required");
 const parsed = new URL(endpoint);
-if (parsed.protocol !== "https:" || parsed.hostname !== "bsc-rpc.publicnode.com" || parsed.search) {
+if (parsed.protocol !== "https:" || parsed.hostname !== "bsc-rpc.publicnode.com" || parsed.search || parsed.username || parsed.password || parsed.pathname !== "/") {
   throw new Error("RPC endpoint must be the clean HTTPS PublicNode BNB endpoint");
 }
 
 const market = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
 const deploymentBlock = 2472670;
 const hex = value => "0x" + BigInt(value).toString(16);
+const redact = value => String(value ?? "")
+  .replaceAll(token, "[REDACTED]")
+  .replaceAll(encodeURIComponent(token), "[REDACTED]")
+  .slice(0, 180);
 
-async function rpc(method, params, extraHeaders = {}) {
-  const response = await fetch(endpoint, {
+async function rpc(method, params, requestUrl = endpoint, extraHeaders = {}) {
+  const response = await fetch(requestUrl, {
     method: "POST",
     headers: { "content-type": "application/json", ...extraHeaders },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -25,12 +29,20 @@ async function rpc(method, params, extraHeaders = {}) {
     const error = new Error("RPC request rejected");
     error.httpStatus = response.status;
     error.rpcCode = payload?.error?.code ?? null;
-    error.rpcMessage = String(payload?.error?.message ?? "").replaceAll(token, "[REDACTED]").slice(0, 180);
+    error.rpcMessage = redact(payload?.error?.message);
     throw error;
   }
   if (!payload || !Object.hasOwn(payload, "result")) throw new Error("RPC response omitted result");
   return payload.result;
 }
+
+const pathUrl = new URL(endpoint);
+pathUrl.pathname = `${pathUrl.pathname.replace(/\\/$/, "")}/${encodeURIComponent(token)}`;
+const transports = [
+  { name: "authorization-bearer", url: endpoint, headers: { authorization: "Bearer " + token } },
+  { name: "x-api-key", url: endpoint, headers: { "x-api-key": token } },
+  { name: "token-in-url-path", url: pathUrl.toString(), headers: {} }
+];
 
 const report = {
   mode: "bounded-read-only-publicnode-archive-auth-probe",
@@ -53,41 +65,34 @@ if (!historicalBlock?.number || BigInt(historicalBlock.number) !== BigInt(deploy
   throw new Error("Historical block lookup failed");
 }
 
-const transports = [
-  ["authorization-bearer", { authorization: "Bearer " + token }],
-  ["x-api-key", { "x-api-key": token }]
-];
-
 let accepted = null;
 let historicalCode = null;
-for (const [name, headers] of transports) {
+for (const transport of transports) {
   try {
-    const code = await rpc("eth_getCode", [market, hex(deploymentBlock)], headers);
+    const code = await rpc("eth_getCode", [market, hex(deploymentBlock)], transport.url, transport.headers);
     if (typeof code !== "string" || !/^0x[0-9a-f]+$/i.test(code) || /^0x0*$/i.test(code)) {
       throw new Error("Historical contract code was empty or malformed");
     }
-    accepted = name;
+    accepted = transport;
     historicalCode = code;
     break;
   } catch (error) {
     report.credentialAttempts.push({
-      transport: name,
+      transport: transport.name,
       httpStatus: error.httpStatus ?? null,
       rpcCode: error.rpcCode ?? null,
-      rpcMessage: error.rpcMessage ?? null
+      rpcMessage: redact(error.rpcMessage)
     });
   }
 }
 
 if (accepted) {
-  const previousCode = await rpc("eth_getCode", [market, hex(deploymentBlock - 1)], transports.find(x => x[0] === accepted)[1]);
+  const previousCode = await rpc("eth_getCode", [market, hex(deploymentBlock - 1)], accepted.url, accepted.headers);
   if (!/^0x0*$/i.test(previousCode)) throw new Error("Contract code unexpectedly exists before the verified deployment block");
   report.archiveAccess = "verified";
-  report.acceptedCredentialTransport = accepted;
+  report.acceptedCredentialTransport = accepted.name;
   report.contractCodeBytes = (historicalCode.length - 2) / 2;
   report.codeAbsentAtPreviousBlock = true;
-} else {
-  report.archiveAccess = "not-verified";
 }
 
 try {
@@ -103,11 +108,11 @@ try {
     status: "error",
     httpStatus: error.httpStatus ?? null,
     rpcCode: error.rpcCode ?? null,
-    rpcMessage: error.rpcMessage ?? null
+    rpcMessage: redact(error.rpcMessage)
   };
 }
 
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/venus-publicnode-archive-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
+await writeFile("artifacts/venus-publicnode-archive-diagnostic.json", JSON.stringify(report, null, 2) + "\\n");
 console.log(JSON.stringify(report, null, 2));
-if (!accepted) throw new Error("Neither tested token header unlocked historical eth_getCode; credential value was never logged");
+if (!accepted) throw new Error("No tested token transport unlocked historical eth_getCode; credential value was never logged");
