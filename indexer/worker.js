@@ -477,12 +477,12 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
         !/^0x[a-f0-9]{40}$/.test(router)) continue;
     const fundingMode = String(item.fundingMode || "venus_flashloan");
     const pairToken = String(item.pairToken || "").toLowerCase();
-    const id = [blockNumber, fundingMode, pairToken, borrower, borrowedMarket, collateralMarket, router, path.join(",")].join(":");
+    const id = [scanBlockNumber, fundingMode, pairToken, borrower, borrowedMarket, collateralMarket, router, path.join(",")].join(":");
     statements.push(env.DB.prepare(
       "INSERT INTO indexed_opportunity_checks(id,block_number,borrower,borrowed_market,collateral_market,router,swap_path,status,net_profit_usd_wad,result_json,scanned_at) " +
       "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,net_profit_usd_wad=excluded.net_profit_usd_wad,result_json=excluded.result_json,scanned_at=excluded.scanned_at"
     ).bind(
-      id, blockNumber, borrower, borrowedMarket, collateralMarket, router,
+      id, scanBlockNumber, borrower, borrowedMarket, collateralMarket, router,
       JSON.stringify(path), String(item.status || "rejected"),
       item.netProfitUsdWad == null ? null : String(item.netProfitUsdWad),
       JSON.stringify(item), now
