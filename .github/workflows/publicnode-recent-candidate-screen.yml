@@ -18,7 +18,7 @@ permissions:
 jobs:
   screen:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,7 +83,7 @@ jobs:
           const marketAddresses = await getCoreMarketAddressesFromComptroller({ rpc, comptroller: COMPTROLLER, blockTag });
           if (!marketAddresses.length || marketAddresses.length > 200) throw new Error("Unexpected Core market count");
 
-          const windowBlocks = 20000;
+          const windowBlocks = 50000;
           const fromBlock = Math.max(1, safeBlock - windowBlocks + 1);
           const marketReports = [];
           const candidateSet = new Set();
@@ -100,7 +100,7 @@ jobs:
           }
 
           const allCandidates = [...candidateSet].sort();
-          const maxCandidates = 200;
+          const maxCandidates = 500;
           const selectedCandidates = allCandidates.slice(0, maxCandidates);
           const health = await scanCandidatesAtBlock({
             rpc,
