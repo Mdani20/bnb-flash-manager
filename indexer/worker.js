@@ -407,10 +407,24 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   } catch {
     continuation = null;
   }
-  const reusable = continuation && Number.isSafeInteger(continuation.blockNumber) &&
-    Array.isArray(continuation.candidates) && continuation.candidates.length > 0 &&
-    continuation.blockNumber <= blockNumber &&
-    continuation.cursor && typeof continuation.cursor === "object";
+  const cursor = continuation?.cursor;
+  const validIndex = value => Number.isSafeInteger(value) && value >= 0;
+  const candidatesValid = Array.isArray(continuation?.candidates) &&
+    continuation.candidates.length > 0 &&
+    continuation.candidates.every(address => typeof address === "string" && /^0x[a-f0-9]{40}$/.test(address)) &&
+    new Set(continuation.candidates).size === continuation.candidates.length;
+  const cursorValid = cursor && typeof cursor === "object" && !Array.isArray(cursor) &&
+    validIndex(cursor.candidateIndex) && validIndex(cursor.pairIndex) &&
+    validIndex(cursor.pathIndex) && validIndex(cursor.routerIndex) &&
+    cursor.blockTag === ("0x" + Number(continuation?.blockNumber).toString(16)) &&
+    Array.isArray(cursor.candidates) &&
+    cursor.candidates.length === continuation?.candidates?.length &&
+    cursor.candidates.every((address, index) => address === continuation.candidates[index]);
+  const reusable = Number.isSafeInteger(continuation?.blockNumber) &&
+    continuation.blockNumber >= 0 && continuation.blockNumber <= blockNumber &&
+    candidatesValid && validIndex(continuation.offset) &&
+    validIndex(continuation.nextOffset) && continuation.nextOffset >= continuation.offset &&
+    cursorValid && cursor.candidateIndex < continuation.candidates.length;
   if (!reusable && !total) {
     await setState(env.DB, "opportunity_scan_offset", 0);
     await setState(env.DB, "opportunity_scan_continuation", "");
