@@ -563,6 +563,9 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
     const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
       ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
       : { status: "no_health_block", checked: 0, execution: "disabled" };
+    await setState(env.DB, "last_cycle_success_at", new Date().toISOString());
+    await setState(env.DB, "last_cycle_error", "");
+    await setState(env.DB, "last_cycle_error_at", "");
     return {
       status: "autonomous_opportunity_scan_cycle",
       indexing,
@@ -572,6 +575,19 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
       nextHealthScanOffset: window.nextOffset,
       execution: "disabled"
     };
+  } catch (error) {
+    // Persist a bounded, URL-redacted failure diagnostic without advancing
+    // the indexing cursor. The original error is still rethrown for telemetry.
+    const message = String(error?.message || error)
+      .replace(/https?:\/\/\S+/gi, "[redacted-url]")
+      .slice(0, 400);
+    try {
+      await setState(env.DB, "last_cycle_error", message);
+      await setState(env.DB, "last_cycle_error_at", new Date().toISOString());
+    } catch {
+      // Preserve the original cycle failure if diagnostic persistence fails.
+    }
+    throw error;
   } finally {
     await releaseScheduledCycleLock(env.DB, leaseUntil);
   }
