@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
+import { DEFAULT_NATIVE_MARKETS, extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
 
 const a = "0x1111111111111111111111111111111111111111";
 const b = "0x2222222222222222222222222222222222222222";
 const word = n => BigInt(n).toString(16).padStart(64, "0");
 const liquidity = (error, liquid, shortfall) => "0x" + word(error) + word(liquid) + word(shortfall);
 const emptyAssets = "0x" + word(32) + word(0);
+
+test("configures the verified Venus Core vBNB market as native BNB with 18 underlying decimals", () => {
+  assert.deepEqual(DEFAULT_NATIVE_MARKETS, {
+    "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18
+  });
+});
 
 test("extracts and deduplicates addresses from historical backfill chunks", () => {
   const input = { markets: [{ chunks: [{ candidates: [a, b, a] }, { candidates: [b] }] }] };
