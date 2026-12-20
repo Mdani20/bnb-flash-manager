@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: venus-early-history-${{ github.ref }}
+  group: venus-early-history-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -68,9 +68,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: artifacts/checkpoints
-          key: venus-core-history-${{ github.ref_name }}-${{ github.run_id }}
+          key: venus-core-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            venus-core-history-${{ github.ref_name }}-
+            venus-core-history-${{ github.head_ref || github.ref_name }}-
 
       - name: Scan historical coverage in bounded resumable batches
         env:
@@ -180,7 +180,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: artifacts/checkpoints
-          key: venus-core-history-${{ github.ref_name }}-${{ github.run_id }}
+          key: venus-core-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
 
       - name: Upload historical coverage reports
         if: always()
