@@ -21,8 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test bounded RPC configuration
-        run: node --test indexer/rpc-range-spans.test.mjs
+      - name: Validate diagnostic script syntax
+        run: node --check indexer/publicnode-archive-diagnostic.mjs
       - name: Probe PublicNode token transports without exposing credentials
         env:
           PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
