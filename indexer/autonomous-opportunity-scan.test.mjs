@@ -109,3 +109,71 @@ test("autonomous scan stays inactive when executor configuration is absent", asy
   assert.equal(result.execution, "disabled");
   assert.deepEqual(result.results, []);
 });
+
+
+test("opportunity scan resumes at the exact next router/path/pair without skips or duplicates", async () => {
+  const seen = [];
+  const args = {
+    rpc: async (method) => method === "eth_getBlockByNumber" ? { timestamp: "0x65a00000" } : null,
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: a,
+    executorCaller: b,
+    allowedRouters: [c, d],
+    bridgeTokens: [fToken],
+    maxFeePerGasWei: "1",
+    maxChecks: 3,
+    readers: {
+      readAccruedAccountPositions: async () => ({
+        positions: [
+          { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+          { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
+          { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" }
+        ]
+      })
+    },
+    screenCandidate: async (input) => {
+      seen.push([input.borrowedMarket, input.collateralMarket, input.router, input.swapPath.join(",")].join("|"));
+      return { status: "screened_not_profitable", borrower: input.borrower };
+    }
+  };
+  let cursor;
+  let completed = false;
+  for (let page = 0; page < 5; page++) {
+    const result = await scanAutonomousOpportunityBatch({ ...args, resumeCursor: cursor });
+    cursor = result.continuationCursor;
+    completed = result.completed;
+    if (completed) break;
+  }
+  assert.equal(completed, true);
+  assert.equal(seen.length, 8);
+  assert.equal(new Set(seen).size, 8);
+});
+
+test("opportunity scan marks exact-budget final route complete without a redundant cursor", async () => {
+  let checks = 0;
+  const result = await scanAutonomousOpportunityBatch({
+    rpc: async (method) => method === "eth_getBlockByNumber" ? { timestamp: "0x65a00000" } : null,
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: a,
+    executorCaller: b,
+    allowedRouters: [c, d],
+    bridgeTokens: [fToken],
+    maxFeePerGasWei: "1",
+    maxChecks: 8,
+    readers: {
+      readAccruedAccountPositions: async () => ({
+        positions: [
+          { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+          { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
+          { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" }
+        ]
+      })
+    },
+    screenCandidate: async () => { checks++; return { status: "screened_not_profitable" }; }
+  });
+  assert.equal(checks, 8);
+  assert.equal(result.completed, true);
+  assert.equal(result.continuationCursor, null);
+});
