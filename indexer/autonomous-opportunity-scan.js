@@ -133,7 +133,7 @@ export async function scanAutonomousOpportunityBatch({
   fundingMode = "venus_flashloan", pancakeFactory, pancakePairToken,
   minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0", minExecutorProfitRaw = "1",
   slippageBps = 100, maxFeePerGasWei, gasBufferBps = 12_000,
-  maxChecks = 20, readers
+  maxChecks = 20, readers, resumeCursor
 }) {
   if (typeof rpc !== "function" || !/^0x[0-9a-f]+$/i.test(blockTag || "")) {
     throw new Error("RPC and a fixed blockTag are required");
@@ -157,12 +157,15 @@ export async function scanAutonomousOpportunityBatch({
   let checks = 0;
   let skippedPairs = 0;
   let timestamp;
-  for (const borrower of uniqueCandidates) {
+  let continuationCursor = null;
+  const startCandidateIndex = Number.isInteger(resumeCursor?.candidateIndex) && resumeCursor.candidateIndex >= 0 && resumeCursor.candidateIndex < uniqueCandidates.length ? resumeCursor.candidateIndex : 0;
+  for (let candidateIndex = startCandidateIndex; candidateIndex < uniqueCandidates.length; candidateIndex++) {
+    const borrower = uniqueCandidates[candidateIndex];
     if (!ADDRESS.test(borrower)) {
       results.push({ status: "rejected", borrower, rejections: ["Invalid candidate address"] });
       continue;
     }
-    if (checks >= maxChecks) break;
+    if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex: 0, pathIndex: 0, routerIndex: 0 }; break; }
     try {
       const readPositions = readers?.readAccruedAccountPositions || readAccruedAccountPositions;
       const snapshot = await readPositions({
@@ -170,13 +173,19 @@ export async function scanAutonomousOpportunityBatch({
         account: borrower, blockTag, nativeMarkets
       });
       const pairs = buildLiquidationPairs(snapshot.positions);
-      for (const pair of pairs) {
-        if (checks >= maxChecks) break;
+      const startPairIndex = candidateIndex === startCandidateIndex && Number.isInteger(resumeCursor?.pairIndex) ? Math.max(0, resumeCursor.pairIndex) : 0;
+      for (let pairIndex = startPairIndex; pairIndex < pairs.length; pairIndex++) {
+        const pair = pairs[pairIndex];
+        if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex: 0, routerIndex: 0 }; break; }
         const paths = buildSwapPaths(pair.collateralToken, pair.debtToken, bridges);
-        for (const path of paths) {
-          if (checks >= maxChecks) break;
-          for (const router of routers) {
-            if (checks >= maxChecks) break;
+        const startPathIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && Number.isInteger(resumeCursor?.pathIndex) ? Math.max(0, resumeCursor.pathIndex) : 0;
+        for (let pathIndex = startPathIndex; pathIndex < paths.length; pathIndex++) {
+          const path = paths[pathIndex];
+          if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex: 0 }; break; }
+          const startRouterIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && pathIndex === startPathIndex && Number.isInteger(resumeCursor?.routerIndex) ? Math.max(0, resumeCursor.routerIndex) : 0;
+          for (let routerIndex = startRouterIndex; routerIndex < routers.length; routerIndex++) {
+            const router = routers[routerIndex];
+            if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex }; break; }
             checks++;
             try {
               if (timestamp === undefined) timestamp = await blockTimestamp(rpc, blockTag);
@@ -260,6 +269,8 @@ export async function scanAutonomousOpportunityBatch({
     candidatesRequested: candidates.length,
     candidatesUnique: uniqueCandidates.length,
     checks,
+    continuationCursor: continuationCursor ? { ...continuationCursor, candidates: uniqueCandidates, blockTag } : null,
+    completed: continuationCursor === null,
     skippedCandidatesWithoutDebtCollateralPair: skippedPairs,
     screenedProfitable: results.filter(r => r.status === "screened_profitable").length,
     screenedNotProfitable: results.filter(r => r.status === "screened_not_profitable").length,
