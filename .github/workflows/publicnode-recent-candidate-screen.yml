@@ -32,7 +32,8 @@ jobs:
           ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
         run: |
           node --experimental-default-type=module --input-type=module <<'NODE'
-          import { writeFile } from "node:fs/promises";
+          import { mkdir, writeFile } from "node:fs/promises";
+          await mkdir("artifacts", { recursive: true });
           import { scanMarketRange } from "./indexer/historical-backfill.mjs";
           import { scanCandidatesAtBlock } from "./indexer/scan-candidate-health.mjs";
           import { getCoreMarketAddressesFromComptroller } from "./indexer/venus-market-discovery.js";
