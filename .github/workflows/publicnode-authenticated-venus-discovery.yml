@@ -32,7 +32,7 @@ jobs:
         run: |
           test -n "$ALLNODES_PUBLICNODE_TOKEN"
           mkdir -p artifacts
-          node --input-type=module <<'NODE' > artifacts/venus-market-deployment-manifest.json
+          node --experimental-default-type=module --input-type=module <<'NODE' > artifacts/venus-market-deployment-manifest.json
           const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
           const endpoint = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
           process.env.BSC_ARCHIVE_RPC_URL = endpoint;
@@ -66,7 +66,7 @@ jobs:
         env:
           ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
         run: |
-          node --input-type=module <<'NODE'
+          node --experimental-default-type=module --input-type=module <<'NODE'
           import { readFile, writeFile } from "node:fs/promises";
           import { runHistoricalBackfill } from "./indexer/historical-backfill.mjs";
           import { scanCandidatesAtBlock } from "./indexer/scan-candidate-health.mjs";
