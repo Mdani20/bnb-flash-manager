@@ -183,7 +183,7 @@ test("opportunity scan marks exact-budget final route complete without a redunda
 test("rejects malformed continuation cursors instead of silently restarting at index zero", async () => {
   const base = {
     rpc: async () => null, blockTag: "0x1234", candidates: [a],
-    executor: a, executorCaller: b, allowedRouters: [c, d],
+    executor: a, executorCaller: b, allowedRouters: [c, d], maxFeePerGasWei: "1",
     readers: { readAccruedAccountPositions: async () => ({ positions: [
       { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
       { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" }
