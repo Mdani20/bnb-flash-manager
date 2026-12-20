@@ -133,7 +133,7 @@ export async function scanAutonomousOpportunityBatch({
   fundingMode = "venus_flashloan", pancakeFactory, pancakePairToken,
   minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0", minExecutorProfitRaw = "1",
   slippageBps = 100, maxFeePerGasWei, gasBufferBps = 12_000,
-  maxChecks = 20, readers, resumeCursor
+  maxChecks = 20, readers, resumeCursor, screenCandidate = screenBnbCoreCandidate
 }) {
   if (typeof rpc !== "function" || !/^0x[0-9a-f]+$/i.test(blockTag || "")) {
     throw new Error("RPC and a fixed blockTag are required");
@@ -189,7 +189,7 @@ export async function scanAutonomousOpportunityBatch({
             checks++;
             try {
               if (timestamp === undefined) timestamp = await blockTimestamp(rpc, blockTag);
-              const result = await screenBnbCoreCandidate({
+              const result = await screenCandidate({
                 rpc, blockTag, borrower,
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
