@@ -37,7 +37,7 @@ async function rpc(method, params, requestUrl = endpoint, extraHeaders = {}) {
 }
 
 const pathUrl = new URL(endpoint);
-pathUrl.pathname = `${pathUrl.pathname.replace(/\\/$/, "")}/${encodeURIComponent(token)}`;
+pathUrl.pathname = `${pathUrl.pathname.replace(/\/$/, "")}/${encodeURIComponent(token)}`;
 const transports = [
   { name: "authorization-bearer", url: endpoint, headers: { authorization: "Bearer " + token } },
   { name: "x-api-key", url: endpoint, headers: { "x-api-key": token } },
@@ -113,6 +113,6 @@ try {
 }
 
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/venus-publicnode-archive-diagnostic.json", JSON.stringify(report, null, 2) + "\\n");
+await writeFile("artifacts/venus-publicnode-archive-diagnostic.json", JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));
 if (!accepted) throw new Error("No tested token transport unlocked historical eth_getCode; credential value was never logged");
