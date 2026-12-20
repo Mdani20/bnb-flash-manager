@@ -1,3 +1,4 @@
+// Preview-only autonomous indexer; deployed to the isolated preview Worker via Wrangler deploy.
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
