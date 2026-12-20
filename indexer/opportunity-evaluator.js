@@ -287,7 +287,7 @@ export function screenVerifiedCoreOpportunity({
 
     const minimumProfit = uint(minimumProfitUsdWad, "Minimum profit");
     const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
-    if (!isWithinOptionalRepayCap(repayUsdWad, maxRepayUsdWad)) reject("Repay notional exceeds the optional configured USD cap");
+    if (!isWithinOptionalRepayCap(repayUsdWad, maxRepayUsdWad)) reject("Repay notional exceeds configured maximum USD amount");
     if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
 
     const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
