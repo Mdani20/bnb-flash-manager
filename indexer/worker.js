@@ -393,17 +393,12 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const routers = parseAddressListJson(env.DEX_ROUTER_ALLOWLIST_JSON, "DEX_ROUTER_ALLOWLIST_JSON");
   const bridges = parseAddressListJson(env.DEX_BRIDGE_TOKENS_JSON || "[]", "DEX_BRIDGE_TOKENS_JSON");
   if (!routers.length) return { status: "not_configured", missing: ["at least one reviewed DEX router"], execution: "disabled", checked: 0 };
-  const blockTag = "0x" + Number(scanBlockNumber).toString(16);
   const totalRow = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM indexed_account_health h " +
     "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
     "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0"
   ).bind(blockNumber).first();
   const total = Number(totalRow?.n || 0);
-  if (!total) {
-    await setState(env.DB, "opportunity_scan_offset", 0);
-    return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
-  }
   const storedOffset = Number(await getState(env.DB, "opportunity_scan_offset") || 0);
   let continuation = null;
   try {
@@ -416,7 +411,13 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     Array.isArray(continuation.candidates) && continuation.candidates.length > 0 &&
     continuation.blockNumber <= blockNumber &&
     continuation.cursor && typeof continuation.cursor === "object";
+  if (!reusable && !total) {
+    await setState(env.DB, "opportunity_scan_offset", 0);
+    await setState(env.DB, "opportunity_scan_continuation", "");
+    return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
+  }
   let scanBlockNumber = reusable ? continuation.blockNumber : blockNumber;
+  const blockTag = "0x" + Number(scanBlockNumber).toString(16);
   let window;
   let candidates;
   let resumeCursor = null;
