@@ -393,7 +393,7 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const routers = parseAddressListJson(env.DEX_ROUTER_ALLOWLIST_JSON, "DEX_ROUTER_ALLOWLIST_JSON");
   const bridges = parseAddressListJson(env.DEX_BRIDGE_TOKENS_JSON || "[]", "DEX_BRIDGE_TOKENS_JSON");
   if (!routers.length) return { status: "not_configured", missing: ["at least one reviewed DEX router"], execution: "disabled", checked: 0 };
-  const blockTag = "0x" + Number(blockNumber).toString(16);
+  const blockTag = "0x" + Number(scanBlockNumber).toString(16);
   const totalRow = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM indexed_account_health h " +
     "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
@@ -405,14 +405,36 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
   }
   const storedOffset = Number(await getState(env.DB, "opportunity_scan_offset") || 0);
-  const window = getNextHealthScanWindow({ total, offset: storedOffset, batchSize: candidateLimit });
-  const rows = await env.DB.prepare(
-    "SELECT h.address FROM indexed_account_health h " +
-    "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
-    "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
-    "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
-  ).bind(blockNumber, window.limit, window.offset).all();
-  const candidates = (rows.results || []).map(row => row.address);
+  let continuation = null;
+  try {
+    const raw = await getState(env.DB, "opportunity_scan_continuation");
+    continuation = raw ? JSON.parse(raw) : null;
+  } catch {
+    continuation = null;
+  }
+  const reusable = continuation && Number.isSafeInteger(continuation.blockNumber) &&
+    Array.isArray(continuation.candidates) && continuation.candidates.length > 0 &&
+    continuation.blockNumber <= blockNumber &&
+    continuation.cursor && typeof continuation.cursor === "object";
+  let scanBlockNumber = reusable ? continuation.blockNumber : blockNumber;
+  let window;
+  let candidates;
+  let resumeCursor = null;
+  if (reusable) {
+    candidates = continuation.candidates;
+    resumeCursor = continuation.cursor;
+    window = { offset: continuation.offset, limit: candidates.length, nextOffset: continuation.nextOffset };
+  } else {
+    if (continuation) await setState(env.DB, "opportunity_scan_continuation", "");
+    window = getNextHealthScanWindow({ total, offset: storedOffset, batchSize: candidateLimit });
+    const rows = await env.DB.prepare(
+      "SELECT h.address FROM indexed_account_health h " +
+      "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+      "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
+      "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
+    ).bind(scanBlockNumber, window.limit, window.offset).all();
+    candidates = (rows.results || []).map(row => row.address);
+  }
   const maxChecksValue = Number(env.MAX_OPPORTUNITY_CHECKS || 10);
   const maxChecks = Number.isInteger(maxChecksValue) ? Math.max(1, Math.min(100, maxChecksValue)) : 10;
   const slippageValue = Number(env.SLIPPAGE_BPS || 100);
@@ -421,6 +443,7 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     rpc: (method, params) => rpc(env, method, params),
     blockTag,
     candidates,
+    resumeCursor,
     executor: env.EXECUTOR_ADDRESS,
     executorCaller: env.EXECUTOR_CALLER_ADDRESS,
     allowedRouters: routers,
@@ -467,11 +490,24 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   for (let i = 0; i < statements.length; i += 80) {
     await env.DB.batch(statements.slice(i, i + 80));
   }
-  await setState(env.DB, "opportunity_scan_offset", window.nextOffset);
+  if (result.completed === true) {
+    await setState(env.DB, "opportunity_scan_offset", window.nextOffset);
+    await setState(env.DB, "opportunity_scan_continuation", "");
+  } else if (result.continuationCursor) {
+    await setState(env.DB, "opportunity_scan_continuation", JSON.stringify({
+      blockNumber: scanBlockNumber,
+      offset: window.offset,
+      nextOffset: window.nextOffset,
+      candidates,
+      cursor: result.continuationCursor
+    }));
+  } else {
+    throw new Error("Opportunity scan returned neither completion nor a continuation cursor");
+  }
   await setState(env.DB, "last_opportunity_scan_at", now);
   return {
     ...result,
-    candidateWindow: { total, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset },
+    candidateWindow: { total, blockNumber: scanBlockNumber, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset, continuationPending: result.completed !== true },
     persisted: statements.length
   };
 }
