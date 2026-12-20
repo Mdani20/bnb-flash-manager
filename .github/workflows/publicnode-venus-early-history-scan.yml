@@ -1,4 +1,5 @@
 name: PublicNode Venus early-history coverage scan
+# Re-run the pinned-block health check on push to refresh early-history candidates against the latest finalized chain state.
 
 on:
   workflow_dispatch:
