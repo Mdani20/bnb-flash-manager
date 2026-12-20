@@ -19,7 +19,8 @@
     "SLIPPAGE_BPS": "100",
     "GAS_BUFFER_BPS": "12000",
     "MIN_EXECUTOR_PROFIT_RAW": "1",
-    "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
+    "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
+    "START_BLOCK": "2472670"
   },
   "previews": {
     "d1_databases": [
@@ -37,7 +38,8 @@
       "SLIPPAGE_BPS": "100",
       "GAS_BUFFER_BPS": "12000",
       "MIN_EXECUTOR_PROFIT_RAW": "1",
-      "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
+      "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
+      "START_BLOCK": "2472670"
     }
   },
   "observability": {
