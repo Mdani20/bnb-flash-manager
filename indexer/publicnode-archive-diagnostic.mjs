@@ -100,7 +100,7 @@ try {
     address: market,
     fromBlock: hex(deploymentBlock),
     toBlock: hex(deploymentBlock + 99)
-  }]);
+  }], accepted?.url ?? endpoint, accepted?.headers ?? {});
   if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
   report.historicalLogs = { status: "success", fromBlock: deploymentBlock, toBlock: deploymentBlock + 99, count: logs.length };
 } catch (error) {
