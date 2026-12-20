@@ -16,12 +16,18 @@ const log = (name, data) => ({
   logIndex: "0x2"
 });
 
-test("Mint and Redeem decode their three non-indexed ABI words", () => {
-  for (const name of ["Mint", "Redeem"]) {
-    const item = log(name, [borrower, "1", "2"]);
-    assert.equal(decodeVTokenEventAccount(item, name), "0x" + borrower);
-    assert.equal(validateVTokenEventLog(item, name), true);
-  }
+test("Mint decodes three non-indexed ABI words", () => {
+  const item = log("Mint", [borrower, "1", "2"]);
+  assert.equal(decodeVTokenEventAccount(item, "Mint"), "0x" + borrower);
+  assert.equal(validateVTokenEventLog(item, "Mint"), true);
+});
+
+test("Venus Core Redeem decodes redeemer plus three uint256 words", () => {
+  const item = log("Redeem", [borrower, "1", "2", "3"]);
+  assert.equal(decodeVTokenEventAccount(item, "Redeem"), "0x" + borrower);
+  assert.equal(validateVTokenEventLog(item, "Redeem"), true);
+  const truncated = log("Redeem", [borrower, "1", "2"]);
+  assert.equal(validateVTokenEventLog(truncated, "Redeem"), false);
 });
 
 test("Borrow decodes account from first non-indexed ABI word", () => {
