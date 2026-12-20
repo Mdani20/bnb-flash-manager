@@ -16,10 +16,12 @@ const log = (name, data) => ({
   logIndex: "0x2"
 });
 
-test("Mint decodes three non-indexed ABI words", () => {
-  const item = log("Mint", [borrower, "1", "2"]);
+test("Venus Core Mint decodes minter plus three uint256 words", () => {
+  const item = log("Mint", [borrower, "1", "2", "3"]);
   assert.equal(decodeVTokenEventAccount(item, "Mint"), "0x" + borrower);
   assert.equal(validateVTokenEventLog(item, "Mint"), true);
+  const truncated = log("Mint", [borrower, "1", "2"]);
+  assert.equal(validateVTokenEventLog(truncated, "Mint"), false);
 });
 
 test("Venus Core Redeem decodes redeemer plus three uint256 words", () => {
