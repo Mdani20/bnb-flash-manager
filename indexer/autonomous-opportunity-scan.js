@@ -159,7 +159,7 @@ export async function scanAutonomousOpportunityBatch({
   let timestamp;
   let continuationCursor = null;
   const startCandidateIndex = Number.isInteger(resumeCursor?.candidateIndex) && resumeCursor.candidateIndex >= 0 && resumeCursor.candidateIndex < uniqueCandidates.length ? resumeCursor.candidateIndex : 0;
-  for (let candidateIndex = startCandidateIndex; candidateIndex < uniqueCandidates.length; candidateIndex++) {
+  for (let candidateIndex = startCandidateIndex; candidateIndex < uniqueCandidates.length && continuationCursor === null; candidateIndex++) {
     const borrower = uniqueCandidates[candidateIndex];
     if (!ADDRESS.test(borrower)) {
       results.push({ status: "rejected", borrower, rejections: ["Invalid candidate address"] });
@@ -174,16 +174,16 @@ export async function scanAutonomousOpportunityBatch({
       });
       const pairs = buildLiquidationPairs(snapshot.positions);
       const startPairIndex = candidateIndex === startCandidateIndex && Number.isInteger(resumeCursor?.pairIndex) ? Math.max(0, resumeCursor.pairIndex) : 0;
-      for (let pairIndex = startPairIndex; pairIndex < pairs.length; pairIndex++) {
+      for (let pairIndex = startPairIndex; pairIndex < pairs.length && continuationCursor === null; pairIndex++) {
         const pair = pairs[pairIndex];
         if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex: 0, routerIndex: 0 }; break; }
         const paths = buildSwapPaths(pair.collateralToken, pair.debtToken, bridges);
         const startPathIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && Number.isInteger(resumeCursor?.pathIndex) ? Math.max(0, resumeCursor.pathIndex) : 0;
-        for (let pathIndex = startPathIndex; pathIndex < paths.length; pathIndex++) {
+        for (let pathIndex = startPathIndex; pathIndex < paths.length && continuationCursor === null; pathIndex++) {
           const path = paths[pathIndex];
           if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex: 0 }; break; }
           const startRouterIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && pathIndex === startPathIndex && Number.isInteger(resumeCursor?.routerIndex) ? Math.max(0, resumeCursor.routerIndex) : 0;
-          for (let routerIndex = startRouterIndex; routerIndex < routers.length; routerIndex++) {
+          for (let routerIndex = startRouterIndex; routerIndex < routers.length && continuationCursor === null; routerIndex++) {
             const router = routers[routerIndex];
             if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex }; break; }
             checks++;
