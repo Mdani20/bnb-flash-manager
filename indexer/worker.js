@@ -158,11 +158,23 @@ async function getSafeBlock(env) {
     throw new Error("RPC returned an invalid latest block number");
   }
   let safeBlock = latest;
+  let acceptedFinalizedBlock = false;
   try {
     const finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
-    if (finalized?.number) safeBlock = Number(BigInt(finalized.number));
-    else throw new Error("Finalized block unavailable");
+    if (finalized?.number) {
+      const candidate = Number(BigInt(finalized.number));
+      // Providers can disagree briefly or return a finalized height ahead of
+      // the latest height observed from another endpoint. Never trust that
+      // inconsistent value; use the configured confirmation-depth fallback.
+      if (Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= latest) {
+        safeBlock = candidate;
+        acceptedFinalizedBlock = true;
+      }
+    }
   } catch {
+    // Fall back to a conservative confirmation depth when finalized is unavailable.
+  }
+  if (!acceptedFinalizedBlock) {
     const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
     const depth = Number.isInteger(configuredDepth)
       ? Math.max(1, Math.min(200, configuredDepth)) : 15;
