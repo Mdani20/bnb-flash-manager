@@ -383,8 +383,10 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   try {
     if (BigInt(env.MAX_GAS_LIMIT || "0") <= 0n) missing.push("MAX_GAS_LIMIT (> 0)");
   } catch { missing.push("valid MAX_GAS_LIMIT"); }
+  // MAX_REPAY_USD_WAD is optional: unset/0 means no arbitrary notional cap.
+  // Venus close factor, actual debt/collateral and live flash liquidity remain binding.
   try {
-    if (BigInt(env.MAX_REPAY_USD_WAD || "0") <= 0n) missing.push("MAX_REPAY_USD_WAD (> 0)");
+    if (BigInt(env.MAX_REPAY_USD_WAD || "0") < 0n) missing.push("MAX_REPAY_USD_WAD must be non-negative");
   } catch { missing.push("valid MAX_REPAY_USD_WAD"); }
   if (missing.length) return { status: "not_configured", missing, execution: "disabled", checked: 0 };
 
@@ -429,7 +431,7 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
     nativeMarkets: nativeMarketsFromEnv(env),
     minimumProfitUsdWad: env.MINIMUM_PROFIT_USD_WAD,
     maxGasLimit: env.MAX_GAS_LIMIT,
-    maxRepayUsdWad: env.MAX_REPAY_USD_WAD,
+    maxRepayUsdWad: env.MAX_REPAY_USD_WAD || "0",
     minExecutorProfitRaw: env.MIN_EXECUTOR_PROFIT_RAW || "1",
     slippageBps,
     maxFeePerGasWei: env.MAX_FEE_PER_GAS_WEI,
