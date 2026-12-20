@@ -6,6 +6,12 @@ const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 
+// Venus Core vBNB represents native BNB and has no ERC-20 underlying() method.
+// The underlying asset uses 18 decimals; vToken decimals are still read on-chain.
+export const DEFAULT_NATIVE_MARKETS = Object.freeze({
+  "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18
+});
+
 export function extractCandidateAddresses(input) {
   const candidates = [];
   if (Array.isArray(input)) candidates.push(...input);
@@ -40,7 +46,7 @@ function decodeLiquidity(result) {
 
 const hexBlock = block => "0x" + block.toString(16);
 
-export async function inspectCandidateAtBlock({ rpc, account, blockNumber, nativeMarkets = {} }) {
+export async function inspectCandidateAtBlock({ rpc, account, blockNumber, nativeMarkets = DEFAULT_NATIVE_MARKETS }) {
   if (!ADDRESS.test(account || "")) throw new Error("Invalid candidate address");
   if (!Number.isSafeInteger(blockNumber) || blockNumber < 0) throw new Error("A fixed non-negative block number is required");
   const blockTag = hexBlock(blockNumber);
@@ -71,7 +77,7 @@ export async function inspectCandidateAtBlock({ rpc, account, blockNumber, nativ
   };
 }
 
-export async function scanCandidatesAtBlock({ rpc, candidates, blockNumber, nativeMarkets = {}, concurrency = 2 }) {
+export async function scanCandidatesAtBlock({ rpc, candidates, blockNumber, nativeMarkets = DEFAULT_NATIVE_MARKETS, concurrency = 2 }) {
   if (!Array.isArray(candidates)) throw new Error("Candidates must be an array");
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5) throw new Error("Concurrency must be between 1 and 5");
   const unique = extractCandidateAddresses(candidates);
