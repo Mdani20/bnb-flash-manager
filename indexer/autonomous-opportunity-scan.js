@@ -158,7 +158,19 @@ export async function scanAutonomousOpportunityBatch({
   let skippedPairs = 0;
   let timestamp;
   let continuationCursor = null;
-  const startCandidateIndex = Number.isInteger(resumeCursor?.candidateIndex) && resumeCursor.candidateIndex >= 0 && resumeCursor.candidateIndex < uniqueCandidates.length ? resumeCursor.candidateIndex : 0;
+  const cursorFields = ["candidateIndex", "pairIndex", "pathIndex", "routerIndex"];
+  if (resumeCursor !== undefined && resumeCursor !== null) {
+    if (!resumeCursor || typeof resumeCursor !== "object" || Array.isArray(resumeCursor) ||
+        cursorFields.some(key => !Number.isSafeInteger(resumeCursor[key]) || resumeCursor[key] < 0) ||
+        resumeCursor.blockTag !== blockTag ||
+        !Array.isArray(resumeCursor.candidates) ||
+        resumeCursor.candidates.length !== uniqueCandidates.length ||
+        resumeCursor.candidates.some((address, index) => address !== uniqueCandidates[index]) ||
+        resumeCursor.candidateIndex >= uniqueCandidates.length) {
+      throw new Error("Stored opportunity continuation cursor is malformed or does not match the pinned candidate snapshot");
+    }
+  }
+  const startCandidateIndex = resumeCursor ? resumeCursor.candidateIndex : 0;
   for (let candidateIndex = startCandidateIndex; candidateIndex < uniqueCandidates.length && continuationCursor === null; candidateIndex++) {
     const borrower = uniqueCandidates[candidateIndex];
     if (!ADDRESS.test(borrower)) {
@@ -173,16 +185,28 @@ export async function scanAutonomousOpportunityBatch({
         account: borrower, blockTag, nativeMarkets
       });
       const pairs = buildLiquidationPairs(snapshot.positions);
-      const startPairIndex = candidateIndex === startCandidateIndex && Number.isInteger(resumeCursor?.pairIndex) ? Math.max(0, resumeCursor.pairIndex) : 0;
+      const resumingCandidate = Boolean(resumeCursor) && candidateIndex === startCandidateIndex;
+      const startPairIndex = resumingCandidate ? resumeCursor.pairIndex : 0;
+      if (resumingCandidate && startPairIndex >= pairs.length) {
+        throw new Error("Stored opportunity continuation pairIndex is outside the pinned candidate's pair list");
+      }
       for (let pairIndex = startPairIndex; pairIndex < pairs.length && continuationCursor === null; pairIndex++) {
         const pair = pairs[pairIndex];
         if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex: 0, routerIndex: 0 }; break; }
         const paths = buildSwapPaths(pair.collateralToken, pair.debtToken, bridges);
-        const startPathIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && Number.isInteger(resumeCursor?.pathIndex) ? Math.max(0, resumeCursor.pathIndex) : 0;
+        const resumingPair = resumingCandidate && pairIndex === startPairIndex;
+        const startPathIndex = resumingPair ? resumeCursor.pathIndex : 0;
+        if (resumingPair && startPathIndex >= paths.length) {
+          throw new Error("Stored opportunity continuation pathIndex is outside the pinned pair's path list");
+        }
         for (let pathIndex = startPathIndex; pathIndex < paths.length && continuationCursor === null; pathIndex++) {
           const path = paths[pathIndex];
           if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex: 0 }; break; }
-          const startRouterIndex = candidateIndex === startCandidateIndex && pairIndex === startPairIndex && pathIndex === startPathIndex && Number.isInteger(resumeCursor?.routerIndex) ? Math.max(0, resumeCursor.routerIndex) : 0;
+          const resumingPath = resumingPair && pathIndex === startPathIndex;
+          const startRouterIndex = resumingPath ? resumeCursor.routerIndex : 0;
+          if (resumingPath && startRouterIndex >= routers.length) {
+            throw new Error("Stored opportunity continuation routerIndex is outside the router allowlist");
+          }
           for (let routerIndex = startRouterIndex; routerIndex < routers.length && continuationCursor === null; routerIndex++) {
             const router = routers[routerIndex];
             if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex }; break; }
