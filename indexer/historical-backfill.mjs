@@ -125,12 +125,15 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   };
 }
 
-export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock }) {
+export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, maxBlocksPerMarket = Number.MAX_SAFE_INTEGER, safeBlock }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 100000) {
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0) throw new Error("A verified safeBlock is required");
+  if (!Number.isSafeInteger(maxBlocksPerMarket) || maxBlocksPerMarket < 1) {
+    throw new Error("maxBlocksPerMarket must be a positive safe integer");
+  }
   const manifestFingerprint = markets
     .map(market => market.address + ":" + market.deploymentBlock)
     .sort()
@@ -180,14 +183,15 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     if (!Number.isSafeInteger(cursor) || cursor < market.deploymentBlock - 1 || cursor > safeBlock) {
       throw new Error("Invalid checkpoint cursor for " + market.address);
     }
+    const targetBlock = Math.min(safeBlock, cursor + maxBlocksPerMarket);
     const marketReport = {
       address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
       startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
-      indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: false
+      indexedThrough: cursor, safeBlock, targetBlock, chunks: [...savedChunks], complete: false
     };
-    while (cursor < safeBlock) {
+    while (cursor < targetBlock) {
       const from = cursor + 1;
-      const to = Math.min(safeBlock, from + chunkBlocks - 1);
+      const to = Math.min(targetBlock, from + chunkBlocks - 1);
       const chunk = await scanMarketRange(rpc, market, from, to);
       marketReport.chunks.push(chunk);
       cursor = to;
@@ -202,6 +206,7 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
       }
     }
     marketReport.complete = cursor === safeBlock;
+    marketReport.nextBlock = cursor < safeBlock ? cursor + 1 : null;
     marketReport.candidateCountInScannedChunks = new Set(marketReport.chunks.flatMap(c => c.candidates)).size;
     reports.push(marketReport);
   }
