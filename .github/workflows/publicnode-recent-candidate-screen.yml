@@ -9,6 +9,8 @@ on:
       - .github/workflows/publicnode-recent-candidate-screen.yml
       - indexer/historical-backfill.mjs
       - indexer/vtoken-events.js
+      - indexer/liquidation-engine.js
+      - indexer/scan-candidate-health.mjs
 
 permissions:
   contents: read
