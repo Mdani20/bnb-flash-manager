@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: venus-early-history-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   early-history:
     runs-on: ubuntu-latest
@@ -60,7 +64,15 @@ jobs:
               throw new Error("Invalid deployment boundary in manifest");
             }
           '
-      - name: Scan first 10000 blocks after each verified market deployment
+      - name: Restore resumable historical checkpoints
+        uses: actions/cache/restore@v4
+        with:
+          path: artifacts/checkpoints
+          key: venus-core-history-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            venus-core-history-${{ github.ref_name }}-
+
+      - name: Scan historical coverage in bounded resumable batches
         env:
           ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
         run: |
@@ -97,14 +109,17 @@ jobs:
           const manifest = JSON.parse(await readFile("artifacts/venus-market-deployment-manifest.json", "utf8"));
           const marketReports = [];
           const candidateSet = new Set();
-          const windowBlocks = 10000;
+          const maxBlocksPerMarket = 20000;
+          const checkpointPath = "artifacts/checkpoints/venus-core.json";
+          await (await import("node:fs/promises")).mkdir("artifacts/checkpoints", { recursive: true });
           for (const market of manifest.markets) {
-            const endBlock = Math.min(manifest.pinnedBlock, market.deploymentBlock + windowBlocks - 1);
             const report = await runHistoricalBackfill({
               rpc,
               manifest: { chainId: 56, markets: [market] },
+              checkpointPath,
               chunkBlocks: 2000,
-              safeBlock: endBlock
+              maxBlocksPerMarket,
+              safeBlock: manifest.pinnedBlock
             });
             const item = report.markets[0];
             marketReports.push(item);
@@ -125,7 +140,8 @@ jobs:
             chainId: 56,
             pinnedBlock: manifest.pinnedBlock,
             marketCount: marketReports.length,
-            windowBlocksPerMarket: windowBlocks,
+            maxBlocksPerMarketPerRun: maxBlocksPerMarket,
+            coverageMode: "incremental-from-verified-deployment",
             totalLogs: marketReports.reduce((n, m) => n + m.chunks.reduce((s, c) => s + c.logs, 0), 0),
             uniqueEventParticipants: allCandidates.length,
             completeMarkets: marketReports.filter(m => m.complete).length,
@@ -140,7 +156,7 @@ jobs:
               logs: m.chunks.reduce((n, c) => n + c.logs, 0),
               candidateCount: m.candidateCountInScannedChunks
             })),
-            scope: "first 10000 blocks after each verified market deployment; not complete lifetime coverage"
+            scope: "incremental coverage from each verified deployment block through the pinned block; each run advances at most 20000 blocks per market, and completion is true only when indexedThrough reaches pinnedBlock"
           };
           const summary = {
             ...coverage,
@@ -152,13 +168,21 @@ jobs:
             sampledShortfallAccounts: health.shortfallAccounts,
             unsampledCandidates: Math.max(0, allCandidates.length - selectedCandidates.length),
             actionableLiquidations: 0,
-            safety: "Read-only. No D1 writes, deployment, signing, transaction simulation, or transaction submission."
+            safety: "Read-only. No D1 writes, deployment, signing, transaction simulation, or transaction submission.",
+            checkpoint: "GitHub Actions cache stores completed chunks only; if cache is unavailable, coverage safely restarts rather than assuming missing history."
           };
           await writeFile("artifacts/venus-early-history-coverage.json", JSON.stringify(coverage, null, 2) + "\n");
           await writeFile("artifacts/venus-early-history-health-sample.json", JSON.stringify(health, null, 2) + "\n");
           await writeFile("artifacts/venus-early-history-summary.json", JSON.stringify(summary, null, 2) + "\n");
           process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
           NODE
+      - name: Save resumable historical checkpoints
+        if: always() && hashFiles('artifacts/checkpoints/venus-core.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: artifacts/checkpoints
+          key: venus-core-history-${{ github.ref_name }}-${{ github.run_id }}
+
       - name: Upload historical coverage reports
         if: always()
         uses: actions/upload-artifact@v4
