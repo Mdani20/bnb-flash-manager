@@ -391,7 +391,9 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= activeMarkets.length) {
     throw new Error("Stored market_offset is invalid for the verified active-market set; refusing to advance the index cursor");
   }
-  const marketBatchSize = 10;
+  // Query all currently deployed Core markets together. The adaptive splitter
+  // narrows topics, addresses, or block ranges only when the RPC rejects a filter.
+  const marketBatchSize = Math.min(55, activeMarkets.length);
   const marketBatch = activeMarkets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   // Split event topics first on HTTP 413: a five-topic OR filter can be
