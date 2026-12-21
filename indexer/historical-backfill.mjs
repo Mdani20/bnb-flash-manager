@@ -3,6 +3,8 @@ import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
 const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
