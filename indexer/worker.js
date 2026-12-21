@@ -115,6 +115,25 @@ export function getMarketBatchSize(env, marketsLength) {
   return Math.min(configured, marketsLength);
 }
 
+export function getBoundedPendingToBlock(pendingToText, fromBlock, safeLatest, chunk) {
+  for (const [name, value] of Object.entries({ fromBlock, safeLatest, chunk })) {
+    if (!Number.isSafeInteger(value) || value < (name === "fromBlock" ? 0 : 1)) {
+      throw new Error(name + " must be a valid safe integer");
+    }
+  }
+  if (safeLatest < fromBlock) throw new Error("safeLatest is behind fromBlock");
+  const configuredEnd = Math.min(safeLatest, fromBlock + chunk - 1);
+  if (pendingToText === null || pendingToText === "") return configuredEnd;
+  if (!/^\\d+$/.test(String(pendingToText))) throw new Error("Stored pending_to_block is invalid");
+  const pending = Number(pendingToText);
+  if (!Number.isSafeInteger(pending) || pending < fromBlock || pending > safeLatest) {
+    throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block");
+  }
+  // A prior larger chunk may already be persisted. Narrow it without moving
+  // the block cursor; replaying earlier market batches is idempotent.
+  return Math.min(pending, configuredEnd);
+}
+
 function accountFromLog(log, eventName) {
   return decodeVTokenEventAccount(log, eventName);
 }
@@ -348,13 +367,8 @@ async function runOneChunk(env) {
   // 55 markets in one eth_getLogs request exceeds some gateways' payload and
   // Worker subrequest limits, so persist a bounded market offset per cycle.
   const pendingToText = await getState(db, "pending_to_block");
-  const toBlock = pendingToText === null || pendingToText === ""
-    ? Math.min(safeLatest, fromBlock + chunk - 1)
-    : Number(pendingToText);
-  if (!Number.isSafeInteger(toBlock) || toBlock < fromBlock || toBlock > safeLatest) {
-    throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block; refusing to advance the index cursor");
-  }
-  if (pendingToText === null || pendingToText === "") {
+  const toBlock = getBoundedPendingToBlock(pendingToText, fromBlock, safeLatest, chunk);
+  if (pendingToText === null || pendingToText === "" || Number(pendingToText) !== toBlock) {
     await setState(db, "pending_to_block", toBlock);
   }
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
