@@ -3,6 +3,17 @@ import { resolve } from "node:path";
 import { readAccruedAccountPositions } from "./liquidation-engine.js";
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
+let rpcQueue = Promise.resolve();
+let lastRpcStartedAt = 0;
+function paceRpc(minIntervalMs = 750) {
+  const next = rpcQueue.then(async () => {
+    const wait = Math.max(0, minIntervalMs - (Date.now() - lastRpcStartedAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastRpcStartedAt = Date.now();
+  });
+  rpcQueue = next.catch(() => {});
+  return next;
+}
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 
@@ -118,10 +129,11 @@ export async function scanCandidatesAtBlock({ rpc, candidates, blockNumber, nati
   };
 }
 
-export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
+export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch, maxAttempts = 7) {
   let response;
-  for (let attempt = 0; attempt < 7; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
+      await paceRpc();
       response = await fetchImpl(rpcUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -129,9 +141,9 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       });
       if (response.ok) break;
       const retryable = [429, 500, 502, 503, 504].includes(response.status);
-      if (!retryable || attempt === 6) throw new Error("RPC HTTP " + response.status);
+      if (!retryable || attempt === maxAttempts - 1) throw new Error("RPC HTTP " + response.status);
     } catch (error) {
-      if (attempt === 6 || !/429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error?.message || error))) throw error;
+      if (attempt === maxAttempts - 1 || !/429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error?.message || error))) throw error;
     }
     await new Promise(resolve => setTimeout(resolve, Math.min(15000, 750 * (2 ** attempt)) + Math.floor(Math.random() * 250)));
   }
@@ -151,14 +163,27 @@ async function main() {
   if (!inputPath || !rpcUrl || !Number.isSafeInteger(blockNumber)) {
     throw new Error("Usage: BSC_RPC_URL=... node indexer/scan-candidate-health.mjs --candidates <backfill-report.json> --block <fixed-block> [--concurrency 2]");
   }
-  const chainId = await jsonRpc(rpcUrl, "eth_chainId", []);
+  const fallbackUrls = (process.env.BSC_RPC_FALLBACK_URLS || "")
+    .split(",").map(item => item.trim()).filter(Boolean);
+  const endpoints = [...new Set([rpcUrl, ...fallbackUrls])];
+  const rpc = async (method, params) => {
+    const failures = [];
+    for (const endpoint of endpoints) {
+      try { return await jsonRpc(endpoint, method, params, fetch, 2); }
+      catch (error) {
+        failures.push(String(error?.message || error));
+        if (!/429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed|rate.?limit/i.test(String(error?.message || error))) throw error;
+      }
+    }
+    throw new Error("RPC request failed across configured archive endpoints: " + failures.join(" | "));
+  };
+  const chainId = await rpc("eth_chainId", []);
   if (BigInt(chainId) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const input = JSON.parse(await readFile(resolve(inputPath), "utf8"));
   const candidates = extractCandidateAddresses(input);
   let nativeMarkets = {};
   const nativePath = value("--native-markets");
   if (nativePath) nativeMarkets = JSON.parse(await readFile(resolve(nativePath), "utf8"));
-  const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   const report = await scanCandidatesAtBlock({ rpc, candidates, blockNumber, nativeMarkets, concurrency });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
