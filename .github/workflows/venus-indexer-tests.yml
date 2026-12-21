@@ -3,6 +3,7 @@ name: Venus indexer tests
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
