@@ -4,6 +4,7 @@ import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { summarizeAccountCoverage } from "./account-coverage-audit.js";
 import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
+import { runBounded } from "./bounded-concurrency.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
@@ -185,46 +186,48 @@ async function scanCandidateHealth(env, limit, offset) {
   let shortfallAccountsWithDebtAndCollateral = 0;
   const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
-  for (const row of candidates) {
+  const configuredConcurrency = Number(env.HEALTH_SCAN_CONCURRENCY || 3);
+  const concurrency = Number.isInteger(configuredConcurrency)
+    ? Math.max(1, Math.min(6, configuredConcurrency)) : 3;
+
+  // Parallelize only independent read-only account RPC work. Keep D1 writes
+  // serialized below to avoid multiplying write pressure or changing ordering.
+  const outcomes = await runBounded(candidates, async row => {
     const address = String(row.address || "").toLowerCase();
-    if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
+    if (!/^0x[a-f0-9]{40}$/.test(address)) throw new Error("Invalid account address");
     const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
-    let result;
-    try {
-      result = await rpc(env, "eth_call", [
-        { to: CORE_COMPTROLLER, data: callData },
-        blockTag
-      ]);
-    } catch {
-      errors++;
-      continue;
-    }
+    const result = await rpc(env, "eth_call", [
+      { to: CORE_COMPTROLLER, data: callData },
+      blockTag
+    ]);
     if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
-      errors++;
-      continue;
+      throw new Error("Malformed getAccountLiquidity response");
     }
     const words = result.slice(2).match(/.{64}/g);
     const errorCode = BigInt("0x" + words[0]);
     const liquidity = BigInt("0x" + words[1]);
     const accountShortfall = BigInt("0x" + words[2]);
-    if (errorCode !== 0n) { errors++; continue; }
-    let positionSnapshot;
-    try {
-      positionSnapshot = await readAccruedAccountPositions({
-        rpc: (method, params) => rpc(env, method, params),
-        comptroller: CORE_COMPTROLLER,
-        account: address,
-        blockTag,
-        nativeMarkets
-      });
-    } catch {
-      // A health result without a complete debt/collateral read is not a usable borrower record.
-      errors++;
-      continue;
-    }
-    const positionSummary = summarizeAccruedPositions(positionSnapshot.positions);
-    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = positionSummary;
-    const status = accountShortfall > 0n ? "shortfall" : "healthy";
+    if (errorCode !== 0n) throw new Error("Comptroller returned error code " + errorCode);
+    const positionSnapshot = await readAccruedAccountPositions({
+      rpc: (method, params) => rpc(env, method, params),
+      comptroller: CORE_COMPTROLLER,
+      account: address,
+      blockTag,
+      nativeMarkets
+    });
+    const summary = summarizeAccruedPositions(positionSnapshot.positions);
+    return {
+      address, errorCode, liquidity, accountShortfall,
+      positionSnapshot, summary,
+      status: accountShortfall > 0n ? "shortfall" : "healthy"
+    };
+  }, concurrency);
+
+  for (const outcome of outcomes) {
+    if (outcome.status !== "fulfilled") { errors++; continue; }
+    const item = outcome.value;
+    const { address, errorCode, liquidity, accountShortfall, positionSnapshot, summary, status } = item;
+    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = summary;
     await env.DB.prepare(
       "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
       "VALUES(?,?,?,?,?,?) ON CONFLICT(address,block_number) DO UPDATE SET " +
@@ -257,6 +260,7 @@ async function scanCandidateHealth(env, limit, offset) {
       if (hasDebtAndCollateral) shortfallAccountsWithDebtAndCollateral++;
     }
   }
+
   return {
     status: "scanned",
     chainId: 56,
@@ -265,6 +269,9 @@ async function scanCandidateHealth(env, limit, offset) {
     offset,
     requested: limit,
     candidates: candidates.length,
+    concurrency,
+    readMode: "bounded_parallel",
+    persistenceMode: "serialized",
     scanned,
     rpcErrors: errors,
     shortfallAccounts: shortfall,
