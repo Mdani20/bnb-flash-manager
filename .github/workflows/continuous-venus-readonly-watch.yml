@@ -18,6 +18,9 @@ on:
       - "indexer/**"
       - ".github/workflows/continuous-venus-readonly-watch.yml"
 
+permissions:
+  contents: read
+
 concurrency:
   group: continuous-venus-readonly-watch
   cancel-in-progress: false
