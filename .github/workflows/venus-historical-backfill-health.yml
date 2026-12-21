@@ -73,7 +73,7 @@ jobs:
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '2000' }}
-          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '5' }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '500' }}
         run: |
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest venus-market-deployment-manifest.json \
@@ -110,14 +110,15 @@ jobs:
             if(r.errors>r.uniqueCandidateCount || r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Health scan accounting mismatch");
           '
 
-      - name: Upload resumable reports
+      - name: Preserve deployment manifest and partial checkpoint
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-backfill-health-${{ github.run_id }}
+          name: venus-backfill-progress-${{ github.run_id }}
           path: |
             venus-market-deployment-manifest.json
             venus-backfill-checkpoint.json
             venus-backfill-report.json
             venus-borrower-health-report.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
