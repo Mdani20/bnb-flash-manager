@@ -16,11 +16,11 @@ on:
       max_blocks_per_market:
         description: "Historical blocks to scan per market in this run (resumable)"
         required: true
-        default: "2000"
+        default: "10000"
       chunk_blocks:
         description: "Blocks per eth_getLogs request before adaptive splitting"
         required: true
-        default: "500"
+        default: "2000"
 
 permissions:
   contents: read
@@ -145,8 +145,8 @@ jobs:
         env:
           BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '2000' }}
-          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '500' }}
+          MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '10000' }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '2000' }}
         run: |
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest venus-market-deployment-manifest.json \
