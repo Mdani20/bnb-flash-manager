@@ -330,24 +330,39 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  // Keep eth_getLogs filters small: some public RPC gateways reject a
-  // 55-market address OR-list with HTTP 413 even for a short block range.
-  // Query disjoint market batches and advance the cursor only after all succeed.
-  const logs = [];
-  const logMarketBatchSize = 5;
-  for (let i = 0; i < markets.length; i += logMarketBatchSize) {
-    const marketBatch = markets.slice(i, i + logMarketBatchSize);
-    const batchLogs = await rpc(env, "eth_getLogs", [{
-      address: marketBatch.map(m => m.address),
-      fromBlock: "0x" + fromBlock.toString(16),
-      toBlock: "0x" + toBlock.toString(16),
-      topics: [topics]
-    }]);
-    if (!Array.isArray(batchLogs)) {
-      throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+  // Adaptively split eth_getLogs filters on HTTP 413. Providers can impose
+  // response-size limits that vary by market and block range. The cursor moves
+  // only after every sub-query succeeds, so partial reads are safely retried.
+  async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd) {
+    try {
+      const result = await rpc(env, "eth_getLogs", [{
+        address: addresses,
+        fromBlock: "0x" + rangeStart.toString(16),
+        toBlock: "0x" + rangeEnd.toString(16),
+        topics: [topics]
+      }]);
+      if (!Array.isArray(result)) {
+        throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+      }
+      return result;
+    } catch (error) {
+      if (!/413/.test(String(error?.message || error))) throw error;
+      if (addresses.length > 1) {
+        const middle = Math.floor(addresses.length / 2);
+        const left = await fetchLogsAdaptive(addresses.slice(0, middle), rangeStart, rangeEnd);
+        const right = await fetchLogsAdaptive(addresses.slice(middle), rangeStart, rangeEnd);
+        return left.concat(right);
+      }
+      if (rangeStart < rangeEnd) {
+        const middle = Math.floor((rangeStart + rangeEnd) / 2);
+        const left = await fetchLogsAdaptive(addresses, rangeStart, middle);
+        const right = await fetchLogsAdaptive(addresses, middle + 1, rangeEnd);
+        return left.concat(right);
+      }
+      throw error;
     }
-    logs.push(...batchLogs);
   }
+  const logs = await fetchLogsAdaptive(markets.map(m => m.address), fromBlock, toBlock);
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   // A matching but malformed log is a hard failure. Never advance the cursor
   // after silently dropping a candidate-address event.
