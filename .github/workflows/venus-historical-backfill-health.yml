@@ -72,8 +72,8 @@ jobs:
       - name: Run resumable historical event backfill
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-          MAX_BLOCKS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_blocks_per_market || '2000' }}
-          CHUNK_BLOCKS: ${{ github.event_name == 'workflow_dispatch' && inputs.chunk_blocks || '5' }}
+          MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '2000' }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '5' }}
         run: |
           node --experimental-default-type=module indexer/historical-backfill.mjs \
             --manifest venus-market-deployment-manifest.json \
