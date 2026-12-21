@@ -12,6 +12,8 @@ on:
     branches:
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
+      - "feature/venus-backfill-resume-hardening"
+      - "feature/venus-backfill-throughput"
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
