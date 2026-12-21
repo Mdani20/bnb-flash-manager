@@ -19,6 +19,12 @@ test("extracts and deduplicates addresses from historical backfill chunks", () =
   assert.deepEqual(extractCandidateAddresses(input), [a, b]);
 });
 
+test("excludes market contract addresses from borrower candidates", () => {
+  const market = "0x3333333333333333333333333333333333333333";
+  const input = { markets: [{ address: market, chunks: [{ candidates: [a, market, b] }] }] };
+  assert.deepEqual(extractCandidateAddresses(input), [a, b]);
+});
+
 test("rejects invalid candidate data and unsupported input shapes", () => {
   assert.throws(() => extractCandidateAddresses(["not-an-address"]), /invalid address/);
   assert.throws(() => extractCandidateAddresses({ rows: [] }), /must be an address array/);
