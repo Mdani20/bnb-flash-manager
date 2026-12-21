@@ -2,6 +2,9 @@ name: Deploy read-only preview indexer
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/venus-backfill-throughput
 
 permissions:
   contents: read
