@@ -29,20 +29,27 @@ export function validateManifest(manifest) {
 
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
   let response;
-  for (let attempt = 0; attempt < 7; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     try {
       response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
+        method: "POST",
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
       });
       if (response.ok) break;
       const retryable = [429, 500, 502, 503, 504].includes(response.status);
-      if (!retryable || attempt === 6) throw new Error("RPC HTTP " + response.status);
+      if (!retryable || attempt === 11) throw new Error("RPC HTTP " + response.status);
+      const retryAfter = Number(response.headers?.get?.("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(120000, retryAfter * 1000)
+        : Math.min(60000, 1500 * (2 ** attempt));
+      await sleep(delay + Math.floor(Math.random() * 500));
+      continue;
     } catch (error) {
-      if (attempt === 6 || !isTransientError(error)) throw error;
+      if (attempt === 11 || !isTransientError(error)) throw error;
+      await sleep(Math.min(60000, 1500 * (2 ** attempt)) + Math.floor(Math.random() * 500));
+      continue;
     }
-    await sleep(Math.min(15000, 750 * (2 ** attempt)) + Math.floor(Math.random() * 250));
   }
   if (!response?.ok) throw new Error("RPC request failed after retries");
   const payload = await response.json();
