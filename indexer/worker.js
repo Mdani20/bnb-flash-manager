@@ -341,7 +341,7 @@ async function runOneChunk(env) {
   }
   const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
   const chunk = Number.isInteger(configuredChunk)
-    ? Math.max(1, Math.min(500, configuredChunk)) : 100;
+    ? Math.max(1, Math.min(10000, configuredChunk)) : 100;
   const fromBlock = cursor + 1;
   if (fromBlock > safeLatest) {
     return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
