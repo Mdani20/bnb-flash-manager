@@ -12,7 +12,7 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "250",
+    "CHUNK_BLOCKS": "5",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "100",
@@ -22,7 +22,7 @@
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
     "START_BLOCK": "2472670",
     "BSC_PUBLIC_RPC_URL": "https://bsc-rpc.publicnode.com",
-    "MARKET_BATCH_SIZE": "25"
+    "MARKET_BATCH_SIZE": "1"
   },
   "previews": {
     "d1_databases": [
@@ -33,7 +33,7 @@
       }
     ],
     "vars": {
-      "CHUNK_BLOCKS": "250",
+      "CHUNK_BLOCKS": "5",
       "FINALITY_BLOCKS": "15",
       "OPPORTUNITY_CANDIDATE_LIMIT": "3",
       "MAX_OPPORTUNITY_CHECKS": "100",
@@ -43,7 +43,7 @@
       "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
       "START_BLOCK": "2472670",
       "BSC_PUBLIC_RPC_URL": "https://bsc-rpc.publicnode.com",
-      "MARKET_BATCH_SIZE": "25"
+      "MARKET_BATCH_SIZE": "1"
     }
   },
   "observability": {
