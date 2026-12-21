@@ -18,7 +18,8 @@ function paceRpc(minIntervalMs = 750) {
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
-const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;\nconst ARCHIVE_STATE_UNAVAILABLE = /missing trie node|historical state unavailable|state is not available|pruned|archive data unavailable|historical data unavailable|header not found|ancient block|old block/i;
+const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
+const ARCHIVE_STATE_UNAVAILABLE = /missing trie node|historical state unavailable|state is not available|pruned|archive data unavailable|historical data unavailable|header not found|ancient block|old block/i;
 const RANGE_LIMIT = /HTTP 413|status.?413|payload too large|request entity too large|range too large|block range|too many results|response size|query returned more than|query exceeds max results|exceeds max results|retry with the range/i;
 
 export function validateManifest(manifest) {
@@ -86,6 +87,11 @@ function isRangeLimitError(error) {
 
 function isTransientError(error) {
   return TRANSIENT.test(String(error?.message || error));
+}
+
+function isProviderFailoverError(error) {
+  const message = String(error?.message || error);
+  return isTransientError(error) || isRangeLimitError(error) || ARCHIVE_STATE_UNAVAILABLE.test(message) || /HTTP 401|HTTP 403|HTTP 408|HTTP 425/i.test(message);
 }
 
 async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0) {
