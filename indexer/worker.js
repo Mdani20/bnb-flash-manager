@@ -320,7 +320,19 @@ async function runOneChunk(env) {
   if (fromBlock > safeLatest) {
     return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
   }
-  const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
+  // Pin one block window across multiple scheduled invocations. Querying all
+  // 55 markets in one eth_getLogs request exceeds some gateways' payload and
+  // Worker subrequest limits, so persist a bounded market offset per cycle.
+  const pendingToText = await getState(db, "pending_to_block");
+  const toBlock = pendingToText === null || pendingToText === ""
+    ? Math.min(safeLatest, fromBlock + chunk - 1)
+    : Number(pendingToText);
+  if (!Number.isSafeInteger(toBlock) || toBlock < fromBlock || toBlock > safeLatest) {
+    throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block; refusing to advance the index cursor");
+  }
+  if (pendingToText === null || pendingToText === "") {
+    await setState(db, "pending_to_block", toBlock);
+  }
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
   await db.batch(markets.map(m => db.prepare(
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
@@ -330,15 +342,21 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  // Adaptively split eth_getLogs filters on HTTP 413. Providers can impose
-  // response-size limits that vary by market and block range. The cursor moves
-  // only after every sub-query succeeds, so partial reads are safely retried.
+  const storedMarketOffset = Number(await getState(db, "market_offset") || 0);
+  if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= markets.length) {
+    throw new Error("Stored market_offset is invalid; refusing to advance the index cursor");
+  }
+  const marketBatchSize = 5;
+  const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
+  const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
+  // Split a 5-market request adaptively on HTTP 413, with a strict request
+  // budget. Successful batches are committed idempotently before their offset.
   let logSubqueries = 0;
-  const maxLogSubqueries = 15; // Keep RPC fallback attempts below the Worker subrequest ceiling.
+  const maxLogSubqueries = 9;
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
-      throw new Error("eth_getLogs exceeded the bounded split-query budget; configured RPC endpoints cannot serve this historical filter safely");
+      throw new Error("eth_getLogs exceeded the bounded split-query budget for this market batch");
     }
     try {
       const result = await rpc(env, "eth_getLogs", [{
@@ -368,11 +386,9 @@ async function runOneChunk(env) {
       throw error;
     }
   }
-  const logs = await fetchLogsAdaptive(markets.map(m => m.address), fromBlock, toBlock);
+  const logs = await fetchLogsAdaptive(marketBatch.map(m => m.address), fromBlock, toBlock);
   const canonicalLogs = logs.filter(log => log?.removed !== true);
-  // A matching but malformed log is a hard failure. Never advance the cursor
-  // after silently dropping a candidate-address event.
-  const marketSet = new Set(markets.map(m => m.address));
+  const marketSet = new Set(marketBatch.map(m => m.address));
   for (const log of canonicalLogs) {
     const market = String(log?.address || "").toLowerCase();
     if (!marketSet.has(market)) throw new Error("RPC returned a log for an unrequested market; cursor was not advanced");
@@ -390,7 +406,30 @@ async function runOneChunk(env) {
     }
   }
 
-  const persisted = await persistLogs(db, canonicalLogs, marketMap);
+  const persisted = await persistLogs(db, canonicalLogs, batchMap);
+  const nextMarketOffset = storedMarketOffset + marketBatch.length;
+  if (nextMarketOffset < markets.length) {
+    await setState(db, "market_offset", nextMarketOffset);
+    await setState(db, "last_run_at", new Date().toISOString());
+    return {
+      status: "indexing_market_batch",
+      fromBlock,
+      toBlock,
+      latest,
+      safeLatest,
+      marketsTotal: markets.length,
+      marketsProcessed: nextMarketOffset,
+      marketBatchSize: marketBatch.length,
+      logsReturned: canonicalLogs.length,
+      eventsSaved: persisted.eventsSaved,
+      accountRowsTouched: persisted.accountsTouched,
+      cursorAdvanced: false
+    };
+  }
+  // Clear continuation state before moving the block cursor. If any write fails,
+  // the old cursor causes an idempotent replay rather than a skipped market batch.
+  await setState(db, "market_offset", 0);
+  await setState(db, "pending_to_block", "");
   await setState(db, "cursor_block", toBlock);
   await setState(db, "last_run_at", new Date().toISOString());
   return {
@@ -402,7 +441,8 @@ async function runOneChunk(env) {
     markets: markets.length,
     logsReturned: canonicalLogs.length,
     eventsSaved: persisted.eventsSaved,
-    accountRowsTouched: persisted.accountsTouched
+    accountRowsTouched: persisted.accountsTouched,
+    cursorAdvanced: true
   };
 }
 
