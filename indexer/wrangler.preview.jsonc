@@ -21,7 +21,8 @@
     "MIN_EXECUTOR_PROFIT_RAW": "1",
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
     "START_BLOCK": "2472670",
-    "BSC_PUBLIC_RPC_URL": "https://bnb.api.onfinality.io/public"
+    "BSC_PUBLIC_RPC_URL": "https://bnb.api.onfinality.io/public",
+    "BSC_FALLBACK_RPC_URLS": "https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3"
   },
   "previews": {
     "d1_databases": [
@@ -41,7 +42,8 @@
       "MIN_EXECUTOR_PROFIT_RAW": "1",
       "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
       "START_BLOCK": "2472670",
-      "BSC_PUBLIC_RPC_URL": "https://bnb.api.onfinality.io/public"
+      "BSC_PUBLIC_RPC_URL": "https://bnb.api.onfinality.io/public",
+      "BSC_FALLBACK_RPC_URLS": "https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3"
     }
   },
   "observability": {
