@@ -93,7 +93,7 @@ function accountFromLog(log, eventName) {
   return decodeVTokenEventAccount(log, eventName);
 }
 
-async function persistLogs(db, logs, marketMap) {
+export async function persistLogs(db, logs, marketMap) {
   const eventStatements = [];
   const accountRanges = new Map();
   for (const log of logs) {
