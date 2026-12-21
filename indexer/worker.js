@@ -37,7 +37,8 @@ export async function rpc(env, method, params) {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(10000)
       });
       if (!response.ok) {
         const error = endpointHost + " " + String(method).slice(0, 80) + ": RPC HTTP " + response.status;
