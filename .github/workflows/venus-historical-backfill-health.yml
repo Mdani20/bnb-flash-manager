@@ -1,0 +1,149 @@
+name: Venus historical backfill and borrower health scan
+
+on:
+  push:
+    branches:
+      - feature/venus-backfill-throughput
+    paths:
+      - ".github/workflows/venus-historical-backfill-health.yml"
+      - "indexer/historical-backfill.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/vtoken-events.js"
+      - "indexer/liquidation-engine.js"
+  workflow_dispatch:
+    inputs:
+      max_blocks_per_market:
+        description: "Historical blocks to scan per market in this run (resumable)"
+        required: true
+        default: "2000"
+      chunk_blocks:
+        description: "Blocks per eth_getLogs request before adaptive splitting"
+        required: true
+        default: "500"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: venus-historical-backfill-health
+  cancel-in-progress: false
+
+jobs:
+  backfill-and-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate archive RPC
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          test -n "$BSC_RPC_URL" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
+          node --input-type=module -e '
+            const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            let verified=false;
+            for(let attempt=0;attempt<12;attempt++){
+              try{
+                const r=await fetch(process.env.BSC_RPC_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]})});
+                if(r.status===429 || [500,502,503,504].includes(r.status)){
+                  const retryAfter=Number(r.headers.get("retry-after"));
+                  const delay=Number.isFinite(retryAfter)&&retryAfter>0?Math.min(retryAfter*1000,60000):Math.min(1500*2**attempt,60000);
+                  console.log("Transient RPC HTTP",r.status,"retry",attempt+1,"after",delay,"ms");
+                  if(attempt===11) throw new Error("RPC remained rate-limited after 12 attempts");
+                  await sleep(delay);
+                  continue;
+                }
+                if(!r.ok) throw new Error("Non-retryable RPC HTTP "+r.status);
+                const j=await r.json();
+                if(j.error) throw new Error("RPC returned JSON-RPC error: "+j.error.message);
+                if(BigInt(j.result)!==56n) throw new Error("Configured endpoint is not BNB Chain");
+                verified=true;
+                console.log("BNB Chain RPC verified");
+                break;
+              }catch(error){
+                if(attempt===11) throw error;
+                const message=String(error?.message||error);
+                if(!/fetch failed|network|timeout|429|rate limit|temporarily unavailable/i.test(message)) throw error;
+                const delay=Math.min(1500*2**attempt,60000);
+                console.log("Transient RPC error; retry",attempt+1,"after",delay,"ms");
+                await sleep(delay);
+              }
+            }
+            if(!verified) throw new Error("Unable to verify BNB Chain RPC");
+          '
+
+      - name: Discover and verify all 55 market deployment boundaries
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > venus-market-deployment-manifest.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const m=JSON.parse(fs.readFileSync("venus-market-deployment-manifest.json","utf8"));
+            if(m.status!=="verified" || m.chainId!==56 || m.markets?.length!==55) throw new Error("Expected 55 verified BNB Core markets");
+            console.log("Verified",m.markets.length,"markets at pinned block",m.pinnedBlock);
+          '
+
+      - name: Run resumable historical event backfill
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '2000' }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '500' }}
+        run: |
+          node --experimental-default-type=module indexer/historical-backfill.mjs \
+            --manifest venus-market-deployment-manifest.json \
+            --checkpoint venus-backfill-checkpoint.json \
+            --chunk-blocks "$CHUNK_BLOCKS" \
+            --max-blocks-per-market "$MAX_BLOCKS" > venus-backfill-report.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync("venus-backfill-report.json","utf8"));
+            const candidates=new Set(r.markets.flatMap(m=>m.chunks.flatMap(c=>c.candidates||[])));
+            console.log(JSON.stringify({coverageComplete:r.coverageComplete,marketCount:r.marketCount,safeBlock:r.safeBlock,candidateCount:candidates.size,markets:r.markets.map(m=>({symbol:m.symbol,indexedThrough:m.indexedThrough,targetBlock:m.targetBlock,complete:m.complete,logs:m.chunks.reduce((n,c)=>n+c.logs,0)}))},null,2));
+            if(r.marketCount!==55 || r.markets.some(m=>!m.chunks.every(c=>c.complete))) throw new Error("Historical backfill report is incomplete or malformed");
+          '
+
+      - name: Scan unique candidates at the exact backfill safe block
+        env:
+          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync("venus-backfill-report.json","utf8"));
+            if(!Number.isSafeInteger(r.safeBlock)) throw new Error("Backfill safeBlock missing");
+            fs.writeFileSync("venus-scan-block.txt",String(r.safeBlock));
+          '
+          BLOCK="$(cat venus-scan-block.txt)"
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates venus-backfill-report.json \
+            --block "$BLOCK" \
+            --concurrency 2 > venus-borrower-health-report.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync("venus-borrower-health-report.json","utf8"));
+            console.log(JSON.stringify({evaluatedAtBlock:r.evaluatedAtBlock,inputCandidateCount:r.inputCandidateCount,uniqueCandidateCount:r.uniqueCandidateCount,scanned:r.scanned,errors:r.errors,accountsWithDebt:r.accountsWithDebt,accountsWithCollateral:r.accountsWithCollateral,shortfallAccounts:r.shortfallAccounts},null,2));
+            if(r.errors>r.uniqueCandidateCount || r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Health scan accounting mismatch");
+          '
+
+      - name: Preserve deployment manifest and partial checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-backfill-progress-${{ github.run_id }}
+          path: |
+            venus-market-deployment-manifest.json
+            venus-backfill-checkpoint.json
+            venus-backfill-report.json
+            venus-borrower-health-report.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -66,6 +66,9 @@ export async function rpc(env, method, params) {
       return payload.result;
     } catch (error) {
       failures.push(String(error?.message || error).slice(0, 240));
+      if (/too many subrequests|subrequests.*invocation/i.test(String(error?.message || error))) {
+        error.nonRetryable = true;
+      }
       if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
@@ -98,6 +101,37 @@ async function setState(db, key, value) {
   await db.prepare(
     "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at"
   ).bind(key, String(value), new Date().toISOString()).run();
+}
+
+export function getMarketBatchSize(env, marketsLength) {
+  if (!Number.isSafeInteger(marketsLength) || marketsLength < 1) {
+    throw new Error("marketsLength must be a positive safe integer");
+  }
+  const configured = env.MARKET_BATCH_SIZE === undefined || env.MARKET_BATCH_SIZE === ""
+    ? 10 : Number(env.MARKET_BATCH_SIZE);
+  if (!Number.isSafeInteger(configured) || configured < 1 || configured > 55) {
+    throw new Error("MARKET_BATCH_SIZE must be an integer between 1 and 55");
+  }
+  return Math.min(configured, marketsLength);
+}
+
+export function getBoundedPendingToBlock(pendingToText, fromBlock, safeLatest, chunk) {
+  for (const [name, value] of Object.entries({ fromBlock, safeLatest, chunk })) {
+    if (!Number.isSafeInteger(value) || value < (name === "fromBlock" ? 0 : 1)) {
+      throw new Error(name + " must be a valid safe integer");
+    }
+  }
+  if (safeLatest < fromBlock) throw new Error("safeLatest is behind fromBlock");
+  const configuredEnd = Math.min(safeLatest, fromBlock + chunk - 1);
+  if (pendingToText === null || pendingToText === "") return configuredEnd;
+  if (!/^\d+$/.test(String(pendingToText))) throw new Error("Stored pending_to_block is invalid");
+  const pending = Number(pendingToText);
+  if (!Number.isSafeInteger(pending) || pending < fromBlock || pending > safeLatest) {
+    throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block");
+  }
+  // A prior larger chunk may already be persisted. Narrow it without moving
+  // the block cursor; replaying earlier market batches is idempotent.
+  return Math.min(pending, configuredEnd);
 }
 
 function accountFromLog(log, eventName) {
@@ -333,13 +367,8 @@ async function runOneChunk(env) {
   // 55 markets in one eth_getLogs request exceeds some gateways' payload and
   // Worker subrequest limits, so persist a bounded market offset per cycle.
   const pendingToText = await getState(db, "pending_to_block");
-  const toBlock = pendingToText === null || pendingToText === ""
-    ? Math.min(safeLatest, fromBlock + chunk - 1)
-    : Number(pendingToText);
-  if (!Number.isSafeInteger(toBlock) || toBlock < fromBlock || toBlock > safeLatest) {
-    throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block; refusing to advance the index cursor");
-  }
-  if (pendingToText === null || pendingToText === "") {
+  const toBlock = getBoundedPendingToBlock(pendingToText, fromBlock, safeLatest, chunk);
+  if (pendingToText === null || pendingToText === "" || Number(pendingToText) !== toBlock) {
     await setState(db, "pending_to_block", toBlock);
   }
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
@@ -355,18 +384,32 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= markets.length) {
     throw new Error("Stored market_offset is invalid; refusing to advance the index cursor");
   }
-  const marketBatchSize = 10;
+  const marketBatchSize = getMarketBatchSize(env, markets.length);
   const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   // Split event topics first on HTTP 413: a five-topic OR filter can be
   // rejected even when the market list and block window are already small.
   // Then split markets and finally the block range, within a strict request budget.
   let logSubqueries = 0;
-  const maxLogSubqueries = 30;
+  const maxLogSubqueries = 20;
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
-      throw new Error("eth_getLogs exceeded the bounded topic/market/range split-query budget");
+      const addressSummary = addresses.slice(0, 3).map(x => String(x).toLowerCase()).join(",");
+      const topicSummary = eventTopics.slice(0, 3).map(x => String(x).slice(0, 18)).join(",");
+      throw new Error(
+        "eth_getLogs split-query budget exhausted: " +
+        JSON.stringify({
+          limit: maxLogSubqueries,
+          attempted: logSubqueries,
+          marketCount: addresses.length,
+          markets: addressSummary,
+          fromBlock: rangeStart,
+          toBlock: rangeEnd,
+          topicCount: eventTopics.length,
+          topics: topicSummary
+        })
+      );
     }
     try {
       const result = await rpc(env, "eth_getLogs", [{

@@ -119,12 +119,23 @@ export async function scanCandidatesAtBlock({ rpc, candidates, blockNumber, nati
 }
 
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
+  let response;
+  for (let attempt = 0; attempt < 7; attempt++) {
+    try {
+      response = await fetchImpl(rpcUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (response.ok) break;
+      const retryable = [429, 500, 502, 503, 504].includes(response.status);
+      if (!retryable || attempt === 6) throw new Error("RPC HTTP " + response.status);
+    } catch (error) {
+      if (attempt === 6 || !/429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed/i.test(String(error?.message || error))) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(15000, 750 * (2 ** attempt)) + Math.floor(Math.random() * 250)));
+  }
+  if (!response?.ok) throw new Error("RPC request failed after retries");
   const payload = await response.json();
   if (payload.error) throw new Error(payload.error.message || "RPC error");
   return payload.result;

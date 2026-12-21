@@ -3,10 +3,12 @@ import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
 const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|query exceeds max results|exceeds max results|retry with the range/i;
+const RANGE_LIMIT = /HTTP 413|status.?413|payload too large|request entity too large|range too large|block range|too many results|response size|query returned more than|query exceeds max results|exceeds max results|retry with the range/i;
 
 export function validateManifest(manifest) {
   if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
@@ -26,12 +28,30 @@ export function validateManifest(manifest) {
 }
 
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
+  let response;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      response = await fetchImpl(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (response.ok) break;
+      const retryable = [429, 500, 502, 503, 504].includes(response.status);
+      if (!retryable || attempt === 11) throw new Error("RPC HTTP " + response.status);
+      const retryAfter = Number(response.headers?.get?.("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(120000, retryAfter * 1000)
+        : Math.min(60000, 1500 * (2 ** attempt));
+      await sleep(delay + Math.floor(Math.random() * 500));
+      continue;
+    } catch (error) {
+      if (attempt === 11 || !isTransientError(error)) throw error;
+      await sleep(Math.min(60000, 1500 * (2 ** attempt)) + Math.floor(Math.random() * 500));
+      continue;
+    }
+  }
+  if (!response?.ok) throw new Error("RPC request failed after retries");
   const payload = await response.json();
   if (payload.error) throw new Error(payload.error.message || "RPC error");
   return payload.result;
@@ -227,8 +247,9 @@ async function main() {
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
   const chunkBlocks = Number(value("--chunk-blocks") || 2000);
+  const maxBlocksPerMarket = Number(value("--max-blocks-per-market") || Number.MAX_SAFE_INTEGER);
   const rpcUrl = process.env.BSC_RPC_URL;
-  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
+  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-blocks-per-market <n>]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
@@ -243,7 +264,7 @@ async function main() {
   }
   if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, maxBlocksPerMarket, safeBlock });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
