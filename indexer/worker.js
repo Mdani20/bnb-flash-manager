@@ -5,6 +5,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
+import { MARKET_DEPLOYMENT_BLOCKS, MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK } from "./market-deployment-boundaries.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -309,6 +310,10 @@ async function runOneChunk(env) {
     blockTag: marketBlockTag
   });
   if (!markets.length) throw new Error("No BNB Core markets returned by the pinned Comptroller");
+  const missingBoundaries = markets.filter(m => !Number.isSafeInteger(MARKET_DEPLOYMENT_BLOCKS[String(m.address).toLowerCase()]));
+  if (missingBoundaries.length) {
+    throw new Error("Verified deployment boundary manifest is missing " + missingBoundaries.length + " current Comptroller markets; refusing incomplete historical coverage");
+  }
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
@@ -352,16 +357,35 @@ async function runOneChunk(env) {
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
   ).bind(m.address, m.symbol, new Date().toISOString())));
 
+  // Only query markets after their independently verified first code-bearing
+  // block. This avoids scanning dozens of not-yet-deployed vTokens at the
+  // beginning of Venus history and keeps the event index complete.
+  const activeMarkets = markets.filter(m => MARKET_DEPLOYMENT_BLOCKS[m.address.toLowerCase()] <= toBlock);
+  if (!activeMarkets.length) {
+    await setState(db, "market_offset", 0);
+    await setState(db, "pending_to_block", "");
+    await setState(db, "cursor_block", toBlock);
+    await setState(db, "last_run_at", new Date().toISOString());
+    return { status: "no_markets_deployed_in_range", fromBlock, toBlock, latest, safeLatest, cursorAdvanced: true };
+  }
+  const manifestVersion = String(MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK);
+  const storedManifestVersion = await getState(db, "market_boundary_manifest_block");
+  if (storedManifestVersion !== manifestVersion) {
+    // The prior offset was measured against the unfiltered 55-market list.
+    // Reset only this continuation pointer; all event writes are idempotent.
+    await setState(db, "market_offset", 0);
+    await setState(db, "market_boundary_manifest_block", manifestVersion);
+  }
   const topics = Object.values(EVENT_TOPICS).filter(t => t !== "0");
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
   const storedMarketOffset = Number(await getState(db, "market_offset") || 0);
-  if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= markets.length) {
-    throw new Error("Stored market_offset is invalid; refusing to advance the index cursor");
+  if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= activeMarkets.length) {
+    throw new Error("Stored market_offset is invalid for the verified active-market set; refusing to advance the index cursor");
   }
   const marketBatchSize = 10;
-  const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
+  const marketBatch = activeMarkets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   // Split event topics first on HTTP 413: a five-topic OR filter can be
   // rejected even when the market list and block window are already small.
@@ -429,7 +453,7 @@ async function runOneChunk(env) {
 
   const persisted = await persistLogs(db, canonicalLogs, batchMap);
   const nextMarketOffset = storedMarketOffset + marketBatch.length;
-  if (nextMarketOffset < markets.length) {
+  if (nextMarketOffset < activeMarkets.length) {
     await setState(db, "market_offset", nextMarketOffset);
     await setState(db, "last_run_at", new Date().toISOString());
     return {
@@ -438,7 +462,8 @@ async function runOneChunk(env) {
       toBlock,
       latest,
       safeLatest,
-      marketsTotal: markets.length,
+      marketsTotal: activeMarkets.length,
+      allMarketsTotal: markets.length,
       marketsProcessed: nextMarketOffset,
       marketBatchSize: marketBatch.length,
       logsReturned: canonicalLogs.length,
