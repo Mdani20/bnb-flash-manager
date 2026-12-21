@@ -330,14 +330,23 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  const logs = await rpc(env, "eth_getLogs", [{
-    address: markets.map(m => m.address),
-    fromBlock: "0x" + fromBlock.toString(16),
-    toBlock: "0x" + toBlock.toString(16),
-    topics: [topics]
-  }]);
-  if (!Array.isArray(logs)) {
-    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+  // Keep eth_getLogs filters small: some public RPC gateways reject a
+  // 55-market address OR-list with HTTP 413 even for a short block range.
+  // Query disjoint market batches and advance the cursor only after all succeed.
+  const logs = [];
+  const logMarketBatchSize = 5;
+  for (let i = 0; i < markets.length; i += logMarketBatchSize) {
+    const marketBatch = markets.slice(i, i + logMarketBatchSize);
+    const batchLogs = await rpc(env, "eth_getLogs", [{
+      address: marketBatch.map(m => m.address),
+      fromBlock: "0x" + fromBlock.toString(16),
+      toBlock: "0x" + toBlock.toString(16),
+      topics: [topics]
+    }]);
+    if (!Array.isArray(batchLogs)) {
+      throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+    }
+    logs.push(...batchLogs);
   }
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   // A matching but malformed log is a hard failure. Never advance the cursor
