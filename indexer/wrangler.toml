@@ -1,0 +1,16 @@
+name = "venus-core-readonly-indexer"
+main = "worker.js"
+compatibility_date = "2026-12-09"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bnb-venus-index"
+database_id = "a6f475c8-e1c3-41db-883c-acfbb02fe4f3"
+
+[vars]
+START_BLOCK = "2472670"
+CHUNK_BLOCKS = "10"
+FINALITY_BLOCKS = "15"
+OPPORTUNITY_CANDIDATE_LIMIT = "3"
+MAX_OPPORTUNITY_CHECKS = "10"
