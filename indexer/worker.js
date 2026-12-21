@@ -124,7 +124,7 @@ export function getBoundedPendingToBlock(pendingToText, fromBlock, safeLatest, c
   if (safeLatest < fromBlock) throw new Error("safeLatest is behind fromBlock");
   const configuredEnd = Math.min(safeLatest, fromBlock + chunk - 1);
   if (pendingToText === null || pendingToText === "") return configuredEnd;
-  if (!/^\\d+$/.test(String(pendingToText))) throw new Error("Stored pending_to_block is invalid");
+  if (!/^\d+$/.test(String(pendingToText))) throw new Error("Stored pending_to_block is invalid");
   const pending = Number(pendingToText);
   if (!Number.isSafeInteger(pending) || pending < fromBlock || pending > safeLatest) {
     throw new Error("Stored pending_to_block is invalid or ahead of the verified safe block");
