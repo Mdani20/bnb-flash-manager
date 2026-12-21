@@ -94,6 +94,36 @@ jobs:
             console.log("Verified",m.markets.length,"markets at pinned block",m.pinnedBlock);
           '
 
+      - name: Restore latest historical backfill checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir -p .venus-resume
+          WORKFLOW_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/venus-historical-backfill-health.yml/runs?branch=${GITHUB_REF_NAME}&status=completed&per_page=50" --jq '.workflow_runs[].id')"
+          RESTORED=false
+          while IFS= read -r RUN_ID; do
+            [ -n "$RUN_ID" ] || continue
+            [ "$RUN_ID" = "$GITHUB_RUN_ID" ] && continue
+            ARTIFACT_NAMES="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" --jq '.artifacts[] | select(.expired == false) | select(.name | startswith("venus-backfill-progress-")) | .name' 2>/dev/null || true)"
+            while IFS= read -r ARTIFACT_NAME; do
+              [ -n "$ARTIFACT_NAME" ] || continue
+              DEST=".venus-resume/${RUN_ID}"
+              mkdir -p "$DEST"
+              if gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir "$DEST" >/dev/null 2>&1; then
+                if [ -s "$DEST/venus-backfill-checkpoint.json" ]; then
+                  cp "$DEST/venus-backfill-checkpoint.json" venus-backfill-checkpoint.json
+                  echo "Restored completed-chunk checkpoint from run ${RUN_ID}"
+                  RESTORED=true
+                  break 2
+                fi
+              fi
+            done <<< "$ARTIFACT_NAMES"
+          done <<< "$WORKFLOW_RUNS"
+          if [ "$RESTORED" = false ]; then
+            echo "No prior non-empty checkpoint artifact found; starting from verified deployment boundaries."
+          fi
+
       - name: Run resumable historical event backfill
         env:
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
