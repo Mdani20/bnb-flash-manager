@@ -5,7 +5,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
-import { MARKET_DEPLOYMENT_BLOCKS, MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK } from "./market-deployment-boundaries.js";
+import { MARKET_DEPLOYMENT_BLOCKS, MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK, getActiveMarkets } from "./market-deployment-boundaries.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -360,7 +360,7 @@ async function runOneChunk(env) {
   // Only query markets after their independently verified first code-bearing
   // block. This avoids scanning dozens of not-yet-deployed vTokens at the
   // beginning of Venus history and keeps the event index complete.
-  const activeMarkets = markets.filter(m => MARKET_DEPLOYMENT_BLOCKS[m.address.toLowerCase()] <= toBlock);
+  const activeMarkets = getActiveMarkets(markets, toBlock);
   if (!activeMarkets.length) {
     await setState(db, "market_offset", 0);
     await setState(db, "pending_to_block", "");
