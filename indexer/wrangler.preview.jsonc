@@ -20,7 +20,8 @@
     "GAS_BUFFER_BPS": "12000",
     "MIN_EXECUTOR_PROFIT_RAW": "1",
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
-    "START_BLOCK": "2472670"
+    "START_BLOCK": "2472670",
+    "BSC_PUBLIC_RPC_URL": "https://bsc-rpc.publicnode.com"
   },
   "previews": {
     "d1_databases": [
@@ -39,7 +40,8 @@
       "GAS_BUFFER_BPS": "12000",
       "MIN_EXECUTOR_PROFIT_RAW": "1",
       "OPPORTUNITY_FUNDING_MODE": "venus_flashloan",
-      "START_BLOCK": "2472670"
+      "START_BLOCK": "2472670",
+      "BSC_PUBLIC_RPC_URL": "https://bsc-rpc.publicnode.com"
     }
   },
   "observability": {
