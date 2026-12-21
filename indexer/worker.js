@@ -346,7 +346,7 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= markets.length) {
     throw new Error("Stored market_offset is invalid; refusing to advance the index cursor");
   }
-  const marketBatchSize = 5;
+  const marketBatchSize = 1;
   const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   // Split event topics first on HTTP 413: a five-topic OR filter can be
