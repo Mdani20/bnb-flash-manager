@@ -281,7 +281,7 @@ async function main() {
     for (const endpoint of endpoints) {
       try {
         return await jsonRpc(endpoint, method, params, fetch,
-          endpoint === rpcUrl && method !== "eth_getLogs" ? 12 : 2);
+          endpoint === rpcUrl && method !== "eth_getLogs" ? 4 : 2);
       } catch (error) {
         failures.push(String(error?.message || error));
         if (!isTransientError(error) && !isRangeLimitError(error) && !/RPC HTTP (401|403)/i.test(String(error?.message || error))) throw error;
