@@ -66,6 +66,9 @@ export async function rpc(env, method, params) {
       return payload.result;
     } catch (error) {
       failures.push(String(error?.message || error).slice(0, 240));
+      if (/too many subrequests|subrequests.*invocation/i.test(String(error?.message || error))) {
+        error.nonRetryable = true;
+      }
       if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
@@ -374,7 +377,7 @@ async function runOneChunk(env) {
   // rejected even when the market list and block window are already small.
   // Then split markets and finally the block range, within a strict request budget.
   let logSubqueries = 0;
-  const maxLogSubqueries = 30;
+  const maxLogSubqueries = 12;
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
