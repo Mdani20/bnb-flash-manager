@@ -100,6 +100,18 @@ async function setState(db, key, value) {
   ).bind(key, String(value), new Date().toISOString()).run();
 }
 
+export function getMarketBatchSize(env, marketsLength) {
+  if (!Number.isSafeInteger(marketsLength) || marketsLength < 1) {
+    throw new Error("marketsLength must be a positive safe integer");
+  }
+  const configured = env.MARKET_BATCH_SIZE === undefined || env.MARKET_BATCH_SIZE === ""
+    ? 10 : Number(env.MARKET_BATCH_SIZE);
+  if (!Number.isSafeInteger(configured) || configured < 1 || configured > 55) {
+    throw new Error("MARKET_BATCH_SIZE must be an integer between 1 and 55");
+  }
+  return Math.min(configured, marketsLength);
+}
+
 function accountFromLog(log, eventName) {
   return decodeVTokenEventAccount(log, eventName);
 }
@@ -355,7 +367,7 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(storedMarketOffset) || storedMarketOffset < 0 || storedMarketOffset >= markets.length) {
     throw new Error("Stored market_offset is invalid; refusing to advance the index cursor");
   }
-  const marketBatchSize = 10;
+  const marketBatchSize = getMarketBatchSize(env, markets.length);
   const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   // Split event topics first on HTTP 413: a five-topic OR filter can be
