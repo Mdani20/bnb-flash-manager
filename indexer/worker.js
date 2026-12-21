@@ -5,7 +5,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
-import { MARKET_DEPLOYMENT_BLOCKS, MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK, getActiveMarkets } from "./market-deployment-boundaries.js";
+import { MARKET_DEPLOYMENT_BLOCKS, MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK, getActiveMarkets, isMarketContractAddress } from "./market-deployment-boundaries.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -127,7 +127,7 @@ async function persistLogs(db, logs, marketMap) {
       topic !== "0" && topic.toLowerCase() === String(log.topics[0]).toLowerCase()
     )?.[0];
     if (!eventName) continue;
-    const participants = decodeVTokenEventAccounts(log, eventName);
+    const participants = decodeVTokenEventAccounts(log, eventName).filter(account => !isMarketContractAddress(account));
     const eventAccount = accountFromLog(log, eventName);
     if (!participants.length && !eventAccount) continue;
     const blockNumber = Number(BigInt(log.blockNumber));
@@ -212,7 +212,7 @@ async function scanCandidateHealth(env, limit, offset) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
   const rows = await env.DB.prepare(
-    "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
+    "SELECT address FROM indexed_accounts WHERE address NOT IN (SELECT address FROM indexed_markets) ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
   ).bind(limit, offset).all();
   const candidates = rows.results || [];
   let scanned = 0;
