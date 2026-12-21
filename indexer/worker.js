@@ -23,6 +23,7 @@ function json(data, status = 200) {
 
 export async function rpc(env, method, params) {
   const endpoints = [...new Set([
+    String(env.BSC_PUBLIC_RPC_URL || "").trim(),
     ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
     String(env.BSC_RPC_URL || "").trim()
   ].filter(Boolean))];
