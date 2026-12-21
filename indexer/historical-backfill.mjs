@@ -284,7 +284,7 @@ async function main() {
           endpoint === rpcUrl && method !== "eth_getLogs" ? 12 : 2);
       } catch (error) {
         failures.push(String(error?.message || error));
-        if (!isTransientError(error)) throw error;
+        if (!isTransientError(error) && !/RPC HTTP (401|403)/i.test(String(error?.message || error))) throw error;
       }
     }
     throw new Error(method + " failed across configured BNB RPC providers: " + failures.join(" | "));
