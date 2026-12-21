@@ -25,10 +25,13 @@ export const DEFAULT_NATIVE_MARKETS = Object.freeze({
 
 export function extractCandidateAddresses(input) {
   const candidates = [];
+  const excludedContracts = new Set();
   if (Array.isArray(input)) candidates.push(...input);
   else if (Array.isArray(input?.candidates)) candidates.push(...input.candidates);
   else if (Array.isArray(input?.markets)) {
     for (const market of input.markets) {
+      const marketAddress = String(market?.address || "").toLowerCase();
+      if (ADDRESS.test(marketAddress)) excludedContracts.add(marketAddress);
       for (const chunk of market.chunks || []) candidates.push(...(chunk.candidates || []));
     }
   } else {
@@ -38,7 +41,9 @@ export function extractCandidateAddresses(input) {
   for (const value of candidates) {
     const address = String(value || "").toLowerCase();
     if (!ADDRESS.test(address)) throw new Error("Candidate input contains an invalid address");
-    if (address !== "0x0000000000000000000000000000000000000000") normalized.push(address);
+    if (address !== "0x0000000000000000000000000000000000000000" && !excludedContracts.has(address)) {
+      normalized.push(address);
+    }
   }
   return [...new Set(normalized)].sort();
 }
