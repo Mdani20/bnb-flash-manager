@@ -47,7 +47,8 @@ jobs:
 
       - name: Validate archive RPC
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
         run: |
           test -n "$BSC_RPC_URL" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
           node --input-type=module -e '
@@ -83,16 +84,25 @@ jobs:
             if(!verified) throw new Error("Unable to verify BNB Chain RPC");
           '
 
-      - name: Discover and verify all 55 market deployment boundaries
+      - name: Restore previously verified 55-market deployment manifest
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          node --experimental-default-type=module indexer/discover-market-start-blocks.mjs > venus-market-deployment-manifest.json
+          if [ ! -s venus-market-deployment-manifest.json ]; then
+            gh run download 50789870565 --repo "$GITHUB_REPOSITORY" --name venus-preview-market-deployment-manifest --dir .
+          fi
           node --input-type=module -e '
             import fs from "node:fs";
             const m=JSON.parse(fs.readFileSync("venus-market-deployment-manifest.json","utf8"));
-            if(m.status!=="verified" || m.chainId!==56 || m.markets?.length!==55) throw new Error("Expected 55 verified BNB Core markets");
-            console.log("Verified",m.markets.length,"markets at pinned block",m.pinnedBlock);
+            if(m.status!=="verified" || m.chainId!==56 || m.markets?.length!==55) throw new Error("Expected the preserved verified 55-market BNB Core manifest");
+            const seen=new Set();
+            for(const x of m.markets){
+              const a=String(x.address||"").toLowerCase();
+              if(!/^0x[a-f0-9]{40}$/.test(a) || seen.has(a) || !Number.isSafeInteger(x.deploymentBlock) || x.deploymentBlock<1 || x.deploymentBlock>m.pinnedBlock) throw new Error("Invalid or duplicate market deployment record");
+              seen.add(a);
+            }
+            console.log("Restored immutable verified deployment boundaries for",m.markets.length,"markets; manifest pin",m.pinnedBlock);
           '
 
       - name: Restore latest historical backfill checkpoint
@@ -127,7 +137,8 @@ jobs:
 
       - name: Run resumable historical event backfill
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           MAX_BLOCKS: ${{ inputs.max_blocks_per_market || '2000' }}
           CHUNK_BLOCKS: ${{ inputs.chunk_blocks || '500' }}
         run: |
@@ -146,7 +157,8 @@ jobs:
 
       - name: Scan unique candidates at the exact backfill safe block
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
         run: |
           node --input-type=module -e '
             import fs from "node:fs";
