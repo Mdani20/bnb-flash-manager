@@ -227,8 +227,9 @@ async function main() {
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
   const chunkBlocks = Number(value("--chunk-blocks") || 2000);
+  const maxBlocksPerMarket = Number(value("--max-blocks-per-market") || Number.MAX_SAFE_INTEGER);
   const rpcUrl = process.env.BSC_RPC_URL;
-  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
+  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-blocks-per-market <n>]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
@@ -243,7 +244,7 @@ async function main() {
   }
   if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, maxBlocksPerMarket, safeBlock });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
