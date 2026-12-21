@@ -35,7 +35,8 @@ function transferLog() {
 
 class RecordingD1 {
   batches = [];
-  seenEvents = new Set();
+  seenEvents = new Map();
+  accounts = new Map();
 
   prepare(sql) {
     return {
@@ -54,7 +55,22 @@ class RecordingD1 {
       if (statement.sql.startsWith("INSERT OR IGNORE INTO indexed_events")) {
         const key = String(statement.values[0]) + ":" + String(statement.values[1]);
         if (this.seenEvents.has(key)) return { meta: { changes: 0 } };
-        this.seenEvents.add(key);
+        this.seenEvents.set(key, statement.values[6]);
+        return { meta: { changes: 1 } };
+      }
+      if (statement.sql.startsWith("INSERT INTO indexed_accounts")) {
+        const [address, firstSeen, lastSeen] = statement.values;
+        const eventCount = [...this.seenEvents.values()].filter(account => account === address).length;
+        const prior = this.accounts.get(address);
+        if (prior && prior.firstSeen <= firstSeen && prior.lastSeen >= lastSeen && prior.eventCount === eventCount) {
+          return { meta: { changes: 0 } };
+        }
+        this.accounts.set(address, {
+          firstSeen: prior ? Math.min(prior.firstSeen, firstSeen) : firstSeen,
+          lastSeen: prior ? Math.max(prior.lastSeen, lastSeen) : lastSeen,
+          eventCount
+        });
+        return { meta: { changes: 1 } };
       }
       return { meta: { changes: 1 } };
     });
@@ -91,7 +107,10 @@ test("persistLogs deduplicates accounts across multiple events in one chunk", as
     statement.sql.includes("WHERE first_seen_block>excluded.first_seen_block") &&
     statement.sql.includes("event_count<>(SELECT COUNT(*) FROM indexed_events")
   ));
-  assert.equal(accountStatements.find(statement => statement.values[0] === borrower).values[3], borrower);
+  assert.equal(db.accounts.get(sender).eventCount, 0, "Transfer sender is indexed as a participant but is not the event_account owner");
+  assert.equal(db.accounts.get(recipient).eventCount, 1, "Transfer event_count is assigned to the recipient");
+  assert.equal(db.accounts.get(sender).firstSeen, 101);
+  assert.equal(db.accounts.get(recipient).lastSeen, 101);
 });
 
 test("persistLogs uses idempotent event inserts and reports only newly inserted events", async () => {
@@ -103,6 +122,7 @@ test("persistLogs uses idempotent event inserts and reports only newly inserted 
 
   assert.equal(first.eventsSaved, 1);
   assert.equal(replay.eventsSaved, 0);
+  assert.equal(replay.accountsTouched, 0, "replaying an unchanged chunk must not touch account rows");
   const eventStatement = db.batches.flat().find(statement =>
     statement.sql.startsWith("INSERT OR IGNORE INTO indexed_events")
   );
