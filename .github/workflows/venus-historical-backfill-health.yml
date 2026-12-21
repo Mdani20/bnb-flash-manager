@@ -53,35 +53,36 @@ jobs:
           test -n "$BSC_RPC_URL" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
           node --input-type=module -e '
             const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            const endpoints=[process.env.BSC_RPC_URL,...(process.env.BSC_RPC_FALLBACK_URLS||"").split(",")].map(x=>x.trim()).filter(Boolean);
             let verified=false;
-            for(let attempt=0;attempt<12;attempt++){
-              try{
-                const r=await fetch(process.env.BSC_RPC_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]})});
-                if(r.status===429 || [500,502,503,504].includes(r.status)){
-                  const retryAfter=Number(r.headers.get("retry-after"));
-                  const delay=Number.isFinite(retryAfter)&&retryAfter>0?Math.min(retryAfter*1000,60000):Math.min(1500*2**attempt,60000);
-                  console.log("Transient RPC HTTP",r.status,"retry",attempt+1,"after",delay,"ms");
-                  if(attempt===11) throw new Error("RPC remained rate-limited after 12 attempts");
-                  await sleep(delay);
-                  continue;
+            for(const endpoint of [...new Set(endpoints)]){
+              for(let attempt=0;attempt<3;attempt++){
+                try{
+                  const r=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]})});
+                  if(r.status===429 || [500,502,503,504].includes(r.status)){
+                    const retryAfter=Number(r.headers.get("retry-after"));
+                    const delay=Number.isFinite(retryAfter)&&retryAfter>0?Math.min(retryAfter*1000,15000):Math.min(1000*2**attempt,8000);
+                    console.log("Transient RPC HTTP",r.status,"retry",attempt+1,"after",delay,"ms");
+                    if(attempt<2) await sleep(delay);
+                    continue;
+                  }
+                  if(!r.ok) throw new Error("RPC HTTP "+r.status);
+                  const j=await r.json();
+                  if(j.error) throw new Error("RPC JSON-RPC error "+j.error.code);
+                  if(BigInt(j.result)!==56n) throw new Error("Configured endpoint is not BNB Chain");
+                  console.log("BNB Chain RPC verified on configured endpoint");
+                  verified=true;
+                  break;
+                }catch(error){
+                  const message=String(error?.message||error);
+                  if(!/fetch failed|network|timeout|429|rate limit|temporarily unavailable|HTTP 5/i.test(message)) throw error;
+                  console.log("RPC endpoint transient failure:",message);
+                  if(attempt<2) await sleep(Math.min(1000*2**attempt,8000));
                 }
-                if(!r.ok) throw new Error("Non-retryable RPC HTTP "+r.status);
-                const j=await r.json();
-                if(j.error) throw new Error("RPC returned JSON-RPC error: "+j.error.message);
-                if(BigInt(j.result)!==56n) throw new Error("Configured endpoint is not BNB Chain");
-                verified=true;
-                console.log("BNB Chain RPC verified");
-                break;
-              }catch(error){
-                if(attempt===11) throw error;
-                const message=String(error?.message||error);
-                if(!/fetch failed|network|timeout|429|rate limit|temporarily unavailable/i.test(message)) throw error;
-                const delay=Math.min(1500*2**attempt,60000);
-                console.log("Transient RPC error; retry",attempt+1,"after",delay,"ms");
-                await sleep(delay);
               }
+              if(verified) break;
             }
-            if(!verified) throw new Error("Unable to verify BNB Chain RPC");
+            if(!verified) throw new Error("No configured BNB RPC endpoint passed chainId validation");
           '
 
       - name: Restore previously verified 55-market deployment manifest
