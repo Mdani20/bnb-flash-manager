@@ -694,7 +694,7 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
   if (!leaseUntil) return { status: "already_running", execution: "disabled" };
   try {
     const indexing = await runOneChunk(env);
-    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts a WHERE NOT EXISTS (SELECT 1 FROM indexed_markets m WHERE lower(m.address)=lower(a.address))").first();
     const totalCandidates = Number(countRow?.n || 0);
     const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
     const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
@@ -747,8 +747,9 @@ export default {
         const cursor = await getState(env.DB, "cursor_block");
         const lastRun = await getState(env.DB, "last_run_at");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+        const eligible = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts a WHERE NOT EXISTS (SELECT 1 FROM indexed_markets m WHERE lower(m.address)=lower(a.address))").first();
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
-        return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, eventParticipants: count?.n || 0, coreMarkets: markets?.n || 0 });
+        return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, eventParticipants: count?.n || 0, borrowerCandidates: eligible?.n || 0, coreMarkets: markets?.n || 0 });
       }
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
@@ -765,7 +766,7 @@ export default {
       if (url.pathname === "/candidates") {
         const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
         const rows = await env.DB.prepare(
-          "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
+          "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts a WHERE NOT EXISTS (SELECT 1 FROM indexed_markets m WHERE lower(m.address)=lower(a.address)) ORDER BY last_seen_block DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, eventParticipants: rows.results || [], note: "These are addresses seen in market events; event participation alone does not establish current debt or liquidation eligibility." });
       }
@@ -777,6 +778,7 @@ export default {
           "FROM indexed_account_health h JOIN indexed_account_positions p " +
           "ON p.address=h.address AND p.block_number=h.block_number " +
           "WHERE h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
+          "AND NOT EXISTS (SELECT 1 FROM indexed_markets m WHERE lower(m.address)=lower(h.address)) " +
           "ORDER BY h.block_number DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. This is still not final transaction authorization or profitability proof." });
