@@ -33,7 +33,7 @@ concurrency:
 jobs:
   backfill-and-health:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -161,29 +161,6 @@ jobs:
             if(r.marketCount!==55 || r.markets.some(m=>!m.chunks.every(c=>c.complete))) throw new Error("Historical backfill report is incomplete or malformed");
           '
 
-      - name: Scan unique candidates at the exact backfill safe block
-        env:
-          BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
-          BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-        run: |
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const r=JSON.parse(fs.readFileSync("venus-backfill-report.json","utf8"));
-            if(!Number.isSafeInteger(r.safeBlock)) throw new Error("Backfill safeBlock missing");
-            fs.writeFileSync("venus-scan-block.txt",String(r.safeBlock));
-          '
-          BLOCK="$(cat venus-scan-block.txt)"
-          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
-            --candidates venus-backfill-report.json \
-            --block "$BLOCK" \
-            --concurrency 2 > venus-borrower-health-report.json
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const r=JSON.parse(fs.readFileSync("venus-borrower-health-report.json","utf8"));
-            console.log(JSON.stringify({evaluatedAtBlock:r.evaluatedAtBlock,inputCandidateCount:r.inputCandidateCount,uniqueCandidateCount:r.uniqueCandidateCount,scanned:r.scanned,errors:r.errors,accountsWithDebt:r.accountsWithDebt,accountsWithCollateral:r.accountsWithCollateral,shortfallAccounts:r.shortfallAccounts},null,2));
-            if(r.errors>r.uniqueCandidateCount || r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Health scan accounting mismatch");
-          '
-
       - name: Preserve deployment manifest and partial checkpoint
         if: always()
         uses: actions/upload-artifact@v4
@@ -193,6 +170,63 @@ jobs:
             venus-market-deployment-manifest.json
             venus-backfill-checkpoint.json
             venus-backfill-report.json
-            venus-borrower-health-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  borrower-health-scan:
+    needs: backfill-and-health
+    if: needs.backfill-and-health.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download immutable backfill report
+        uses: actions/download-artifact@v4
+        with:
+          pattern: venus-backfill-progress-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Validate report and scan candidates at its exact safe block
+        env:
+          BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync("artifacts/venus-backfill-report.json","utf8"));
+            if(r.chainId!==56 || r.marketCount!==55 || !Number.isSafeInteger(r.safeBlock)) throw new Error("Missing or invalid 55-market backfill report");
+            const candidates=new Set(r.markets.flatMap(m=>(m.chunks||[]).flatMap(c=>c.candidates||[])));
+            console.log(JSON.stringify({safeBlock:r.safeBlock,marketCount:r.marketCount,coverageComplete:r.coverageComplete,candidateCount:candidates.size,marketsComplete:r.markets.filter(m=>m.complete).length},null,2));
+            fs.writeFileSync("artifacts/venus-scan-block.txt",String(r.safeBlock));
+          '
+          BLOCK="$(cat artifacts/venus-scan-block.txt)"
+          node --experimental-default-type=module indexer/scan-candidate-health.mjs \
+            --candidates artifacts/venus-backfill-report.json \
+            --block "$BLOCK" \
+            --concurrency 2 > artifacts/venus-borrower-health-report.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync("artifacts/venus-borrower-health-report.json","utf8"));
+            console.log(JSON.stringify({evaluatedAtBlock:r.evaluatedAtBlock,inputCandidateCount:r.inputCandidateCount,uniqueCandidateCount:r.uniqueCandidateCount,scanned:r.scanned,errors:r.errors,accountsWithDebt:r.accountsWithDebt,accountsWithCollateral:r.accountsWithCollateral,shortfallAccounts:r.shortfallAccounts},null,2));
+            if(r.errors>r.uniqueCandidateCount || r.scanned+r.errors!==r.uniqueCandidateCount) throw new Error("Health scan accounting mismatch");
+          '
+
+      - name: Preserve borrower health report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-borrower-health-${{ github.run_id }}
+          path: artifacts/venus-borrower-health-report.json
           if-no-files-found: warn
           retention-days: 30
