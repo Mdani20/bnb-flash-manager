@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rpc, getMarketBatchSize } from "./worker.js";
+import { rpc, getMarketBatchSize, getBoundedPendingToBlock } from "./worker.js";
 
 const env = {
   BSC_RPC_URLS: "https://rpc-a.example,https://rpc-b.example"
@@ -88,4 +88,14 @@ test("market batch size is configurable but strictly bounded", () => {
   assert.throws(() => getMarketBatchSize({ MARKET_BATCH_SIZE: "56" }, 55), /between 1 and 55/);
   assert.throws(() => getMarketBatchSize({ MARKET_BATCH_SIZE: "2.5" }, 55), /between 1 and 55/);
   assert.throws(() => getMarketBatchSize({}, 0), /positive safe integer/);
+});
+
+
+test("shrinks a persisted historical block window to the current chunk without advancing it", () => {
+  assert.equal(getBoundedPendingToBlock("2472999", 2472745, 2473100, 5), 2472749);
+  assert.equal(getBoundedPendingToBlock("2472748", 2472745, 2473100, 5), 2472748);
+  assert.equal(getBoundedPendingToBlock(null, 2472745, 2472747, 5), 2472747);
+  assert.throws(() => getBoundedPendingToBlock("2472744", 2472745, 2473100, 5), /invalid or ahead/);
+  assert.throws(() => getBoundedPendingToBlock("2473101", 2472745, 2473100, 5), /invalid or ahead/);
+  assert.throws(() => getBoundedPendingToBlock("bad", 2472745, 2473100, 5), /invalid/);
 });
