@@ -11,11 +11,12 @@ on:
       - ".github/workflows/continuous-venus-readonly-watch.yml"
   push:
     branches:
+      - main
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
     paths:
       - "indexer/**"
-      - ".github/workflows/venus-indexer-tests.yml"
+      - ".github/workflows/continuous-venus-readonly-watch.yml"
 
 concurrency:
   group: continuous-venus-readonly-watch
