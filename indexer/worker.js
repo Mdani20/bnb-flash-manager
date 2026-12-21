@@ -381,7 +381,21 @@ async function runOneChunk(env) {
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
-      throw new Error("eth_getLogs exceeded the bounded topic/market/range split-query budget");
+      const addressSummary = addresses.slice(0, 3).map(x => String(x).toLowerCase()).join(",");
+      const topicSummary = eventTopics.slice(0, 3).map(x => String(x).slice(0, 18)).join(",");
+      throw new Error(
+        "eth_getLogs split-query budget exhausted: " +
+        JSON.stringify({
+          limit: maxLogSubqueries,
+          attempted: logSubqueries,
+          marketCount: addresses.length,
+          markets: addressSummary,
+          fromBlock: rangeStart,
+          toBlock: rangeEnd,
+          topicCount: eventTopics.length,
+          topics: topicSummary
+        })
+      );
     }
     try {
       const result = await rpc(env, "eth_getLogs", [{
