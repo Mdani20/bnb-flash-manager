@@ -23,6 +23,21 @@ export const DEFAULT_NATIVE_MARKETS = Object.freeze({
   "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18
 });
 
+export function resolveNativeMarkets(overrides = {}) {
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new Error("Native market overrides must be an address-to-decimals object");
+  }
+  const merged = { ...DEFAULT_NATIVE_MARKETS };
+  for (const [address, decimals] of Object.entries(overrides)) {
+    const normalized = address.toLowerCase();
+    if (!ADDRESS.test(normalized) || !Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+      throw new Error("Invalid native market override");
+    }
+    merged[normalized] = decimals;
+  }
+  return merged;
+}
+
 export function extractCandidateAddresses(input) {
   const candidates = [];
   const excludedContracts = new Set();
@@ -186,9 +201,10 @@ async function main() {
   if (BigInt(chainId) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const input = JSON.parse(await readFile(resolve(inputPath), "utf8"));
   const candidates = extractCandidateAddresses(input);
-  let nativeMarkets = {};
+  let nativeOverrides = {};
   const nativePath = value("--native-markets");
-  if (nativePath) nativeMarkets = JSON.parse(await readFile(resolve(nativePath), "utf8"));
+  if (nativePath) nativeOverrides = JSON.parse(await readFile(resolve(nativePath), "utf8"));
+  const nativeMarkets = resolveNativeMarkets(nativeOverrides);
   const report = await scanCandidatesAtBlock({ rpc, candidates, blockNumber, nativeMarkets, concurrency });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
