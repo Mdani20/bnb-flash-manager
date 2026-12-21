@@ -39,6 +39,14 @@ export async function rpc(env, method, params) {
       if (!response.ok) {
         const error = String(method).slice(0, 80) + ": RPC HTTP " + response.status;
         failures.push(error);
+        if (String(response.status) === "413") {
+          // Request-size failures are deterministic for this payload. Return
+          // immediately so the caller can split the filter without burning
+          // subrequests against every fallback endpoint.
+          const sizeError = new Error(error);
+          sizeError.nonRetryable = true;
+          throw sizeError;
+        }
         if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
         if (endpoints.length > 1) continue;
         throw new Error(error);
@@ -354,7 +362,7 @@ async function runOneChunk(env) {
   // rejected even when the market list and block window are already small.
   // Then split markets and finally the block range, within a strict request budget.
   let logSubqueries = 0;
-  const maxLogSubqueries = 15;
+  const maxLogSubqueries = 30;
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
