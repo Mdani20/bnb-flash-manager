@@ -270,19 +270,24 @@ async function main() {
     "https://bsc-rpc.blockreq.com/v1/rpc/public"
   );
   const logEndpoints = [...new Set([rpcUrl, ...publicLogFallbacks])];
+  const archiveFallbacks = (process.env.BSC_RPC_FALLBACK_URLS || "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  const archiveEndpoints = [...new Set([rpcUrl, ...archiveFallbacks])];
   const rpc = async (method, params) => {
-    // Historical state reads must stay on the configured archive endpoint.
-    // Event-log reads may fail over to independent BNB RPC providers on 429/5xx/network errors.
-    if (method !== "eth_getLogs") return jsonRpc(rpcUrl, method, params);
+    // Historical state reads only use explicitly configured archive-capable endpoints.
+    // Event logs may additionally use independent BNB providers when an endpoint is throttled.
+    const endpoints = method === "eth_getLogs" ? logEndpoints : archiveEndpoints;
     const failures = [];
-    for (const endpoint of logEndpoints) {
-      try { return await jsonRpc(endpoint, method, params, fetch, 2); }
-      catch (error) {
+    for (const endpoint of endpoints) {
+      try {
+        return await jsonRpc(endpoint, method, params, fetch,
+          endpoint === rpcUrl && method !== "eth_getLogs" ? 12 : 2);
+      } catch (error) {
         failures.push(String(error?.message || error));
         if (!isTransientError(error)) throw error;
       }
     }
-    throw new Error("eth_getLogs failed across archive and public BNB RPC providers: " + failures.join(" | "));
+    throw new Error(method + " failed across configured BNB RPC providers: " + failures.join(" | "));
   };
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
