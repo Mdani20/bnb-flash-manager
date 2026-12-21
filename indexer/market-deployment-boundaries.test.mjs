@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   MARKET_DEPLOYMENT_BLOCKS,
   MARKET_DEPLOYMENT_VERIFIED_AT_BLOCK,
-  getActiveMarkets
+  getActiveMarkets,
+  isMarketContractAddress
 } from "./market-deployment-boundaries.js";
 
 const vUSDC = { address: "0xeca88125a5adbe82614ffc12d0db554e2e2867c8", symbol: "vUSDC" };
@@ -33,4 +34,10 @@ test("fails closed when the Comptroller returns a market without a verified boun
     /missing 1 current Comptroller markets/
   );
   assert.throws(() => getActiveMarkets([vUSDC], -1), /valid historical block/);
+});
+
+test("recognizes vToken contracts so they are never treated as borrower EOAs", () => {
+  assert.equal(isMarketContractAddress(vUSDC.address), true);
+  assert.equal(isMarketContractAddress(vUSDT.address.toUpperCase().replace("0X", "0x")), true);
+  assert.equal(isMarketContractAddress("0x733657b431a35f0283c33de0dd7fd293a8f1a15a"), false);
 });
