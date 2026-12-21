@@ -56,38 +56,55 @@ jobs:
         run: |
           printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
-      - name: Run one authenticated read-only Preview cycle
+      - name: Complete a full read-only Preview market batch cycle
         env:
           PREVIEW_URL: https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
           set -euo pipefail
-          set +e
-          http_status="$(curl --silent --show-error \
-            --retry 2 --retry-delay 2 \
-            --output preview-cycle-result.json \
-            --write-out '%{http_code}' \
-            --request POST "$PREVIEW_URL/run-cycle" \
-            --header "Authorization: Bearer $ADMIN_TOKEN" \
-            --header "Content-Type: application/json")"
-          curl_status=$?
-          set -e
-          if [ "$curl_status" -ne 0 ]; then
-            echo "::error::Preview request transport failed (curl exit $curl_status)"
-            exit "$curl_status"
-          fi
-          echo "Preview /run-cycle HTTP status: $http_status"
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const body = fs.readFileSync("preview-cycle-result.json", "utf8");
-            try {
-              const parsed = JSON.parse(body);
-              if (parsed.error) console.error("Preview error:", String(parsed.error).slice(0, 500));
-            } catch {
-              console.error("Preview returned a non-JSON body:", body.slice(0, 300));
+          completed=false
+          for attempt in $(seq 1 60); do
+            set +e
+            http_status="$(curl --silent --show-error \
+              --retry 2 --retry-delay 2 \
+              --output preview-cycle-result.json \
+              --write-out '%{http_code}' \
+              --request POST "$PREVIEW_URL/run-cycle" \
+              --header "Authorization: Bearer $ADMIN_TOKEN" \
+              --header "Content-Type: application/json")"
+            curl_status=$?
+            set -e
+            if [ "$curl_status" -ne 0 ]; then
+              echo "::error::Preview request transport failed (curl exit $curl_status)"
+              exit "$curl_status"
+            fi
+            test "$http_status" = "200" || {
+              echo "::error::Preview cycle returned HTTP $http_status"
+              node -e 'const fs=require("fs"); console.error(fs.readFileSync("preview-cycle-result.json","utf8").slice(0,500))'
+              exit 1
             }
-          '
-          test "$http_status" = "200" || { echo "::error::Preview cycle returned HTTP $http_status"; exit 1; }
+            state="$(node --input-type=module -e '
+              import fs from "node:fs";
+              const r=JSON.parse(fs.readFileSync("preview-cycle-result.json","utf8"));
+              if (r.error) throw new Error(String(r.error).slice(0,400));
+              console.log(r.indexing?.status || r.status || "missing");
+            ')"
+            echo "Preview cycle attempt $attempt: indexing=$state"
+            if [ "$state" = "indexed" ] || [ "$state" = "caught_up" ]; then
+              completed=true
+              break
+            fi
+            if [ "$state" != "indexing_market_batch" ] && [ "$state" != "already_running" ]; then
+              echo "::error::Unexpected Preview cycle state: $state"
+              cat preview-cycle-result.json
+              exit 1
+            fi
+            sleep 2
+          done
+          test "$completed" = "true" || {
+            echo "::error::Preview did not complete its 55-market batch within 60 cycles"
+            exit 1
+          }
           node --input-type=module -e '
             import fs from "node:fs";
             const r = JSON.parse(fs.readFileSync("preview-cycle-result.json", "utf8"));
