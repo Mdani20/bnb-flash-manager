@@ -4,6 +4,17 @@ import { mkdir } from "node:fs/promises";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let rpcQueue = Promise.resolve();
+let lastRpcStartedAt = 0;
+function paceRpc(minIntervalMs = 750) {
+  const next = rpcQueue.then(async () => {
+    const wait = Math.max(0, minIntervalMs - (Date.now() - lastRpcStartedAt));
+    if (wait) await sleep(wait);
+    lastRpcStartedAt = Date.now();
+  });
+  rpcQueue = next.catch(() => {});
+  return next;
+}
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
@@ -27,10 +38,11 @@ export function validateManifest(manifest) {
   });
 }
 
-export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
+export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch, maxAttempts = 12) {
   let response;
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
+      await paceRpc();
       response = await fetchImpl(rpcUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -38,7 +50,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       });
       if (response.ok) break;
       const retryable = [429, 500, 502, 503, 504].includes(response.status);
-      if (!retryable || attempt === 11) throw new Error("RPC HTTP " + response.status);
+      if (!retryable || attempt === maxAttempts - 1) throw new Error("RPC HTTP " + response.status);
       const retryAfter = Number(response.headers?.get?.("retry-after"));
       const delay = Number.isFinite(retryAfter) && retryAfter > 0
         ? Math.min(120000, retryAfter * 1000)
@@ -46,7 +58,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
       await sleep(delay + Math.floor(Math.random() * 500));
       continue;
     } catch (error) {
-      if (attempt === 11 || !isTransientError(error)) throw error;
+      if (attempt === maxAttempts - 1 || !isTransientError(error)) throw error;
       await sleep(Math.min(60000, 1500 * (2 ** attempt)) + Math.floor(Math.random() * 500));
       continue;
     }
@@ -250,7 +262,28 @@ async function main() {
   const maxBlocksPerMarket = Number(value("--max-blocks-per-market") || Number.MAX_SAFE_INTEGER);
   const rpcUrl = process.env.BSC_RPC_URL;
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-blocks-per-market <n>]");
-  const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
+  const publicLogFallbacks = (process.env.BSC_RPC_URLS || "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  publicLogFallbacks.push(
+    "https://bnb.api.onfinality.io/public",
+    "https://rpc.solidrpc.io/public/evm/56",
+    "https://bsc-rpc.blockreq.com/v1/rpc/public"
+  );
+  const logEndpoints = [...new Set([rpcUrl, ...publicLogFallbacks])];
+  const rpc = async (method, params) => {
+    // Historical state reads must stay on the configured archive endpoint.
+    // Event-log reads may fail over to independent BNB RPC providers on 429/5xx/network errors.
+    if (method !== "eth_getLogs") return jsonRpc(rpcUrl, method, params);
+    const failures = [];
+    for (const endpoint of logEndpoints) {
+      try { return await jsonRpc(endpoint, method, params, fetch, 2); }
+      catch (error) {
+        failures.push(String(error?.message || error));
+        if (!isTransientError(error)) throw error;
+      }
+    }
+    throw new Error("eth_getLogs failed across archive and public BNB RPC providers: " + failures.join(" | "));
+  };
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
   let safeBlock;
