@@ -45,44 +45,49 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate archive RPC
+      - name: Validate configured BNB RPC endpoints with failover
         env:
           BSC_RPC_URL: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN != '' && format('https://bsc-rpc.publicnode.com/{0}', secrets.ALLNODES_PUBLICNODE_TOKEN) || secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_RPC_FALLBACK_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+        shell: bash
         run: |
-          test -n "$BSC_RPC_URL" || { echo "::error::BSC_ARCHIVE_RPC_URL is missing"; exit 1; }
+          test -n "$BSC_RPC_URL" || { echo "::error::No primary BNB RPC endpoint is configured"; exit 1; }
           node --input-type=module -e '
             const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
             const endpoints=[process.env.BSC_RPC_URL,...(process.env.BSC_RPC_FALLBACK_URLS||"").split(",")].map(x=>x.trim()).filter(Boolean);
-            let verified=false;
+            const failures=[];
+            let selected=null;
             for(const endpoint of [...new Set(endpoints)]){
               for(let attempt=0;attempt<3;attempt++){
                 try{
-                  const r=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]})});
-                  if(r.status===429 || [500,502,503,504].includes(r.status)){
-                    const retryAfter=Number(r.headers.get("retry-after"));
-                    const delay=Number.isFinite(retryAfter)&&retryAfter>0?Math.min(retryAfter*1000,15000):Math.min(1000*2**attempt,8000);
-                    console.log("Transient RPC HTTP",r.status,"retry",attempt+1,"after",delay,"ms");
-                    if(attempt<2) await sleep(delay);
-                    continue;
+                  const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]})});
+                  if(!response.ok){
+                    const error=new Error("HTTP "+response.status);
+                    error.retryable=[401,403,408,425,429,500,502,503,504].includes(response.status);
+                    throw error;
                   }
-                  if(!r.ok) throw new Error("RPC HTTP "+r.status);
-                  const j=await r.json();
-                  if(j.error) throw new Error("RPC JSON-RPC error "+j.error.code);
-                  if(BigInt(j.result)!==56n) throw new Error("Configured endpoint is not BNB Chain");
-                  console.log("BNB Chain RPC verified on configured endpoint");
-                  verified=true;
+                  const payload=await response.json();
+                  if(payload.error) throw new Error("JSON-RPC error "+payload.error.code);
+                  if(typeof payload.result!=="string" || BigInt(payload.result)!==56n) throw new Error("Endpoint did not verify as BNB Chain (chainId 56)");
+                  selected=endpoint;
                   break;
                 }catch(error){
                   const message=String(error?.message||error);
-                  if(!/fetch failed|network|timeout|429|rate limit|temporarily unavailable|HTTP 5/i.test(message)) throw error;
-                  console.log("RPC endpoint transient failure:",message);
-                  if(attempt<2) await sleep(Math.min(1000*2**attempt,8000));
+                  failures.push(message);
+                  const retryable=error.retryable===true || /fetch failed|network|timeout|429|rate.?limit|temporar|overload|HTTP 5/i.test(message);
+                  console.log("RPC endpoint attempt failed:",message,"retryable:",retryable);
+                  if(!retryable) break;
+                  if(attempt<2){
+                    const delay=Math.min(8000,1000*2**attempt);
+                    await sleep(delay);
+                  }
                 }
               }
-              if(verified) break;
+              if(selected) break;
+              console.log("Configured endpoint failed; trying next endpoint.");
             }
-            if(!verified) throw new Error("No configured BNB RPC endpoint passed chainId validation");
+            if(!selected) throw new Error("No configured endpoint passed BNB chain validation: "+failures.join(" | "));
+            console.log("BNB chainId verified. Selected endpoint index:",endpoints.indexOf(selected));
           '
 
       - name: Restore previously verified 55-market deployment manifest
