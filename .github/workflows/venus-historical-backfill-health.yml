@@ -1,6 +1,15 @@
 name: Venus historical backfill and borrower health scan
 
 on:
+  push:
+    branches:
+      - feature/venus-backfill-throughput
+    paths:
+      - ".github/workflows/venus-historical-backfill-health.yml"
+      - "indexer/historical-backfill.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/vtoken-events.js"
+      - "indexer/liquidation-engine.js"
   workflow_dispatch:
     inputs:
       max_blocks_per_market:
