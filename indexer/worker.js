@@ -696,6 +696,11 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
   if (!leaseUntil) return { status: "already_running", execution: "disabled" };
   try {
     const indexing = await runOneChunk(env);
+    const healthFilterVersion = "market-contract-exclusion-v1";
+    if (await getState(env.DB, "health_candidate_filter_version") !== healthFilterVersion) {
+      await setState(env.DB, "health_scan_offset", 0);
+      await setState(env.DB, "health_candidate_filter_version", healthFilterVersion);
+    }
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts a WHERE NOT EXISTS (SELECT 1 FROM indexed_markets m WHERE lower(m.address)=lower(a.address))").first();
     const totalCandidates = Number(countRow?.n || 0);
     const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
