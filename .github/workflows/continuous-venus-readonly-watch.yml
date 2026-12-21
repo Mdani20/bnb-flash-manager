@@ -1,4 +1,4 @@
-name: Venus indexer tests
+name: Continuous read-only Venus watch
 
 on:
   # Periodic read-only health checks; this workflow never writes D1 or submits transactions.
@@ -8,7 +8,7 @@ on:
   pull_request:
     paths:
       - "indexer/**"
-      - ".github/workflows/venus-indexer-tests.yml"
+      - ".github/workflows/continuous-venus-readonly-watch.yml"
   push:
     branches:
       - "engineering/indexer-hardening"
@@ -17,9 +17,14 @@ on:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
 
+concurrency:
+  group: continuous-venus-readonly-watch
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
