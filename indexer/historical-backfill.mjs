@@ -18,7 +18,7 @@ function paceRpc(minIntervalMs = 750) {
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
-const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
+const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;\nconst ARCHIVE_STATE_UNAVAILABLE = /missing trie node|historical state unavailable|state is not available|pruned|archive data unavailable|historical data unavailable|header not found|ancient block|old block/i;
 const RANGE_LIMIT = /HTTP 413|status.?413|payload too large|request entity too large|range too large|block range|too many results|response size|query returned more than|query exceeds max results|exceeds max results|retry with the range/i;
 
 export function validateManifest(manifest) {
@@ -284,7 +284,7 @@ async function main() {
           endpoint === rpcUrl && method !== "eth_getLogs" ? 4 : 2);
       } catch (error) {
         failures.push(String(error?.message || error));
-        if (!isTransientError(error) && !isRangeLimitError(error) && !/RPC HTTP (401|403)/i.test(String(error?.message || error))) throw error;
+        if (!isProviderFailoverError(error)) throw error;
       }
     }
     throw new Error(method + " failed across configured BNB RPC providers: " + failures.join(" | "));
