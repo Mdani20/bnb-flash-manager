@@ -302,11 +302,16 @@ async function main() {
     const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
     safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
   } catch { safeBlock = NaN; }
+  const finalityDepth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
+  const conservativeHead = Math.max(0, latest - finalityDepth);
   if (!Number.isSafeInteger(safeBlock)) {
-    const depth = Math.max(1, Math.min(2000, Number(process.env.FINALITY_BLOCKS || 30)));
-    safeBlock = Math.max(0, latest - depth);
+    safeBlock = conservativeHead;
+  } else if (safeBlock > latest) {
+    // Providers in a failover set can be at slightly different heads. Never
+    // index beyond the latest head observed on the endpoint serving this run.
+    process.stderr.write("Finalized block exceeded the selected RPC head; clamping to latest minus finality depth.\\n");
+    safeBlock = conservativeHead;
   }
-  if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
   const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, maxBlocksPerMarket, safeBlock });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
