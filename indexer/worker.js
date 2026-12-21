@@ -3,6 +3,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { summarizeAccountCoverage } from "./account-coverage-audit.js";
+import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
@@ -563,6 +564,20 @@ export default {
           accountCoverage: audit,
           historicalCoverageComplete: false,
           warning: "This reports persisted account/health/position coverage only. It does not prove full historical borrower discovery or count RPC failures until attempt telemetry is available."
+        });
+      }
+      if (url.pathname === "/snapshot-coherence") {
+        const rows = await env.DB.prepare(
+          "SELECT a.address,h.block_number AS health_block_number,p.block_number AS position_block_number " +
+          "FROM indexed_accounts a LEFT JOIN indexed_account_health h ON h.address=a.address " +
+          "LEFT JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+          "ORDER BY a.address"
+        ).all();
+        return json({
+          ok: true,
+          chainId: 56,
+          snapshotCoherence: summarizeSnapshotCoherence(rows.results || []),
+          warning: "This is a read-only audit of persisted snapshots. It does not trigger scans or claim complete account coverage."
         });
       }
       if (url.pathname === "/candidates") {
