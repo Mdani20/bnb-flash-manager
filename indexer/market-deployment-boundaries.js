@@ -74,3 +74,8 @@ export function getActiveMarkets(markets, throughBlock) {
   }
   return markets.filter(m => MARKET_DEPLOYMENT_BLOCKS[m.address.toLowerCase()] <= throughBlock);
 }
+
+export function isMarketContractAddress(address) {
+  return typeof address === "string" &&
+    Object.prototype.hasOwnProperty.call(MARKET_DEPLOYMENT_BLOCKS, address.toLowerCase());
+}
