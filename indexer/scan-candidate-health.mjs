@@ -172,7 +172,7 @@ async function main() {
       try { return await jsonRpc(endpoint, method, params, fetch, 2); }
       catch (error) {
         failures.push(String(error?.message || error));
-        if (!/401|403|429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed|rate.?limit/i.test(String(error?.message || error))) throw error;
+        if (!/401|403|408|425|429|500|502|503|504|timeout|temporar|overload|ECONNRESET|fetch failed|rate.?limit|missing trie node|historical state unavailable|state is not available|pruned|archive data unavailable|historical data unavailable|header not found|ancient block|old block/i.test(String(error?.message || error))) throw error;
       }
     }
     throw new Error("RPC request failed across configured archive endpoints: " + failures.join(" | "));
