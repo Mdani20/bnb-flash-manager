@@ -25,10 +25,13 @@ function json(data, status = 200) {
 export async function rpc(env, method, params) {
   const endpoints = [...new Set([
     String(env.BSC_ARCHIVE_RPC_URL || "").trim(),
-    String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
-    String(env.BSC_RPC_URL || "").trim(),
+    // Try the NodeReal/OnFinality preview fallbacks before the trial endpoints.
+    // QuickNode trial eth_getLogs is capped at five blocks, while the public
+    // NodeReal BNB endpoint documents larger bounded ranges.
     String(env.BSC_FALLBACK_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
-    String(env.BSC_PUBLIC_RPC_URL || "").trim()
+    String(env.BSC_PUBLIC_RPC_URL || "").trim(),
+    String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
+    String(env.BSC_RPC_URL || "").trim()
   ].flat().filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
   const failures = [];
@@ -66,6 +69,10 @@ export async function rpc(env, method, params) {
         if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
         const error = new Error(message);
         error.nonRetryable = true;
+        if (method === "eth_getLogs" && /exceed maximum block range|block range.*(?:limit|exceed)|limited to a? ?[0-9,]+.*range|more than [0-9,]+ results|too many results|exceeds max results|response (?:size )?(?:too large|exceeded)|query timeout|timed out/i.test(message)) {
+          error.splitQuery = true;
+          error.splitDimension = "range";
+        }
         throw error;
       }
       if (payload.result === undefined) throw new Error("RPC response has no result");
@@ -409,7 +416,14 @@ async function runOneChunk(env) {
       }
       return result;
     } catch (error) {
-      if (!/413/.test(String(error?.message || error))) throw error;
+      const shouldSplit = error?.splitQuery === true || /413/.test(String(error?.message || error));
+      if (!shouldSplit) throw error;
+      if (error?.splitDimension === "range" && rangeStart < rangeEnd) {
+        const middle = Math.floor((rangeStart + rangeEnd) / 2);
+        const left = await fetchLogsAdaptive(addresses, rangeStart, middle, eventTopics);
+        const right = await fetchLogsAdaptive(addresses, middle + 1, rangeEnd, eventTopics);
+        return left.concat(right);
+      }
       if (eventTopics.length > 1) {
         const middle = Math.floor(eventTopics.length / 2);
         const left = await fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics.slice(0, middle));
