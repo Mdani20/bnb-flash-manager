@@ -391,7 +391,7 @@ async function runOneChunk(env) {
   // rejected even when the market list and block window are already small.
   // Then split markets and finally the block range, within a strict request budget.
   let logSubqueries = 0;
-  const maxLogSubqueries = 12;
+  const maxLogSubqueries = 20;
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
