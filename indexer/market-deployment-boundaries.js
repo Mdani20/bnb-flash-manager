@@ -60,3 +60,17 @@ export const MARKET_DEPLOYMENT_BLOCKS = Object.freeze({
   "0xb1ab0399766997c5d66a30b2f2055277b7fa5d6c": 117775648,
   "0x80a5694441810d2b871beed644b6d16d113ce06e": 117775653
 });
+
+export function getActiveMarkets(markets, throughBlock) {
+  if (!Array.isArray(markets) || !Number.isSafeInteger(throughBlock) || throughBlock < 0) {
+    throw new Error("A market list and a valid historical block are required");
+  }
+  const missing = markets.filter(m =>
+    !m || typeof m.address !== "string" ||
+    !Number.isSafeInteger(MARKET_DEPLOYMENT_BLOCKS[m.address.toLowerCase()])
+  );
+  if (missing.length) {
+    throw new Error("Verified deployment boundary manifest is missing " + missing.length + " current Comptroller markets");
+  }
+  return markets.filter(m => MARKET_DEPLOYMENT_BLOCKS[m.address.toLowerCase()] <= throughBlock);
+}
