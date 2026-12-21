@@ -349,21 +349,22 @@ async function runOneChunk(env) {
   const marketBatchSize = 5;
   const marketBatch = markets.slice(storedMarketOffset, storedMarketOffset + marketBatchSize);
   const batchMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
-  // Split a 5-market request adaptively on HTTP 413, with a strict request
-  // budget. Successful batches are committed idempotently before their offset.
+  // Split event topics first on HTTP 413: a five-topic OR filter can be
+  // rejected even when the market list and block window are already small.
+  // Then split markets and finally the block range, within a strict request budget.
   let logSubqueries = 0;
-  const maxLogSubqueries = 9;
-  async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd) {
+  const maxLogSubqueries = 15;
+  async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics) {
     logSubqueries++;
     if (logSubqueries > maxLogSubqueries) {
-      throw new Error("eth_getLogs exceeded the bounded split-query budget for this market batch");
+      throw new Error("eth_getLogs exceeded the bounded topic/market/range split-query budget");
     }
     try {
       const result = await rpc(env, "eth_getLogs", [{
         address: addresses,
         fromBlock: "0x" + rangeStart.toString(16),
         toBlock: "0x" + rangeEnd.toString(16),
-        topics: [topics]
+        topics: [eventTopics]
       }]);
       if (!Array.isArray(result)) {
         throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
@@ -371,22 +372,28 @@ async function runOneChunk(env) {
       return result;
     } catch (error) {
       if (!/413/.test(String(error?.message || error))) throw error;
+      if (eventTopics.length > 1) {
+        const middle = Math.floor(eventTopics.length / 2);
+        const left = await fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics.slice(0, middle));
+        const right = await fetchLogsAdaptive(addresses, rangeStart, rangeEnd, eventTopics.slice(middle));
+        return left.concat(right);
+      }
       if (addresses.length > 1) {
         const middle = Math.floor(addresses.length / 2);
-        const left = await fetchLogsAdaptive(addresses.slice(0, middle), rangeStart, rangeEnd);
-        const right = await fetchLogsAdaptive(addresses.slice(middle), rangeStart, rangeEnd);
+        const left = await fetchLogsAdaptive(addresses.slice(0, middle), rangeStart, rangeEnd, eventTopics);
+        const right = await fetchLogsAdaptive(addresses.slice(middle), rangeStart, rangeEnd, eventTopics);
         return left.concat(right);
       }
       if (rangeStart < rangeEnd) {
         const middle = Math.floor((rangeStart + rangeEnd) / 2);
-        const left = await fetchLogsAdaptive(addresses, rangeStart, middle);
-        const right = await fetchLogsAdaptive(addresses, middle + 1, rangeEnd);
+        const left = await fetchLogsAdaptive(addresses, rangeStart, middle, eventTopics);
+        const right = await fetchLogsAdaptive(addresses, middle + 1, rangeEnd, eventTopics);
         return left.concat(right);
       }
       throw error;
     }
   }
-  const logs = await fetchLogsAdaptive(marketBatch.map(m => m.address), fromBlock, toBlock);
+  const logs = await fetchLogsAdaptive(marketBatch.map(m => m.address), fromBlock, toBlock, topics);
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   const marketSet = new Set(marketBatch.map(m => m.address));
   for (const log of canonicalLogs) {
