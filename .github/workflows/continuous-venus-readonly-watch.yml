@@ -1,0 +1,64 @@
+name: Continuous read-only Venus watch
+
+on:
+  # Periodic read-only health checks; this workflow never writes D1 or submits transactions.
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "indexer/**"
+      - ".github/workflows/continuous-venus-readonly-watch.yml"
+  push:
+    branches:
+      - main
+      - "engineering/indexer-hardening"
+      - "feature/verified-opportunity-screen"
+    paths:
+      - "indexer/**"
+      - ".github/workflows/continuous-venus-readonly-watch.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: continuous-venus-readonly-watch
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check
+        run: |
+          node --experimental-default-type=module --check indexer/worker.js
+          node --experimental-default-type=module --check indexer/autonomous-scan.js
+          node --experimental-default-type=module --check indexer/autonomous-opportunity-scan.js
+          node --experimental-default-type=module --check indexer/vtoken-events.js
+          node --experimental-default-type=module --check indexer/liquidation-engine.js
+          node --experimental-default-type=module --check indexer/opportunity-evaluator.js
+          node --experimental-default-type=module --check indexer/pinned-dex-gas-adapters.js
+          node --experimental-default-type=module --check indexer/core-candidate-orchestrator.js
+          node --experimental-default-type=module --check indexer/venus-contract-verifier.js
+          node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
+          node --experimental-default-type=module --check indexer/venus-market-inspector.js
+          node --experimental-default-type=module --check indexer/venus-market-discovery.js
+          node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
+          node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
+          node --experimental-default-type=module --check indexer/market-start-blocks.js
+          node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
+      - name: Unit tests
+        run: node --experimental-default-type=module --test indexer/*.test.mjs
+      - name: Read-only BNB Core Unitroller verification
+        run: node --experimental-default-type=module indexer/live-verify-venus.mjs
+      - name: Read-only BNB Core Liquidator verification
+        run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
+      - name: Read-only BNB Core market and oracle verification
+        run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
+      - name: Read-only BNB BStockLiquidator compatibility verification
+        run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
