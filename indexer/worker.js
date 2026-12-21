@@ -26,6 +26,7 @@ export async function rpc(env, method, params) {
     String(env.BSC_ARCHIVE_RPC_URL || "").trim(),
     String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
     String(env.BSC_RPC_URL || "").trim(),
+    String(env.BSC_FALLBACK_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
     String(env.BSC_PUBLIC_RPC_URL || "").trim()
   ].flat().filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
