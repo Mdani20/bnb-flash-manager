@@ -23,13 +23,16 @@ function json(data, status = 200) {
 
 export async function rpc(env, method, params) {
   const endpoints = [...new Set([
-    String(env.BSC_PUBLIC_RPC_URL || "").trim(),
-    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
-    String(env.BSC_RPC_URL || "").trim()
-  ].filter(Boolean))];
+    String(env.BSC_ARCHIVE_RPC_URL || "").trim(),
+    String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean),
+    String(env.BSC_RPC_URL || "").trim(),
+    String(env.BSC_PUBLIC_RPC_URL || "").trim()
+  ].flat().filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
   const failures = [];
   for (const endpoint of endpoints) {
+    let endpointHost = "invalid-rpc-host";
+    try { endpointHost = new URL(endpoint).host || endpointHost; } catch {}
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -37,7 +40,7 @@ export async function rpc(env, method, params) {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
       });
       if (!response.ok) {
-        const error = String(method).slice(0, 80) + ": RPC HTTP " + response.status;
+        const error = endpointHost + " " + String(method).slice(0, 80) + ": RPC HTTP " + response.status;
         failures.push(error);
         if (String(response.status) === "413") {
           // Request-size failures are deterministic for this payload. Return
@@ -54,7 +57,7 @@ export async function rpc(env, method, params) {
       const payload = await response.json();
       if (payload.error) {
         const message = String(payload.error.message || "RPC error").slice(0, 240);
-        failures.push(String(method).slice(0, 80) + ": RPC error: " + message);
+        failures.push(endpointHost + " " + String(method).slice(0, 80) + ": RPC error: " + message);
         // Only provider/transient failures should rotate to another endpoint.
         // Reverts, invalid params, and unavailable historical state are deterministic.
         if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
@@ -65,7 +68,7 @@ export async function rpc(env, method, params) {
       if (payload.result === undefined) throw new Error("RPC response has no result");
       return payload.result;
     } catch (error) {
-      failures.push(String(error?.message || error).slice(0, 240));
+      failures.push(endpointHost + ": " + String(error?.message || error).slice(0, 200));
       if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
