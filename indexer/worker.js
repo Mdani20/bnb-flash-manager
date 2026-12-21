@@ -2,6 +2,7 @@ import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquid
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
+import { summarizeAccountCoverage } from "./account-coverage-audit.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
@@ -546,13 +547,22 @@ export default {
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
         const start = await getState(env.DB, "start_block");
+        const rows = await env.DB.prepare(
+          "SELECT a.address,h.block_number AS health_block_number,h.error_code,h.health_status," +
+          "p.block_number AS position_block_number,p.debt_market_count,p.collateral_market_count " +
+          "FROM indexed_accounts a LEFT JOIN indexed_account_health h ON h.address=a.address " +
+          "LEFT JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+          "ORDER BY a.address"
+        ).all();
+        const audit = summarizeAccountCoverage(rows.results || []);
         return json({
           ok: true,
           chainId: 56,
           configuredStartBlock: start === null ? null : Number(start),
           indexedThroughBlock: cursor === null ? null : Number(cursor),
-          coverageComplete: false,
-          warning: "Historical coverage is complete only from the configured START_BLOCK through indexedThroughBlock. This endpoint does not claim coverage before START_BLOCK or for any unindexed range."
+          accountCoverage: audit,
+          historicalCoverageComplete: false,
+          warning: "This reports persisted account/health/position coverage only. It does not prove full historical borrower discovery or count RPC failures until attempt telemetry is available."
         });
       }
       if (url.pathname === "/candidates") {
