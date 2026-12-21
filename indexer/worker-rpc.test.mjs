@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rpc } from "./worker.js";
+import { rpc, getMarketBatchSize } from "./worker.js";
 
 const env = {
   BSC_RPC_URLS: "https://rpc-a.example,https://rpc-b.example"
@@ -63,4 +63,14 @@ test("rotates to the next provider for transient rate-limit errors", async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("market batch size is configurable but strictly bounded", () => {
+  assert.equal(getMarketBatchSize({}, 55), 10);
+  assert.equal(getMarketBatchSize({ MARKET_BATCH_SIZE: "25" }, 55), 25);
+  assert.equal(getMarketBatchSize({ MARKET_BATCH_SIZE: "55" }, 12), 12);
+  assert.throws(() => getMarketBatchSize({ MARKET_BATCH_SIZE: "0" }, 55), /between 1 and 55/);
+  assert.throws(() => getMarketBatchSize({ MARKET_BATCH_SIZE: "56" }, 55), /between 1 and 55/);
+  assert.throws(() => getMarketBatchSize({ MARKET_BATCH_SIZE: "2.5" }, 55), /between 1 and 55/);
+  assert.throws(() => getMarketBatchSize({}, 0), /positive safe integer/);
 });
