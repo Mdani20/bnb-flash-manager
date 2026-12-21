@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_NATIVE_MARKETS, extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
+import { DEFAULT_NATIVE_MARKETS, resolveNativeMarkets, extractCandidateAddresses, inspectCandidateAtBlock, scanCandidatesAtBlock } from "./scan-candidate-health.mjs";
 
 const a = "0x1111111111111111111111111111111111111111";
 const b = "0x2222222222222222222222222222222222222222";
@@ -14,8 +14,23 @@ test("configures the verified Venus Core vBNB market as native BNB with 18 under
   });
 });
 
+test("preserves the built-in vBNB native mapping when custom native markets are supplied", () => {
+  const extra = "0x4444444444444444444444444444444444444444";
+  assert.deepEqual(resolveNativeMarkets({ [extra]: 8 }), {
+    ...DEFAULT_NATIVE_MARKETS,
+    [extra]: 8
+  });
+  assert.throws(() => resolveNativeMarkets({ [extra]: 37 }), /invalid native market override/i);
+});
+
 test("extracts and deduplicates addresses from historical backfill chunks", () => {
   const input = { markets: [{ chunks: [{ candidates: [a, b, a] }, { candidates: [b] }] }] };
+  assert.deepEqual(extractCandidateAddresses(input), [a, b]);
+});
+
+test("excludes market contract addresses from borrower candidates", () => {
+  const market = "0x3333333333333333333333333333333333333333";
+  const input = { markets: [{ address: market, chunks: [{ candidates: [a, market, b] }] }] };
   assert.deepEqual(extractCandidateAddresses(input), [a, b]);
 });
 

@@ -24,6 +24,18 @@ test("Venus Core Mint decodes minter plus three uint256 words", () => {
   assert.equal(validateVTokenEventLog(truncated, "Mint"), false);
 });
 
+test("legacy vBNB Mint and Redeem decode their three-word ABI payloads", () => {
+  const mint = log("MintLegacy", [borrower, "1", "2"]);
+  assert.equal(decodeVTokenEventAccount(mint, "MintLegacy"), "0x" + borrower);
+  assert.equal(validateVTokenEventLog(mint, "MintLegacy"), true);
+  assert.equal(validateVTokenEventLog(log("MintLegacy", [borrower, "1", "2", "3"]), "MintLegacy"), false);
+
+  const redeem = log("RedeemLegacy", [borrower, "1", "2"]);
+  assert.equal(decodeVTokenEventAccount(redeem, "RedeemLegacy"), "0x" + borrower);
+  assert.equal(validateVTokenEventLog(redeem, "RedeemLegacy"), true);
+  assert.equal(validateVTokenEventLog(log("RedeemLegacy", [borrower, "1", "2", "3"]), "RedeemLegacy"), false);
+});
+
 test("Venus Core Redeem decodes redeemer plus three uint256 words", () => {
   const item = log("Redeem", [borrower, "1", "2", "3"]);
   assert.equal(decodeVTokenEventAccount(item, "Redeem"), "0x" + borrower);

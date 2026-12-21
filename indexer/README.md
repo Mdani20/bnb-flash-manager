@@ -19,7 +19,7 @@ Use `GET /coverage` to inspect the immutable historical start block captured whe
 
 The indexed event set is `Mint`, `Redeem`, `Borrow`, `RepayBorrow`, and `Transfer`. The first four contain non-indexed account arguments in ABI data; `Transfer` contains indexed `from` and `to` topics and contributes both non-zero participants. This broadens historical account discovery but does not establish that an address currently owes debt.
 
-The event topics in `worker.js` correspond to the canonical vToken signatures: `Mint(address,uint256,uint256)`, `Redeem(address,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, `RepayBorrow(address,address,uint256,uint256,uint256)`, and ERC-20 `Transfer(address,address,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
+The current Venus Core vToken signatures include `Mint(address,uint256,uint256,uint256)` and `Redeem(address,uint256,uint256,uint256)` (the final word is `totalSupply`). Legacy vBNB still emits the original Compound signatures `Mint(address,uint256,uint256)` and `Redeem(address,uint256,uint256)`; the decoder supports both topic families and validates their distinct ABI lengths. `Borrow(address,uint256,uint256,uint256)`, `RepayBorrow(address,address,uint256,uint256,uint256)`, and ERC-20 `Transfer(address,address,uint256)` are also indexed. The legacy vBNB event signatures are confirmed by BNB Chain transaction logs for the deployed vBNB contract; do not assume one Mint/Redeem ABI layout applies to every market. Recheck deployed implementations when Venus upgrades markets.
 
 ## Opportunity scan continuation integrity
 
