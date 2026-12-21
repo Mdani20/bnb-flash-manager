@@ -12,7 +12,7 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "10",
+    "CHUNK_BLOCKS": "1",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "100",
@@ -32,7 +32,7 @@
       }
     ],
     "vars": {
-      "CHUNK_BLOCKS": "10",
+      "CHUNK_BLOCKS": "1",
       "FINALITY_BLOCKS": "15",
       "OPPORTUNITY_CANDIDATE_LIMIT": "3",
       "MAX_OPPORTUNITY_CHECKS": "100",
