@@ -93,7 +93,7 @@ function accountFromLog(log, eventName) {
   return decodeVTokenEventAccount(log, eventName);
 }
 
-async function persistLogs(db, logs, marketMap) {
+export async function persistLogs(db, logs, marketMap) {
   const eventStatements = [];
   const accountRanges = new Map();
   for (const log of logs) {
@@ -560,7 +560,7 @@ export default {
         const rows = await env.DB.prepare(
           "SELECT address,first_seen_block,last_seen_block,event_count FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
         ).bind(limit).all();
-        return json({ ok: true, eventParticipants: rows.results || [], note: "These are addresses seen in market events; event participation alone does not establish current debt or liquidation eligibility." });
+        return json({ ok: true, eventParticipants: rows.results || [], note: "These are addresses seen in market events; event participation alone does not establish current debt or liquidation eligibility. event_count counts indexed_events rows assigned to the account (for Transfer, the recipient); first_seen_block and last_seen_block include both non-zero Transfer participants, so event_count is not a count of all participant transfers." });
       }
       if (url.pathname === "/health-candidates") {
         const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
@@ -572,7 +572,7 @@ export default {
           "WHERE h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
           "ORDER BY h.block_number DESC LIMIT ?"
         ).bind(limit).all();
-        return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. This is still not final transaction authorization or profitability proof." });
+        return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. scanned_at is the last persisted snapshot-change time, not a heartbeat for every unchanged scan. This is still not final transaction authorization or profitability proof." });
       }
       if (url.pathname === "/scan-position") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
