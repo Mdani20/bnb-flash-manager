@@ -5,6 +5,7 @@ on:
     branches:
       - feature/venus-backfill-throughput
       - feature/venus-backfill-resume-hardening
+      - fix/separate-venus-health-scan
     paths:
       - ".github/workflows/venus-historical-backfill-health.yml"
       - "indexer/historical-backfill.mjs"
