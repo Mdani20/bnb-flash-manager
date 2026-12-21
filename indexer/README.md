@@ -21,6 +21,17 @@ The indexed event set is `Mint`, `Redeem`, `Borrow`, `RepayBorrow`, and `Transfe
 
 The event topics in `worker.js` correspond to the canonical vToken signatures: `Mint(address,uint256,uint256)`, `Redeem(address,uint256,uint256)`, `Borrow(address,uint256,uint256,uint256)`, `RepayBorrow(address,address,uint256,uint256,uint256)`, and ERC-20 `Transfer(address,address,uint256)`. The BNB Core vToken ABI must still be checked against the deployed implementation when Venus upgrades markets.
 
+## Opportunity scan continuation integrity
+
+Opportunity screening is read-only and runs against a fixed block. A pending batch stores
+its exact candidate-address snapshot and the next borrower/debt-collateral-pair/swap-path/router
+indices. The cursor is reusable only when its block tag and candidate snapshot match the
+saved continuation and every index is a safe non-negative integer within the applicable
+range. A malformed or out-of-range cursor is a state-integrity error: propagate it, do not
+convert it into an ordinary rejected borrower, do not advance the candidate offset, and do
+not submit a transaction. The candidate offset advances only after the saved snapshot window
+has completed. This preserves resumability without silently skipping or duplicating routes.
+
 ## D1 setup (use the existing project database)
 
 Use the existing Cloudflare D1 database `bnb-venus-index` and bind it as `DB`.

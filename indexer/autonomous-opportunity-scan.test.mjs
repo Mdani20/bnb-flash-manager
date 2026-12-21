@@ -12,6 +12,7 @@ const c = "0x3333333333333333333333333333333333333333";
 const d = "0x4444444444444444444444444444444444444444";
 const e = "0x5555555555555555555555555555555555555555";
 const fToken = "0x6666666666666666666666666666666666666666";
+const g = "0x7777777777777777777777777777777777777777";
 
 test("builds only distinct positive debt/collateral market pairs", () => {
   const pairs = buildLiquidationPairs([
@@ -108,4 +109,106 @@ test("autonomous scan stays inactive when executor configuration is absent", asy
   assert.equal(result.status, "not_configured");
   assert.equal(result.execution, "disabled");
   assert.deepEqual(result.results, []);
+});
+
+
+test("opportunity scan resumes at the exact next router/path/pair without skips or duplicates", async () => {
+  const seen = [];
+  const args = {
+    rpc: async (method) => method === "eth_getBlockByNumber" ? { timestamp: "0x65a00000" } : null,
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: a,
+    executorCaller: b,
+    allowedRouters: [c, d],
+    bridgeTokens: [g],
+    maxFeePerGasWei: "1",
+    maxChecks: 3,
+    readers: {
+      readAccruedAccountPositions: async () => ({
+        positions: [
+          { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+          { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
+          { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" }
+        ]
+      })
+    },
+    screenCandidate: async (input) => {
+      seen.push([input.borrowedMarket, input.collateralMarket, input.router, input.swapPath.join(",")].join("|"));
+      return { status: "screened_not_profitable", borrower: input.borrower };
+    }
+  };
+  let cursor;
+  let completed = false;
+  for (let page = 0; page < 5; page++) {
+    const result = await scanAutonomousOpportunityBatch({ ...args, resumeCursor: cursor });
+    cursor = result.continuationCursor;
+    completed = result.completed;
+    if (completed) break;
+  }
+  assert.equal(completed, true);
+  assert.equal(seen.length, 8);
+  assert.equal(new Set(seen).size, 8);
+});
+
+test("opportunity scan marks exact-budget final route complete without a redundant cursor", async () => {
+  let checks = 0;
+  const result = await scanAutonomousOpportunityBatch({
+    rpc: async (method) => method === "eth_getBlockByNumber" ? { timestamp: "0x65a00000" } : null,
+    blockTag: "0x1234",
+    candidates: [a],
+    executor: a,
+    executorCaller: b,
+    allowedRouters: [c, d],
+    bridgeTokens: [g],
+    maxFeePerGasWei: "1",
+    maxChecks: 8,
+    readers: {
+      readAccruedAccountPositions: async () => ({
+        positions: [
+          { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+          { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" },
+          { market: c, underlying: fToken, borrowBalanceRaw: "0", underlyingBalanceRaw: "200" }
+        ]
+      })
+    },
+    screenCandidate: async () => { checks++; return { status: "screened_not_profitable" }; }
+  });
+  assert.equal(checks, 8);
+  assert.equal(result.completed, true);
+  assert.equal(result.continuationCursor, null);
+});
+
+
+test("rejects malformed continuation cursors instead of silently restarting at index zero", async () => {
+  const base = {
+    rpc: async () => null, blockTag: "0x1234", candidates: [a],
+    executor: a, executorCaller: b, allowedRouters: [c, d], maxFeePerGasWei: "1",
+    readers: { readAccruedAccountPositions: async () => ({ positions: [
+      { market: a, underlying: d, borrowBalanceRaw: "10", underlyingBalanceRaw: "0" },
+      { market: b, underlying: e, borrowBalanceRaw: "0", underlyingBalanceRaw: "100" }
+    ] }) },
+    screenCandidate: async () => ({ status: "screened_not_profitable" })
+  };
+  const cursor = { candidateIndex: 0, pairIndex: 0, pathIndex: 0, routerIndex: 0, candidates: [a], blockTag: "0x1234" };
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, candidateIndex: 9 } }),
+    /malformed or does not match/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, pairIndex: 9 } }),
+    /pairIndex is outside/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, pathIndex: 9 } }),
+    /pathIndex is outside/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, routerIndex: 2 } }),
+    /routerIndex is outside/
+  );
+  await assert.rejects(
+    scanAutonomousOpportunityBatch({ ...base, resumeCursor: { ...cursor, blockTag: "0x9999" } }),
+    /malformed or does not match/
+  );
 });

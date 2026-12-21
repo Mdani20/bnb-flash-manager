@@ -133,7 +133,7 @@ export async function scanAutonomousOpportunityBatch({
   fundingMode = "venus_flashloan", pancakeFactory, pancakePairToken,
   minimumProfitUsdWad = "0", maxGasLimit = "0", maxRepayUsdWad = "0", minExecutorProfitRaw = "1",
   slippageBps = 100, maxFeePerGasWei, gasBufferBps = 12_000,
-  maxChecks = 20, readers
+  maxChecks = 20, readers, resumeCursor, screenCandidate = screenBnbCoreCandidate
 }) {
   if (typeof rpc !== "function" || !/^0x[0-9a-f]+$/i.test(blockTag || "")) {
     throw new Error("RPC and a fixed blockTag are required");
@@ -157,12 +157,27 @@ export async function scanAutonomousOpportunityBatch({
   let checks = 0;
   let skippedPairs = 0;
   let timestamp;
-  for (const borrower of uniqueCandidates) {
+  let continuationCursor = null;
+  const cursorFields = ["candidateIndex", "pairIndex", "pathIndex", "routerIndex"];
+  if (resumeCursor !== undefined && resumeCursor !== null) {
+    if (!resumeCursor || typeof resumeCursor !== "object" || Array.isArray(resumeCursor) ||
+        cursorFields.some(key => !Number.isSafeInteger(resumeCursor[key]) || resumeCursor[key] < 0) ||
+        resumeCursor.blockTag !== blockTag ||
+        !Array.isArray(resumeCursor.candidates) ||
+        resumeCursor.candidates.length !== uniqueCandidates.length ||
+        resumeCursor.candidates.some((address, index) => address !== uniqueCandidates[index]) ||
+        resumeCursor.candidateIndex >= uniqueCandidates.length) {
+      throw new Error("Stored opportunity continuation cursor is malformed or does not match the pinned candidate snapshot");
+    }
+  }
+  const startCandidateIndex = resumeCursor ? resumeCursor.candidateIndex : 0;
+  for (let candidateIndex = startCandidateIndex; candidateIndex < uniqueCandidates.length && continuationCursor === null; candidateIndex++) {
+    const borrower = uniqueCandidates[candidateIndex];
     if (!ADDRESS.test(borrower)) {
       results.push({ status: "rejected", borrower, rejections: ["Invalid candidate address"] });
       continue;
     }
-    if (checks >= maxChecks) break;
+    if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex: 0, pathIndex: 0, routerIndex: 0 }; break; }
     try {
       const readPositions = readers?.readAccruedAccountPositions || readAccruedAccountPositions;
       const snapshot = await readPositions({
@@ -170,17 +185,35 @@ export async function scanAutonomousOpportunityBatch({
         account: borrower, blockTag, nativeMarkets
       });
       const pairs = buildLiquidationPairs(snapshot.positions);
-      for (const pair of pairs) {
-        if (checks >= maxChecks) break;
+      const resumingCandidate = Boolean(resumeCursor) && candidateIndex === startCandidateIndex;
+      const startPairIndex = resumingCandidate ? resumeCursor.pairIndex : 0;
+      if (resumingCandidate && startPairIndex >= pairs.length) {
+        throw new Error("Stored opportunity continuation pairIndex is outside the pinned candidate's pair list");
+      }
+      for (let pairIndex = startPairIndex; pairIndex < pairs.length && continuationCursor === null; pairIndex++) {
+        const pair = pairs[pairIndex];
+        if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex: 0, routerIndex: 0 }; break; }
         const paths = buildSwapPaths(pair.collateralToken, pair.debtToken, bridges);
-        for (const path of paths) {
-          if (checks >= maxChecks) break;
-          for (const router of routers) {
-            if (checks >= maxChecks) break;
+        const resumingPair = resumingCandidate && pairIndex === startPairIndex;
+        const startPathIndex = resumingPair ? resumeCursor.pathIndex : 0;
+        if (resumingPair && startPathIndex >= paths.length) {
+          throw new Error("Stored opportunity continuation pathIndex is outside the pinned pair's path list");
+        }
+        for (let pathIndex = startPathIndex; pathIndex < paths.length && continuationCursor === null; pathIndex++) {
+          const path = paths[pathIndex];
+          if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex: 0 }; break; }
+          const resumingPath = resumingPair && pathIndex === startPathIndex;
+          const startRouterIndex = resumingPath ? resumeCursor.routerIndex : 0;
+          if (resumingPath && startRouterIndex >= routers.length) {
+            throw new Error("Stored opportunity continuation routerIndex is outside the router allowlist");
+          }
+          for (let routerIndex = startRouterIndex; routerIndex < routers.length && continuationCursor === null; routerIndex++) {
+            const router = routers[routerIndex];
+            if (checks >= maxChecks) { continuationCursor = { candidateIndex, pairIndex, pathIndex, routerIndex }; break; }
             checks++;
             try {
               if (timestamp === undefined) timestamp = await blockTimestamp(rpc, blockTag);
-              const result = await screenBnbCoreCandidate({
+              const result = await screenCandidate({
                 rpc, blockTag, borrower,
                 borrowedMarket: pair.borrowedMarket,
                 collateralMarket: pair.collateralMarket,
@@ -234,6 +267,9 @@ export async function scanAutonomousOpportunityBatch({
                 collateralMarket: pair.collateralMarket
               });
             } catch (error) {
+              // Cursor integrity errors must abort the batch; they are not
+              // candidate-level rejections and must never be swallowed here.
+              if (String(error?.message || error).startsWith("Stored opportunity continuation ")) throw error;
               results.push({
                 status: "rejected", verified: false, alertEligible: false, blockTag,
                 borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, router, swapPath: path,
@@ -247,6 +283,9 @@ export async function scanAutonomousOpportunityBatch({
       }
       if (!pairs.length) skippedPairs++;
     } catch (error) {
+      // A malformed saved cursor is a state-integrity failure, not a candidate
+      // rejection. Propagate it so the worker cannot mark this batch complete.
+      if (String(error?.message || error).startsWith("Stored opportunity continuation ")) throw error;
       results.push({
         status: "rejected", verified: false, alertEligible: false, blockTag,
         borrower, fundingMode, pairToken: fundingMode === "pancake_v2_flashswap" ? pancakePairToken.toLowerCase() : null, rejections: [String(error?.message || error).slice(0, 400)]
@@ -260,6 +299,8 @@ export async function scanAutonomousOpportunityBatch({
     candidatesRequested: candidates.length,
     candidatesUnique: uniqueCandidates.length,
     checks,
+    continuationCursor: continuationCursor ? { ...continuationCursor, candidates: uniqueCandidates, blockTag } : null,
+    completed: continuationCursor === null,
     skippedCandidatesWithoutDebtCollateralPair: skippedPairs,
     screenedProfitable: results.filter(r => r.status === "screened_profitable").length,
     screenedNotProfitable: results.filter(r => r.status === "screened_not_profitable").length,
