@@ -333,7 +333,13 @@ async function runOneChunk(env) {
   // Adaptively split eth_getLogs filters on HTTP 413. Providers can impose
   // response-size limits that vary by market and block range. The cursor moves
   // only after every sub-query succeeds, so partial reads are safely retried.
+  let logSubqueries = 0;
+  const maxLogSubqueries = 15; // Keep RPC fallback attempts below the Worker subrequest ceiling.
   async function fetchLogsAdaptive(addresses, rangeStart, rangeEnd) {
+    logSubqueries++;
+    if (logSubqueries > maxLogSubqueries) {
+      throw new Error("eth_getLogs exceeded the bounded split-query budget; configured RPC endpoints cannot serve this historical filter safely");
+    }
     try {
       const result = await rpc(env, "eth_getLogs", [{
         address: addresses,
