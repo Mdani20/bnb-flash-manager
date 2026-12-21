@@ -65,6 +65,21 @@ test("rotates to the next provider for transient rate-limit errors", async () =>
   }
 });
 
+test("does not waste a second endpoint after the Worker subrequest budget is exhausted", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw new Error("Too many subrequests by single Worker invocation");
+  };
+  try {
+    await assert.rejects(() => rpc(env, "eth_getLogs", [{}]), /Too many subrequests/);
+    assert.equal(calls, 1, "runtime quota errors must fail fast instead of retrying another endpoint");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("market batch size is configurable but strictly bounded", () => {
   assert.equal(getMarketBatchSize({}, 55), 10);
   assert.equal(getMarketBatchSize({ MARKET_BATCH_SIZE: "25" }, 55), 25);
