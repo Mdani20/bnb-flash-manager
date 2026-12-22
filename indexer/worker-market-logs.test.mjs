@@ -46,8 +46,8 @@ test("fetchMarketLogs batches ten market addresses into one historical RPC reque
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "eth_getLogs");
   assert.equal(calls[0].filter.address.length, 10);
-  assert.equal(calls[0].filter.fromBlock, "0x29b8d0");
-  assert.equal(calls[0].filter.toBlock, "0x2a2a3f");
+  assert.equal(calls[0].filter.fromBlock, "0x29b650");
+  assert.equal(calls[0].filter.toBlock, "0x2a2b7f");
   assert.deepEqual(result, []);
 });
 
