@@ -290,7 +290,7 @@ function classifyHealthScanError(error) {
   return "rpc_error_other";
 }
 
-async function scanCandidateHealth(env, limit, offset) {
+export async function scanCandidateHealth(env, limit, offset) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
   const rows = await env.DB.prepare(
@@ -304,6 +304,7 @@ async function scanCandidateHealth(env, limit, offset) {
   let shortfall = 0;
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
+  let positionDetailsScanned = 0;
   let shortfallAccountsWithDebtAndCollateral = 0;
   const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
@@ -329,14 +330,23 @@ async function scanCandidateHealth(env, limit, offset) {
     const liquidity = BigInt("0x" + words[1]);
     const accountShortfall = BigInt("0x" + words[2]);
     if (errorCode !== 0n) throw new Error("Comptroller returned error code " + errorCode);
-    const positionSnapshot = await readAccruedAccountPositions({
-      rpc: (method, params) => rpc(env, method, params),
-      comptroller: CORE_COMPTROLLER,
-      account: address,
-      blockTag,
-      nativeMarkets
-    });
-    const summary = summarizeAccruedPositions(positionSnapshot.positions);
+    // A healthy account cannot be a liquidation candidate at this pinned block.
+    // Avoid expanding all supplied/borrowed markets unless Comptroller reports shortfall.
+    let positionSnapshot = null;
+    let summary = {
+      debtMarketCount: 0, collateralMarketCount: 0,
+      hasDebt: false, hasCollateral: false, hasDebtAndCollateral: false
+    };
+    if (accountShortfall > 0n) {
+      positionSnapshot = await readAccruedAccountPositions({
+        rpc: (method, params) => rpc(env, method, params),
+        comptroller: CORE_COMPTROLLER,
+        account: address,
+        blockTag,
+        nativeMarkets
+      });
+      summary = summarizeAccruedPositions(positionSnapshot.positions);
+    }
     return {
       address, errorCode, liquidity, accountShortfall,
       positionSnapshot, summary,
@@ -361,18 +371,21 @@ async function scanCandidateHealth(env, limit, offset) {
     const item = outcome.value;
     const { address, errorCode, liquidity, accountShortfall, positionSnapshot, summary, status } = item;
     const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = summary;
-    await env.DB.prepare(
-      "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
-      "VALUES(?,?,?,?,?,?) ON CONFLICT(address,block_number) DO UPDATE SET " +
-      "debt_market_count=excluded.debt_market_count,collateral_market_count=excluded.collateral_market_count," +
-      "positions_json=excluded.positions_json,scanned_at=excluded.scanned_at " +
-      "WHERE indexed_account_positions.debt_market_count<>excluded.debt_market_count OR " +
-      "indexed_account_positions.collateral_market_count<>excluded.collateral_market_count OR " +
-      "indexed_account_positions.positions_json<>excluded.positions_json"
-    ).bind(
-      address, safeBlock, debtMarketCount, collateralMarketCount,
-      JSON.stringify(positionSnapshot.positions), now
-    ).run();
+    if (positionSnapshot) {
+      await env.DB.prepare(
+        "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
+        "VALUES(?,?,?,?,?,?) ON CONFLICT(address,block_number) DO UPDATE SET " +
+        "debt_market_count=excluded.debt_market_count,collateral_market_count=excluded.collateral_market_count," +
+        "positions_json=excluded.positions_json,scanned_at=excluded.scanned_at " +
+        "WHERE indexed_account_positions.debt_market_count<>excluded.debt_market_count OR " +
+        "indexed_account_positions.collateral_market_count<>excluded.collateral_market_count OR " +
+        "indexed_account_positions.positions_json<>excluded.positions_json"
+      ).bind(
+        address, safeBlock, debtMarketCount, collateralMarketCount,
+        JSON.stringify(positionSnapshot.positions), now
+      ).run();
+      positionDetailsScanned++;
+    }
     await env.DB.prepare(
       "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
       "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
@@ -405,6 +418,7 @@ async function scanCandidateHealth(env, limit, offset) {
     concurrency,
     readMode: "bounded_parallel",
     persistenceMode: "serialized",
+    positionDetailsScanned,
     scanned,
     rpcErrors: errors,
     rpcErrorSummary: errorSummary,
@@ -725,7 +739,7 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export async function runScheduledScanCycle(env, batchSize = 40) {
+export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BATCH_SIZE || 5)) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
   if (!leaseUntil) {
