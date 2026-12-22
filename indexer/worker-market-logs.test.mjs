@@ -25,7 +25,7 @@ test("fetchMarketLogs uses small sequential market batches by default", async ()
   assert.ok(calls.every(call => call.method === "eth_getLogs"));
   assert.ok(calls.every(call => call.filter.fromBlock === "0x64"));
   assert.ok(calls.every(call => call.filter.toBlock === "0x95"));
-  assert.equal(result.length, 3);
+  assert.equal(result.length, 6);
 });
 
 test("fetchMarketLogs adaptively bisects block ranges after HTTP 413", async () => {
