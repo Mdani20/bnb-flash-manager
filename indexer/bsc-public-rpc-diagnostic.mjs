@@ -2,15 +2,14 @@ import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const market = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
 const historicalToBlock = 2763647;
-const spans = [1, 5000, 30000];
-const topics = [Object.values(EVENT_TOPICS).filter(x => x !== "0")];
+const topics = Object.entries(EVENT_TOPICS).filter(([, topic]) => topic !== "0");
 const providers = [
-  ["1rpc", "https://1rpc.io/bnb"],
-  ["OnFinality", "https://bnb.api.onfinality.io/public"],
-  ["BlastAPI", "https://bsc-mainnet.public.blastapi.io"],
-  ["MeowRPC", "https://bsc.meowrpc.com"],
-  ["dRPC", "https://bsc.drpc.org"],
-  ["BNBChain-Dataseed", "https://bsc-dataseed.bnbchain.org"]
+  ["BNBChain-Dataseed-1", "https://bsc-dataseed1.bnbchain.org"],
+  ["BNBChain-Dataseed-2", "https://bsc-dataseed2.bnbchain.org"],
+  ["BNBChain-Dataseed-3", "https://bsc-dataseed3.bnbchain.org"],
+  ["BNBChain-Dataseed-4", "https://bsc-dataseed4.bnbchain.org"],
+  ["Defibit", "https://bsc-dataseed1.defibit.io"],
+  ["Ninicoin", "https://bsc-dataseed1.ninicoin.io"]
 ];
 const hex = n => "0x" + n.toString(16);
 async function rpc(url, method, params) {
@@ -33,18 +32,16 @@ for (const [name, url] of providers) {
   try {
     item.chainId = Number(BigInt(await rpc(url, "eth_chainId", [])));
     if (item.chainId !== 56) throw new Error("wrong chainId " + item.chainId);
-    for (const span of spans) {
-      const fromBlock = historicalToBlock - span + 1;
+    for (const [event, topic] of topics) {
       const started = Date.now();
       try {
         const logs = await rpc(url, "eth_getLogs", [{
-          address: market, fromBlock: hex(fromBlock), toBlock: hex(historicalToBlock), topics
+          address: market, fromBlock: hex(historicalToBlock), toBlock: hex(historicalToBlock), topics: [topic]
         }]);
         if (!Array.isArray(logs)) throw new Error("non-array eth_getLogs result");
-        item.probes.push({ span, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
+        item.probes.push({ event, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
       } catch (error) {
-        item.probes.push({ span, status: "error", detail: String(error?.message || error).slice(0, 200), elapsedMs: Date.now() - started });
-        break;
+        item.probes.push({ event, status: "error", detail: String(error?.message || error).slice(0, 200), elapsedMs: Date.now() - started });
       }
     }
   } catch (error) {
@@ -55,7 +52,7 @@ for (const [name, url] of providers) {
 }
 console.log(JSON.stringify({
   mode: "bounded-read-only-public-bnb-rpc-fallback-diagnostic",
-  chainId: 56, market, historicalToBlock, spans, providersTested: providers.length,
+  chainId: 56, market, historicalToBlock, eventTopicsTested: topics.map(([event]) => event), providersTested: providers.length,
   results, execution: "disabled", persistence: "none",
-  note: "Sequential read-only probes only; at most 24 JSON-RPC calls. No D1 writes, deployment, secrets, or transactions."
+  note: "Sequential read-only probes only; at most 36 JSON-RPC calls. No D1 writes, deployment, secrets, or transactions."
 }, null, 2));
