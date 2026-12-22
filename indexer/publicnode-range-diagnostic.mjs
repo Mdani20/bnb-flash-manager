@@ -19,7 +19,7 @@ async function rpc(method, params) {
   const body = await response.text();
   let payload;
   try { payload = JSON.parse(body); } catch { throw new Error(method + " returned non-JSON HTTP " + response.status); }
-  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + body.replace(/\\s+/g, " ").slice(0, 180));
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + body.replace(/\s+/g, " ").slice(0, 180));
   if (payload.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload.result;
 }
@@ -42,7 +42,7 @@ for (const span of spans) {
     probes.push({ spanRequested: span, fromBlock, toBlock: safeBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
   } catch (error) {
     const message = String(error?.message || error);
-    const http = message.match(/HTTP (\\d{3})/);
+    const http = message.match(/HTTP (\d{3})/);
     probes.push({ spanRequested: span, fromBlock, toBlock: safeBlock, status: "error", httpStatus: http ? Number(http[1]) : null, detail: message.slice(0, 240), elapsedMs: Date.now() - started });
     if (http && [413, 429].includes(Number(http[1]))) break;
   }
