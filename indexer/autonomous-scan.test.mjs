@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getNextHealthScanWindow } from "./autonomous-scan.js";
+import { getNextHealthScanWindow, getNextHealthScanOffset } from "./autonomous-scan.js";
 
 test("returns an empty window for an empty candidate set", () => {
   assert.deepEqual(getNextHealthScanWindow({ total: 0 }), { offset: 0, limit: 0, nextOffset: 0 });
@@ -16,8 +16,6 @@ test("rejects unsafe batch sizes", () => {
   assert.throws(() => getNextHealthScanWindow({ total: 1, batchSize: 101 }), /batchSize/);
 });
 
-
-import { getNextHealthScanOffset } from "./autonomous-scan.js";
 
 test("health scan checkpoint advances only when every account evaluation succeeds", () => {
   const window = { offset: 40, limit: 40, nextOffset: 80 };
