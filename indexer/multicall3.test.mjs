@@ -40,8 +40,8 @@ test("decodes aggregate3 results and fails closed on failed subcalls or malforme
   assert.throws(() => decodeAggregate3Result(encoded, 1), /unexpected result count/);
 });
 
-test("multicall3 pins each eth_call block and chunks batches at forty subcalls", async () => {
-  const calls = Array.from({ length: 41 }, (_, i) => ({
+test("multicall3 pins each eth_call block and chunks batches at eighty subcalls", async () => {
+  const calls = Array.from({ length: 81 }, (_, i) => ({
     to: "0x1111111111111111111111111111111111111111",
     data: "0x" + i.toString(16).padStart(8, "0")
   }));
@@ -51,14 +51,14 @@ test("multicall3 pins each eth_call block and chunks batches at forty subcalls",
     assert.equal(params[0].to, MULTICALL3_ADDRESS);
     assert.equal(params[1], "0x1234");
     requests.push(params[0].data);
-    const count = requests.length === 1 ? 40 : 1;
+    const count = requests.length === 1 ? 80 : 1;
     return aggregateResult(Array.from({ length: count }, (_, i) => ({
       success: true, data: "0x" + (i + 1).toString(16).padStart(2, "0")
     })));
   };
   const results = await multicall3(rpc, calls, "0x1234");
   assert.equal(requests.length, 2);
-  assert.equal(results.length, 41);
+  assert.equal(results.length, 81);
   assert.throws(() => encodeAggregate3CallData([]), /at least one call/);
 });
 
