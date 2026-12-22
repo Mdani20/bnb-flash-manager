@@ -53,6 +53,36 @@ test("diagnostic reports wrong chain without issuing log queries", async () => {
   assert.equal(logCalls, 0);
 });
 
+test("diagnostic uses a bounded multi-market address filter from Preview D1", async () => {
+  const addresses = Array.from({ length: 10 }, (_, index) =>
+    "0x" + String(index + 1).padStart(40, "0")
+  );
+  const logAddressLengths = [];
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /SELECT address FROM indexed_markets/);
+      return {
+        async all() {
+          return { results: addresses.map(address => ({ address })) };
+        }
+      };
+    }
+  };
+  const result = await runArchiveRpcRangeDiagnostic(
+    { DB: db, SOLIDRPC_BSC_RPC_URL: "https://solid-secret.example/rpc" },
+    {
+      fetchImpl: async (_url, init) => {
+        const request = JSON.parse(init.body);
+        if (request.method === "eth_chainId") return response({ result: "0x38" });
+        logAddressLengths.push(Array.isArray(request.params[0].address) ? request.params[0].address.length : 1);
+        return response({ result: [] });
+      }
+    }
+  );
+  assert.equal(result.marketCount, 10);
+  assert.deepEqual(logAddressLengths, [10, 10, 10]);
+});
+
 test("diagnostic rejects when no configured endpoint exists", async () => {
   await assert.rejects(
     runArchiveRpcRangeDiagnostic({}),
