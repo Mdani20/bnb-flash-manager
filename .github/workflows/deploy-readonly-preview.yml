@@ -2,6 +2,9 @@ name: Deploy read-only preview indexer
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - engine/parallel-snapshot-ranking
 
 permissions:
   contents: read
