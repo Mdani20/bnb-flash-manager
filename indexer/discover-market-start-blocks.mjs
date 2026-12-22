@@ -87,7 +87,9 @@ async function rpc(method, params) {
         });
         // missing trie node / pruned state is deterministic for this endpoint
         // and block. Do not retry it or disguise it by rotating to a public RPC.
-        if (!transient(error) || attempt === maxAttempts - 1) break;
+        // HTTP 429 is a provider quota signal, not a transient failure to hammer.
+        // Stop immediately and let the operator resume after the quota window resets.
+        if (error.httpStatus === 429 || !transient(error) || attempt === maxAttempts - 1) break;
         const backoffMs = Math.min(1000 * 2 ** attempt, 12000);
         // Honor Retry-After exactly when the provider supplies it. Capping this
         // value caused retries to hit the provider again before its quota window reset.

@@ -1,11 +1,13 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
+import { parseDiagnosticSpans, selectDiagnosticSafeBlock } from "./rpc-range-spans.mjs";
+import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
 const endpoint = process.env.BSC_RPC_URL;
 const manifestPath = process.argv[2] || "artifacts/venus-market-deployment-manifest.json";
 if (!endpoint) throw new Error("BSC_RPC_URL is required");
-const spans = [1, 10, 100, 500, 2000];
+const spans = parseDiagnosticSpans(process.env.RPC_DIAGNOSTIC_SPANS);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hex = n => "0x" + n.toString(16);
 
@@ -57,30 +59,50 @@ if (!/^0x[a-fA-F0-9]{40}$/.test(market.address) || !Number.isSafeInteger(market.
   throw new Error("First manifest market is invalid");
 }
 if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain");
-const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
-let safeBlock;
+const latestRaw = await rpc("eth_blockNumber", []);
+const latest = Number(BigInt(latestRaw));
+let finalizedBlock = NaN;
+let finalizedError = null;
 try {
   const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
-  safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
-} catch { safeBlock = NaN; }
-if (!Number.isSafeInteger(safeBlock)) safeBlock = Math.max(0, latest - 30);
-if (safeBlock > latest || safeBlock < market.deploymentBlock) throw new Error("No valid safe block for selected market");
+  if (finalized?.number != null) finalizedBlock = Number(BigInt(finalized.number));
+  else finalizedError = "finalized block response had no number";
+} catch (error) {
+  finalizedError = String(error?.message || error).slice(0, 180);
+}
+const manifestPinnedBlock = Number.isSafeInteger(manifest.pinnedBlock) ? manifest.pinnedBlock : null;
+const providerHeadLagBlocks = manifestPinnedBlock != null && latest < manifestPinnedBlock ? manifestPinnedBlock - latest : 0;
+const safeBlock = selectDiagnosticSafeBlock({
+  latestBlock: latest,
+  finalizedBlock,
+  deploymentBlock: market.deploymentBlock
+});
+console.log(JSON.stringify({
+  blockSelection: "validated-finalized-or-latest-minus-30",
+  latestBlock: latest,
+  finalizedBlock: Number.isSafeInteger(finalizedBlock) ? finalizedBlock : null,
+  finalizedError,
+  safeBlock,
+  marketDeploymentBlock: market.deploymentBlock,
+  manifestPinnedBlock,
+  providerHeadLagBlocks
+}));
 
 const results = [];
 let stopReason = null;
 for (const span of spans) {
   const result = await probe(market, safeBlock, span);
   results.push(result);
-  if (result.httpStatus === 429) { stopReason = "provider throttled requests; larger probes skipped"; break; }
-  if (result.httpStatus === 413) { stopReason = "provider rejected this range size; larger probes skipped"; break; }
+  const terminalReason = terminalProviderStopReason(result.httpStatus, result.detail);
+  if (terminalReason) { stopReason = terminalReason; break; }
   await sleep(1000);
 }
 const report = {
   mode: "bounded-read-only-eth_getLogs-diagnostic",
   chainId: 56, market: { address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock },
-  latestBlock: latest, safeBlock, probes: results, stopReason,
+  latestBlock: latest, safeBlock, manifestPinnedBlock, providerHeadLagBlocks, probes: results, stopReason,
   completeHistoricalCoverage: false,
-  note: "At most five sequential eth_getLogs probes against one verified market. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
+  note: "At most five sequential eth_getLogs probes against one verified market. Stops on provider authorization, payload, or throttling errors. No recursive splitting, retries, checkpoint writes, D1 writes, Worker deployment, or transactions."
 };
 await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/venus-rpc-range-diagnostic.json", JSON.stringify(report, null, 2) + "\n");

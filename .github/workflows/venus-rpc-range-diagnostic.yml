@@ -1,11 +1,16 @@
-name: Bounded Venus RPC range diagnostic
+name: Bounded Venus PublicNode archive diagnostic
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test/drpc-bounded-venus-diagnostic
+    paths:
+      - indexer/publicnode-archive-diagnostic.mjs
+      - .github/workflows/venus-rpc-range-diagnostic.yml
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   diagnostic:
@@ -16,37 +21,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Download previously verified Venus deployment manifest
-        uses: actions/download-artifact@v4
-        with:
-          name: venus-readonly-backfill-health-50458603544
-          repository: ${{ github.repository }}
-          run-id: 50458603544
-          github-token: ${{ github.token }}
-          path: artifacts
-      - name: Validate the reused manifest
-        run: |
-          test -s artifacts/venus-market-deployment-manifest.json
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const m = JSON.parse(fs.readFileSync("artifacts/venus-market-deployment-manifest.json", "utf8"));
-            if (m.status !== "verified" || m.chainId !== 56 || !Array.isArray(m.markets) || !m.markets.length) {
-              throw new Error("Downloaded deployment manifest is not verified BNB Chain data");
-            }
-            console.log(JSON.stringify({status:m.status, chainId:m.chainId, pinnedBlock:m.pinnedBlock, markets:m.markets.length}));
-          '
-      - name: Run bounded range probes (maximum five requests)
+      - name: Test bounded RPC configuration
+        run: node --test indexer/rpc-range-spans.test.mjs
+      - name: Probe PublicNode archive token transport without exposing credentials
         env:
-          # PublicNode supports address-filtered historical eth_getLogs; shared endpoint may be rate limited.
+          PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
           BSC_RPC_URL: https://bsc-rpc.publicnode.com
-        run: |
-          test -n "$BSC_RPC_URL"
-          node --experimental-default-type=module indexer/rpc-range-diagnostic.mjs artifacts/venus-market-deployment-manifest.json
+        run: node --experimental-default-type=module indexer/publicnode-archive-diagnostic.mjs
       - name: Upload diagnostic report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-rpc-range-diagnostic-${{ github.run_id }}
+          name: venus-publicnode-archive-diagnostic-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
