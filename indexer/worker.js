@@ -37,7 +37,7 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
       fromBlock < 0 || toBlock < fromBlock) {
     throw new Error("Invalid eth_getLogs block range");
   }
-  const requestRange = async (marketBatch, rangeStart, rangeEnd) => {
+  const requestRange = async (marketBatch, rangeStart, rangeEnd, topicBatch = topics) => {
     try {
       if (requestCount >= maxRequests) {
         throw new Error("eth_getLogs request budget exhausted; cursor was not advanced");
@@ -47,27 +47,33 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
         address: marketBatch.map(m => m.address),
         fromBlock: "0x" + rangeStart.toString(16),
         toBlock: "0x" + rangeEnd.toString(16),
-        topics: [topics]
+        topics: [topicBatch]
       }]);
       if (!Array.isArray(logs)) {
         throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
       }
       return logs;
     } catch (error) {
-      // HTTP 413 is commonly caused by an oversized eth_getLogs response.
-      // Split the block interval first, then the address set for a single block.
+      // HTTP 413 can be caused by either a wide block range or a dense event topic.
+      // Split blocks, then addresses, then OR-topics; every leaf request stays bounded.
       // Any irreducible failure aborts the whole chunk; the cursor is never advanced.
       if (!String(error?.message || error).includes("RPC HTTP 413")) throw error;
       if (rangeStart < rangeEnd) {
         const midpoint = Math.floor((rangeStart + rangeEnd) / 2);
-        const left = await requestRange(marketBatch, rangeStart, midpoint);
-        const right = await requestRange(marketBatch, midpoint + 1, rangeEnd);
+        const left = await requestRange(marketBatch, rangeStart, midpoint, topicBatch);
+        const right = await requestRange(marketBatch, midpoint + 1, rangeEnd, topicBatch);
         return [...left, ...right];
       }
       if (marketBatch.length > 1) {
         const midpoint = Math.floor(marketBatch.length / 2);
-        const left = await requestRange(marketBatch.slice(0, midpoint), rangeStart, rangeEnd);
-        const right = await requestRange(marketBatch.slice(midpoint), rangeStart, rangeEnd);
+        const left = await requestRange(marketBatch.slice(0, midpoint), rangeStart, rangeEnd, topicBatch);
+        const right = await requestRange(marketBatch.slice(midpoint), rangeStart, rangeEnd, topicBatch);
+        return [...left, ...right];
+      }
+      if (topicBatch.length > 1) {
+        const midpoint = Math.floor(topicBatch.length / 2);
+        const left = await requestRange(marketBatch, rangeStart, rangeEnd, topicBatch.slice(0, midpoint));
+        const right = await requestRange(marketBatch, rangeStart, rangeEnd, topicBatch.slice(midpoint));
         return [...left, ...right];
       }
       throw error;
