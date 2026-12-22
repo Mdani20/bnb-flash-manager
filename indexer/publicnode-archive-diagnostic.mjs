@@ -1,3 +1,4 @@
+// Re-run the bounded token transport diagnostic after the configured RPC quota was exhausted.
 import { mkdir, writeFile } from "node:fs/promises";
 
 const endpoint = process.env.BSC_RPC_URL;
