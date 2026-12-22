@@ -467,6 +467,13 @@ export function normalizeChunkBlocks(value) {
     : 100;
 }
 
+export function normalizeMarketsPerCycle(value) {
+  const configured = Number(value || 10);
+  return Number.isInteger(configured)
+    ? Math.max(1, Math.min(20, configured))
+    : 5;
+}
+
 async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
@@ -555,9 +562,7 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(marketOffset) || marketOffset < 0 || marketOffset >= markets.length) {
     throw new Error("Stored market_offset is invalid; refusing to advance cursor");
   }
-  const configuredMarketsPerCycle = Number(env.MARKETS_PER_CYCLE || 10);
-  const marketsPerCycle = Number.isInteger(configuredMarketsPerCycle)
-    ? Math.max(1, Math.min(10, configuredMarketsPerCycle)) : 5;
+  const marketsPerCycle = normalizeMarketsPerCycle(env.MARKETS_PER_CYCLE);
   const marketBatch = markets.slice(marketOffset, marketOffset + marketsPerCycle);
   const marketMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
   await db.batch(marketBatch.map(m => db.prepare(
