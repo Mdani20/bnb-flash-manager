@@ -300,6 +300,7 @@ async function scanCandidateHealth(env, limit, offset) {
   let scanned = 0;
   let errors = 0;
   const errorSummary = {};
+  const errorSamples = [];
   let shortfall = 0;
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
@@ -348,6 +349,13 @@ async function scanCandidateHealth(env, limit, offset) {
       errors++;
       const category = classifyHealthScanError(outcome.reason);
       errorSummary[category] = (errorSummary[category] || 0) + 1;
+      if (errorSamples.length < 3) {
+        const message = String(outcome.reason?.message || outcome.reason || "Unknown health scan error")
+          .replace(/https?:\\/\\/[^\\s]+/gi, "[rpc-endpoint-redacted]")
+          .replace(/[?&](?:key|token|apikey|api_key)=[^&\\s]+/gi, "[credential-redacted]")
+          .slice(0, 320);
+        errorSamples.push({ category, message });
+      }
       continue;
     }
     const item = outcome.value;
@@ -400,6 +408,7 @@ async function scanCandidateHealth(env, limit, offset) {
     scanned,
     rpcErrors: errors,
     rpcErrorSummary: errorSummary,
+    rpcErrorSamples: errorSamples,
     shortfallAccounts: shortfall,
     accountsWithDebt,
     accountsWithCollateral,
@@ -745,6 +754,7 @@ export async function runScheduledScanCycle(env, batchSize = 40) {
       ["last_health_scan_scanned", health.scanned || 0],
       ["last_health_scan_rpc_errors", healthRpcErrors],
       ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],
+      ["last_health_scan_error_samples", JSON.stringify(health.rpcErrorSamples || [])],
       ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
       ["last_health_scan_at", new Date().toISOString()]
     ].map(([key, value]) => env.DB.prepare(
