@@ -59,6 +59,19 @@ export async function runArchiveRpcRangeDiagnostic(env, {
 } = {}) {
   const endpoints = configuredEndpoints(env);
   if (!endpoints.length) throw new Error("No BSC_RPC_URLS or BSC_RPC_URL endpoint is configured");
+  let marketAddresses = [MARKET];
+  if (env.DB) {
+    const marketRows = await env.DB.prepare(
+      "SELECT address FROM indexed_markets ORDER BY address LIMIT 10"
+    ).all();
+    marketAddresses = (marketRows.results || [])
+      .map(row => String(row.address || "").toLowerCase())
+      .filter(address => /^0x[0-9a-f]{40}$/.test(address));
+    if (!marketAddresses.length) {
+      throw new Error("No valid indexed market addresses are available for the multi-market RPC diagnostic");
+    }
+  }
+  const addressFilter = marketAddresses.length === 1 ? marketAddresses[0] : marketAddresses;
   const results = [];
 
   for (let endpointIndex = 0; endpointIndex < endpoints.length; endpointIndex++) {
@@ -84,7 +97,7 @@ export async function runArchiveRpcRangeDiagnostic(env, {
         const startedAt = Date.now();
         try {
           const logs = await rpcCall(fetchImpl, endpoint.url, "eth_getLogs", [{
-            address: MARKET,
+            address: addressFilter,
             fromBlock: "0x" + fromBlock.toString(16),
             toBlock: "0x" + historicalEventBlock.toString(16),
             topics: TOPICS
@@ -122,7 +135,7 @@ export async function runArchiveRpcRangeDiagnostic(env, {
     mode: "read-only-configured-bnb-rpc-historical-range-diagnostic",
     chainId: 56,
     historicalEventBlock,
-    market: MARKET,
+    marketCount: marketAddresses.length,
     spans: SPANS,
     endpointsTested: results.length,
     results,
