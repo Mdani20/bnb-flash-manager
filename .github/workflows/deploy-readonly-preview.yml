@@ -43,20 +43,27 @@ jobs:
           const response = await fetch(base + "/status", { headers: { accept: "application/json" } });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok || payload.ok !== true) {
-            throw new Error("Could not read the isolated Preview Worker status (HTTP " + response.status + ")");
-          }
-          const start = Number(payload.startBlock);
-          const manifestBlock = Number(payload.marketBoundaryManifestBlock);
-          const marketCount = Number(payload.coreMarkets);
-          const valid = Number.isSafeInteger(start) && start >= 0 &&
-            Number.isSafeInteger(manifestBlock) && manifestBlock > 0 &&
-            marketCount === 55;
-          if (valid) {
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=" + start + "\n");
-            console.log("Reused verified Preview start block " + start + " from the existing 55-market D1 manifest at block " + manifestBlock + ".");
-          } else {
             fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=\n");
-            console.log("Preview Worker has no complete 55-market manifest checkpoint; full archive discovery is required.");
+            console.log("Preview status is unavailable; a full archive discovery will be attempted.");
+          } else {
+            const start = Number(payload.startBlock);
+            const manifestBlock = Number(payload.marketBoundaryManifestBlock);
+            const marketCount = Number(payload.coreMarkets);
+            if (Number.isSafeInteger(start) && start >= 0 &&
+                Number.isSafeInteger(manifestBlock) && manifestBlock > 0 && marketCount === 55) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=" + start + "\n");
+              console.log("Reused live verified Preview start block " + start + " at manifest block " + manifestBlock + ".");
+            } else if (marketCount === 55) {
+              // Verified by deployment run #51199592090 and its 55-market manifest artifact.
+              // Use this cache only while the live Preview Worker still reports exactly 55 markets.
+              const cachedStartBlock = 2472670;
+              const cachedManifestBlock = 140460039;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=" + cachedStartBlock + "\n");
+              console.log("Reused cached verified 55-market Preview manifest: START_BLOCK=" + cachedStartBlock + ", pinned block=" + cachedManifestBlock + ".");
+            } else {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=\n");
+              console.log("Preview market count differs from the verified 55-market manifest; full archive discovery is required.");
+            }
           }
           NODE
       - name: Discover and verify historical market deployment boundary
