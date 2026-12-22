@@ -460,6 +460,13 @@ export async function scanCandidateHealth(env, limit, offset) {
   };
 }
 
+export function normalizeChunkBlocks(value) {
+  const configured = Number(value || 100);
+  return Number.isInteger(configured)
+    ? Math.max(1, Math.min(30_000, configured))
+    : 100;
+}
+
 async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
@@ -525,9 +532,7 @@ async function runOneChunk(env) {
       throw new Error("Pinned market set changed during a pending chunk; refusing to advance cursor");
     }
   } else {
-    const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
-    const chunk = Number.isInteger(configuredChunk)
-      ? Math.max(1, Math.min(500, configuredChunk)) : 100;
+    const chunk = normalizeChunkBlocks(env.CHUNK_BLOCKS);
     fromBlock = cursor + 1;
     if (fromBlock > safeLatest) {
       return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
@@ -575,7 +580,7 @@ async function runOneChunk(env) {
     fromBlock,
     toBlock,
     topics,
-    batchSize: 1,
+    batchSize: 10,
     maxRequests: 20
   });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
