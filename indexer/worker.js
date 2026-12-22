@@ -279,7 +279,7 @@ async function getSafeBlock(env) {
 
 function classifyHealthScanError(error) {
   const message = String(error?.message || error || "");
-  const statuses = [...message.matchAll(/(?:RPC )?HTTP (\\d{3})/g)].map(match => match[1]);
+  const statuses = [...message.matchAll(/(?:RPC )?HTTP (\d{3})/g)].map(match => match[1]);
   if (statuses.length) return "rpc_http_" + statuses.sort()[0];
   if (/not configured/i.test(message)) return "rpc_not_configured";
   if (/rate.?limit|too many requests/i.test(message)) return "rpc_rate_limited";
