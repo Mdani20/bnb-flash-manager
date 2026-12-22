@@ -1,0 +1,38 @@
+name: BNB archive RPC range diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostic/publicnode-archive-range
+    paths:
+      - "indexer/publicnode-range-diagnostic.mjs"
+      - ".github/workflows/publicnode-range-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run bounded read-only historical BNB RPC probes
+        env:
+          PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
+          SOLIDRPC_BSC_RPC_URL: ${{ secrets.SOLIDRPC_BSC_RPC_URL }}
+        run: |
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/publicnode-range-diagnostic.mjs | tee artifacts/bnb-archive-range-diagnostic.json
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bnb-archive-range-diagnostic-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
