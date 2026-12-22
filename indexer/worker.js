@@ -89,23 +89,33 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
   return allLogs;
 }
 
-const unavailableRpcEndpoints = new Set();
+const unavailableRpcEndpoints = new Map();
 
-export async function rpc(env, method, params) {
+export async function rpc(env, method, params, {
+  fetchImpl = fetch,
+  sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now = () => Date.now()
+} = {}) {
   const endpoints = [...new Set([
     ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
     String(env.SOLIDRPC_BSC_RPC_URL || "").trim(),
     String(env.BSC_RPC_URL || "").trim()
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
-  const failures = [];
+
+  const timestamp = now();
+  for (const [endpoint, unavailableUntil] of unavailableRpcEndpoints) {
+    if (unavailableUntil <= timestamp) unavailableRpcEndpoints.delete(endpoint);
+  }
   const availableEndpoints = endpoints.filter(endpoint => !unavailableRpcEndpoints.has(endpoint));
   if (!availableEndpoints.length) unavailableRpcEndpoints.clear();
   const candidates = availableEndpoints.length ? availableEndpoints : endpoints;
+  const failures = [];
+
   for (const endpoint of candidates) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const response = await fetch(endpoint, {
+        const response = await fetchImpl(endpoint, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
@@ -114,30 +124,44 @@ export async function rpc(env, method, params) {
           const error = "RPC HTTP " + response.status;
           failures.push(error);
           if (response.status === 401 || response.status === 403) {
-            unavailableRpcEndpoints.add(endpoint);
+            unavailableRpcEndpoints.set(endpoint, now() + 5 * 60 * 1000);
             break;
           }
-          if ((response.status === 429 || response.status === 503) && attempt < 2) {
-            const retryAfter = Number(response.headers.get("retry-after"));
-            const delay = Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(1500, retryAfter * 1000)
-              : 300 * (2 ** attempt);
-            await new Promise(resolve => setTimeout(resolve, delay));
-            continue;
+          if (response.status === 429 || response.status === 503) {
+            if (endpoints.length > 1) {
+              unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+              break;
+            }
+            if (attempt < 2) {
+              const retryAfter = Number(response.headers.get("retry-after"));
+              const delay = Number.isFinite(retryAfter) && retryAfter > 0
+                ? Math.min(1500, retryAfter * 1000)
+                : 300 * (2 ** attempt);
+              await sleepImpl(delay);
+              continue;
+            }
+            unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+            break;
           }
-          if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) break;
+          if (/^(408|425|500|502|504)$/.test(String(response.status))) break;
           if (endpoints.length > 1) break;
           throw new Error(error);
         }
+
         const payload = await response.json();
         if (payload.error) {
           const message = String(payload.error.message || "RPC error").slice(0, 240);
           failures.push("RPC error: " + message);
           if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message)) {
+            if (endpoints.length > 1) {
+              unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+              break;
+            }
             if (attempt < 2) {
-              await new Promise(resolve => setTimeout(resolve, 300 * (2 ** attempt)));
+              await sleepImpl(300 * (2 ** attempt));
               continue;
             }
+            unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
             break;
           }
           const error = new Error(message);
