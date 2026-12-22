@@ -58,9 +58,10 @@ test("historical chunk size is bounded to the verified 30k RPC range", () => {
   assert.equal(normalizeChunkBlocks("invalid"), 100);
 });
 
-test("market batch size is bounded to twenty markets per cycle", () => {
+test("market batch size is bounded to forty markets per cycle", () => {
   assert.equal(normalizeMarketsPerCycle("20"), 20);
-  assert.equal(normalizeMarketsPerCycle("50"), 20);
+  assert.equal(normalizeMarketsPerCycle("40"), 40);
+  assert.equal(normalizeMarketsPerCycle("50"), 40);
   assert.equal(normalizeMarketsPerCycle("0"), 1);
   assert.equal(normalizeMarketsPerCycle("invalid"), 5);
 });
