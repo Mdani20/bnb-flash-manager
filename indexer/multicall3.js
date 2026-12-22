@@ -2,7 +2,7 @@
 // Calls are executed inside one eth_call at the caller's pinned block.
 export const MULTICALL3_ADDRESS = "0xca11bde05977b3631167028862be2a173976ca11";
 const AGGREGATE3_SELECTOR = "0x82ad56cb";
-const MAX_CALLS_PER_BATCH = 40;
+const MAX_CALLS_PER_BATCH = 80;
 const word = value => BigInt(value).toString(16).padStart(64, "0");
 const padBytes = hex => hex.padEnd(Math.ceil(hex.length / 64) * 64, "0");
 
