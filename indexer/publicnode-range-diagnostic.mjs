@@ -1,6 +1,6 @@
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
-const endpoint = "https://bsc-rpc.publicnode.com";
+const endpoint = process.env.BSC_RPC_URL || "https://bsc-rpc.publicnode.com";
 const market = {
   address: "0xeca88125a5adbe82614ffc12d0db554e2e2867c8",
   symbol: "vUSDC",
