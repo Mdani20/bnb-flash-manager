@@ -2,6 +2,9 @@ name: Bounded Venus RPC range diagnostic
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/venus-rpc-range-diagnostic.yml"
   push:
     branches:
       - "diagnostic/venus-log-range-capacity"
