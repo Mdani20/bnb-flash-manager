@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchMarketLogs, selectSafeBlock } from "./worker.js";
+import { fetchMarketLogs, normalizeChunkBlocks, selectSafeBlock } from "./worker.js";
 
 const markets = Array.from({ length: 11 }, (_, i) => ({
   address: "0x" + String(i + 1).padStart(40, "0")
@@ -26,6 +26,36 @@ test("fetchMarketLogs uses small sequential market batches by default", async ()
   assert.ok(calls.every(call => call.filter.fromBlock === "0x64"));
   assert.ok(calls.every(call => call.filter.toBlock === "0x95"));
   assert.equal(result.length, 6);
+});
+
+test("fetchMarketLogs batches ten market addresses into one historical RPC request", async () => {
+  const tenMarkets = markets.slice(0, 10);
+  const calls = [];
+  const result = await fetchMarketLogs({
+    rpc: async (method, params) => {
+      calls.push({ method, filter: params[0] });
+      return [];
+    },
+    markets: tenMarkets,
+    fromBlock: 2_733_648,
+    toBlock: 2_763_647,
+    topics,
+    batchSize: 10,
+    maxRequests: 20
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "eth_getLogs");
+  assert.equal(calls[0].filter.address.length, 10);
+  assert.equal(calls[0].filter.fromBlock, "0x29b8d0");
+  assert.equal(calls[0].filter.toBlock, "0x2a2a3f");
+  assert.deepEqual(result, []);
+});
+
+test("historical chunk size is bounded to the verified 30k RPC range", () => {
+  assert.equal(normalizeChunkBlocks("30000"), 30_000);
+  assert.equal(normalizeChunkBlocks("50000"), 30_000);
+  assert.equal(normalizeChunkBlocks("0"), 1);
+  assert.equal(normalizeChunkBlocks("invalid"), 100);
 });
 
 test("fetchMarketLogs adaptively bisects block ranges after HTTP 413", async () => {
