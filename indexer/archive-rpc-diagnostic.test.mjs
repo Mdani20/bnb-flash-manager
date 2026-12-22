@@ -59,3 +59,26 @@ test("diagnostic rejects when no configured endpoint exists", async () => {
     /No BSC_RPC_URLS or BSC_RPC_URL endpoint is configured/
   );
 });
+
+
+test("diagnostic includes the optional SolidRPC endpoint before the single fallback", async () => {
+  const calls = [];
+  const result = await runArchiveRpcRangeDiagnostic({
+    SOLIDRPC_BSC_RPC_URL: "https://solid-secret.example/rpc",
+    BSC_RPC_URL: "https://quicknode-secret.example/rpc"
+  }, {
+    fetchImpl: async (url, init) => {
+      const method = JSON.parse(init.body).method;
+      calls.push({ url, method });
+      return method === "eth_chainId"
+        ? response({ result: "0x38" })
+        : response({ result: [] });
+    }
+  });
+  assert.equal(result.results.length, 2);
+  assert.equal(result.results[0].source, "SOLIDRPC_BSC_RPC_URL");
+  assert.equal(result.results[1].source, "BSC_RPC_URL");
+  assert.equal(calls[0].url, "https://solid-secret.example/rpc");
+  assert.equal(JSON.stringify(result).includes("solid-secret.example"), false);
+  assert.equal(JSON.stringify(result).includes("quicknode-secret.example"), false);
+});
