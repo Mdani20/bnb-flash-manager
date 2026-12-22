@@ -350,7 +350,10 @@ async function scanCandidateHealth(env, limit, offset) {
       const category = classifyHealthScanError(outcome.reason);
       errorSummary[category] = (errorSummary[category] || 0) + 1;
       if (errorSamples.length < 3) {
-        const message = String(outcome.reason?.message || outcome.reason || "Unknown health scan error").slice(0, 320);
+        const message = String(outcome.reason?.message || outcome.reason || "Unknown health scan error")
+          .replace(/https?:\/\/[^\s]+/gi, "[rpc-endpoint-redacted]")
+          .replace(/[?&](?:key|token|apikey|api_key)=[^&\s]+/gi, "[credential-redacted]")
+          .slice(0, 320);
         errorSamples.push({ category, message });
       }
       continue;
