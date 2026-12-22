@@ -386,7 +386,19 @@ async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
   const { latest, safeBlock: safeLatest } = await getSafeBlock(env);
-  const marketBlockTag = "0x" + safeLatest.toString(16);
+
+  const pendingFromText = await getState(db, "pending_from_block");
+  const pendingToText = await getState(db, "pending_to_block");
+  const pendingSafeText = await getState(db, "pending_safe_block");
+  const hasPendingRange = pendingFromText !== null && pendingFromText !== "" &&
+    pendingToText !== null && pendingToText !== "" &&
+    pendingSafeText !== null && pendingSafeText !== "";
+
+  const safeBlockForMarkets = hasPendingRange ? Number(pendingSafeText) : safeLatest;
+  if (!Number.isSafeInteger(safeBlockForMarkets) || safeBlockForMarkets < 0) {
+    throw new Error("Stored pending safe block is invalid; refusing to process market batches");
+  }
+  const marketBlockTag = "0x" + safeBlockForMarkets.toString(16);
   const markets = await getCoreMarketsFromComptroller({
     rpc: (method, params) => rpc(env, method, params),
     db,
@@ -394,9 +406,11 @@ async function runOneChunk(env) {
     blockTag: marketBlockTag
   });
   if (!markets.length) throw new Error("No BNB Core markets returned by the pinned Comptroller");
+  markets.sort((a, b) => String(a.address).localeCompare(String(b.address)));
+
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
-    if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
+    if (env.START_BLOCK === undefined || !/^\\d+$/.test(String(env.START_BLOCK))) {
       throw new Error("Set START_BLOCK to a verified historical starting block before enabling indexing");
     }
     const initial = Number(env.START_BLOCK);
@@ -412,16 +426,52 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(cursor) || cursor < -1) {
     throw new Error("Stored cursor_block is invalid; refusing to advance the index");
   }
-  const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
-  const chunk = Number.isInteger(configuredChunk)
-    ? Math.max(10, Math.min(500, configuredChunk)) : 100;
-  const fromBlock = cursor + 1;
-  if (fromBlock > safeLatest) {
-    return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+
+  let fromBlock;
+  let toBlock;
+  if (hasPendingRange) {
+    fromBlock = Number(pendingFromText);
+    toBlock = Number(pendingToText);
+    if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
+        fromBlock !== cursor + 1 || toBlock < fromBlock) {
+      throw new Error("Stored pending block range is inconsistent with cursor; refusing to advance");
+    }
+    const storedAddressesText = await getState(db, "pending_market_addresses");
+    let storedAddresses;
+    try { storedAddresses = JSON.parse(storedAddressesText || "[]"); } catch {
+      throw new Error("Stored pending market manifest is invalid; refusing to advance");
+    }
+    const currentAddresses = markets.map(m => String(m.address).toLowerCase());
+    if (!Array.isArray(storedAddresses) ||
+        JSON.stringify(storedAddresses) !== JSON.stringify(currentAddresses)) {
+      throw new Error("Pinned market set changed during a pending chunk; refusing to advance cursor");
+    }
+  } else {
+    const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
+    const chunk = Number.isInteger(configuredChunk)
+      ? Math.max(10, Math.min(500, configuredChunk)) : 100;
+    fromBlock = cursor + 1;
+    if (fromBlock > safeLatest) {
+      return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+    }
+    toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
+    await setState(db, "pending_from_block", fromBlock);
+    await setState(db, "pending_to_block", toBlock);
+    await setState(db, "pending_safe_block", safeBlockForMarkets);
+    await setState(db, "pending_market_addresses", JSON.stringify(markets.map(m => String(m.address).toLowerCase())));
+    await setState(db, "market_offset", 0);
   }
-  const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
-  const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
-  await db.batch(markets.map(m => db.prepare(
+
+  const marketOffset = Number(await getState(db, "market_offset") || 0);
+  if (!Number.isSafeInteger(marketOffset) || marketOffset < 0 || marketOffset >= markets.length) {
+    throw new Error("Stored market_offset is invalid; refusing to advance cursor");
+  }
+  const configuredMarketsPerCycle = Number(env.MARKETS_PER_CYCLE || 5);
+  const marketsPerCycle = Number.isInteger(configuredMarketsPerCycle)
+    ? Math.max(1, Math.min(10, configuredMarketsPerCycle)) : 5;
+  const marketBatch = markets.slice(marketOffset, marketOffset + marketsPerCycle);
+  const marketMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
+  await db.batch(marketBatch.map(m => db.prepare(
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) " +
     "ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at " +
     "WHERE indexed_markets.symbol<>excluded.symbol"
@@ -431,21 +481,21 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  // Split the 55-market request into small sequential batches. Every batch
-  // must succeed before any event persistence or cursor advancement occurs.
+
+  // Process only a bounded subset of markets per scheduled invocation. Persist
+  // each completed subset idempotently; keep the block cursor fixed until every
+  // market in the pinned manifest has been scanned successfully.
   const logs = await fetchMarketLogs({
     rpc: (method, params) => rpc(env, method, params),
-    markets,
+    markets: marketBatch,
     fromBlock,
     toBlock,
     topics,
-    batchSize: 2,
-    maxRequests: 40
+    batchSize: 1,
+    maxRequests: 20
   });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
-  // A matching but malformed log is a hard failure. Never advance the cursor
-  // after silently dropping a candidate-address event.
-  const marketSet = new Set(markets.map(m => m.address));
+  const marketSet = new Set(marketBatch.map(m => m.address));
   for (const log of canonicalLogs) {
     const market = String(log?.address || "").toLowerCase();
     if (!marketSet.has(market)) throw new Error("RPC returned a log for an unrequested market; cursor was not advanced");
@@ -455,8 +505,6 @@ async function runOneChunk(env) {
     if (!validateVTokenEventLog(log, eventName)) {
       throw new Error("Malformed " + eventName + " log; cursor was not advanced");
     }
-  }
-  for (const log of canonicalLogs) {
     const blockNumber = Number(BigInt(log.blockNumber));
     if (!Number.isSafeInteger(blockNumber) || blockNumber < fromBlock || blockNumber > toBlock) {
       throw new Error("RPC returned a log outside the requested block range; cursor was not advanced");
@@ -464,21 +512,43 @@ async function runOneChunk(env) {
   }
 
   const persisted = await persistLogs(db, canonicalLogs, marketMap);
+  const nextMarketOffset = marketOffset + marketBatch.length;
+  if (nextMarketOffset < markets.length) {
+    await setState(db, "market_offset", nextMarketOffset);
+    return {
+      status: "indexing_markets",
+      fromBlock,
+      toBlock,
+      latest,
+      safeLatest: safeBlockForMarkets,
+      marketsTotal: markets.length,
+      marketsCompleted: nextMarketOffset,
+      eventsSaved: persisted.eventsSaved,
+      accountRowsTouched: persisted.accountsTouched,
+      cursorAdvanced: false
+    };
+  }
+
+  // All markets have completed the same pinned block range. Only now advance
+  // the durable cursor and clear the resumable checkpoint.
   await setState(db, "cursor_block", toBlock);
+  await setState(db, "market_offset", 0);
+  await setState(db, "pending_from_block", "");
+  await setState(db, "pending_to_block", "");
+  await setState(db, "pending_safe_block", "");
+  await setState(db, "pending_market_addresses", "");
   await setState(db, "last_run_at", new Date().toISOString());
   return {
     status: "indexed",
     fromBlock,
     toBlock,
     latest,
-    safeLatest,
+    safeLatest: safeBlockForMarkets,
     markets: markets.length,
-    logsReturned: canonicalLogs.length,
     eventsSaved: persisted.eventsSaved,
     accountRowsTouched: persisted.accountsTouched
   };
 }
-
 
 async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const missing = [];
