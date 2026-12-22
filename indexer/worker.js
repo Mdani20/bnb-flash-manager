@@ -22,19 +22,27 @@ function json(data, status = 200) {
   });
 }
 
-export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics, batchSize = 5 }) {
+export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics, batchSize = 2, maxRequests = 40 }) {
   if (typeof rpc !== "function") throw new Error("A JSON-RPC function is required");
   if (!Array.isArray(markets) || !markets.length) throw new Error("At least one market is required");
   if (!Array.isArray(topics) || !topics.length) throw new Error("At least one event topic is required");
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 20) {
     throw new Error("batchSize must be an integer from 1 to 20");
   }
+  if (!Number.isInteger(maxRequests) || maxRequests < 1 || maxRequests > 100) {
+    throw new Error("maxRequests must be an integer from 1 to 100");
+  }
+  let requestCount = 0;
   if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
       fromBlock < 0 || toBlock < fromBlock) {
     throw new Error("Invalid eth_getLogs block range");
   }
   const requestRange = async (marketBatch, rangeStart, rangeEnd) => {
     try {
+      if (requestCount >= maxRequests) {
+        throw new Error("eth_getLogs request budget exhausted; cursor was not advanced");
+      }
+      requestCount++;
       const logs = await rpc("eth_getLogs", [{
         address: marketBatch.map(m => m.address),
         fromBlock: "0x" + rangeStart.toString(16),
@@ -73,6 +81,8 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
   return allLogs;
 }
 
+const unavailableRpcEndpoints = new Set();
+
 export async function rpc(env, method, params) {
   const endpoints = [...new Set([
     ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
@@ -80,7 +90,10 @@ export async function rpc(env, method, params) {
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
   const failures = [];
-  for (const endpoint of endpoints) {
+  const availableEndpoints = endpoints.filter(endpoint => !unavailableRpcEndpoints.has(endpoint));
+  if (!availableEndpoints.length) unavailableRpcEndpoints.clear();
+  const candidates = availableEndpoints.length ? availableEndpoints : endpoints;
+  for (const endpoint of candidates) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const response = await fetch(endpoint, {
@@ -91,6 +104,10 @@ export async function rpc(env, method, params) {
         if (!response.ok) {
           const error = "RPC HTTP " + response.status;
           failures.push(error);
+          if (response.status === 401 || response.status === 403) {
+            unavailableRpcEndpoints.add(endpoint);
+            break;
+          }
           if ((response.status === 429 || response.status === 503) && attempt < 2) {
             const retryAfter = Number(response.headers.get("retry-after"));
             const delay = Number.isFinite(retryAfter) && retryAfter > 0
@@ -422,7 +439,8 @@ async function runOneChunk(env) {
     fromBlock,
     toBlock,
     topics,
-    batchSize: 5
+    batchSize: 2,
+    maxRequests: 40
   });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   // A matching but malformed log is a hard failure. Never advance the cursor
