@@ -410,7 +410,7 @@ async function runOneChunk(env) {
 
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
-    if (env.START_BLOCK === undefined || !/^\\d+$/.test(String(env.START_BLOCK))) {
+    if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
       throw new Error("Set START_BLOCK to a verified historical starting block before enabling indexing");
     }
     const initial = Number(env.START_BLOCK);
