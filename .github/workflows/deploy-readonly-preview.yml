@@ -2,6 +2,9 @@ name: Deploy read-only preview indexer
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - engine/parallel-snapshot-ranking
 
 permissions:
   contents: read
@@ -43,7 +46,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
         run: |
-          wrangler deploy --config indexer/wrangler.preview.jsonc --var "START_BLOCK:$START_BLOCK" --var "CHUNK_BLOCKS:10"
+          # CHUNK_BLOCKS is intentionally sourced from wrangler.preview.jsonc (50).
+          wrangler deploy --config indexer/wrangler.preview.jsonc --var "START_BLOCK:$START_BLOCK"
       - name: Configure private RPC and manual endpoint authentication
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
