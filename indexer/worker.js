@@ -29,19 +29,46 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 20) {
     throw new Error("batchSize must be an integer from 1 to 20");
   }
+  if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
+      fromBlock < 0 || toBlock < fromBlock) {
+    throw new Error("Invalid eth_getLogs block range");
+  }
+  const requestRange = async (marketBatch, rangeStart, rangeEnd) => {
+    try {
+      const logs = await rpc("eth_getLogs", [{
+        address: marketBatch.map(m => m.address),
+        fromBlock: "0x" + rangeStart.toString(16),
+        toBlock: "0x" + rangeEnd.toString(16),
+        topics: [topics]
+      }]);
+      if (!Array.isArray(logs)) {
+        throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+      }
+      return logs;
+    } catch (error) {
+      // HTTP 413 is commonly caused by an oversized eth_getLogs response.
+      // Split the block interval first, then the address set for a single block.
+      // Any irreducible failure aborts the whole chunk; the cursor is never advanced.
+      if (!String(error?.message || error).includes("RPC HTTP 413")) throw error;
+      if (rangeStart < rangeEnd) {
+        const midpoint = Math.floor((rangeStart + rangeEnd) / 2);
+        const left = await requestRange(marketBatch, rangeStart, midpoint);
+        const right = await requestRange(marketBatch, midpoint + 1, rangeEnd);
+        return [...left, ...right];
+      }
+      if (marketBatch.length > 1) {
+        const midpoint = Math.floor(marketBatch.length / 2);
+        const left = await requestRange(marketBatch.slice(0, midpoint), rangeStart, rangeEnd);
+        const right = await requestRange(marketBatch.slice(midpoint), rangeStart, rangeEnd);
+        return [...left, ...right];
+      }
+      throw error;
+    }
+  };
   const allLogs = [];
   for (let offset = 0; offset < markets.length; offset += batchSize) {
     const marketBatch = markets.slice(offset, offset + batchSize);
-    const logs = await rpc("eth_getLogs", [{
-      address: marketBatch.map(m => m.address),
-      fromBlock: "0x" + fromBlock.toString(16),
-      toBlock: "0x" + toBlock.toString(16),
-      topics: [topics]
-    }]);
-    if (!Array.isArray(logs)) {
-      throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
-    }
-    allLogs.push(...logs);
+    allLogs.push(...await requestRange(marketBatch, fromBlock, toBlock));
   }
   return allLogs;
 }

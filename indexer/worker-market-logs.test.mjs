@@ -29,24 +29,47 @@ test("fetchMarketLogs splits market addresses into bounded sequential requests",
   assert.equal(result.length, 3);
 });
 
-test("fetchMarketLogs rejects the whole chunk if any market batch fails", async () => {
+test("fetchMarketLogs adaptively bisects block ranges after HTTP 413", async () => {
+  const calls = [];
+  const result = await fetchMarketLogs({
+    rpc: async (method, params) => {
+      const filter = params[0];
+      const from = Number(BigInt(filter.fromBlock));
+      const to = Number(BigInt(filter.toBlock));
+      calls.push({ from, to, addresses: filter.address.length });
+      if (to - from + 1 > 2) throw new Error("RPC HTTP 413");
+      return [{ from, to }];
+    },
+    markets: markets.slice(0, 2),
+    fromBlock: 100,
+    toBlock: 103,
+    topics,
+    batchSize: 2
+  });
+
+  assert.deepEqual(calls.map(call => [call.from, call.to]), [
+    [100, 103], [100, 101], [102, 103]
+  ]);
+  assert.deepEqual(result, [{ from: 100, to: 101 }, { from: 102, to: 103 }]);
+});
+
+test("fetchMarketLogs fails closed when a single-block single-market request returns HTTP 413", async () => {
   let calls = 0;
   await assert.rejects(
     fetchMarketLogs({
       rpc: async () => {
         calls++;
-        if (calls === 2) throw new Error("RPC HTTP 413");
-        return [];
+        throw new Error("RPC HTTP 413");
       },
-      markets,
+      markets: markets.slice(0, 1),
       fromBlock: 100,
-      toBlock: 149,
+      toBlock: 100,
       topics,
-      batchSize: 5
+      batchSize: 1
     }),
     /RPC HTTP 413/
   );
-  assert.equal(calls, 2, "later batches must not run after a failure");
+  assert.equal(calls, 1);
 });
 
 test("fetchMarketLogs validates batch size", async () => {
