@@ -270,7 +270,7 @@ test("batches all Venus market and accrued reads through the supplied Multicall3
   return calls.map(call=>{
    const sig=call.data.slice(0,10);
    if(sig==="0xc37f68e2") return words(0n,100n*10n**8n,50n*10n**18n,2n*10n**28n);
-   if(sig==="0x313ce567") return words(8n);
+   if(sig==="0x313ce567") return words(call.to.toLowerCase()===market ? 8n : 18n);
    if(sig==="0x6f307dc3") return "0x"+addressWord(underlying);
    if(sig===selector("borrowBalanceCurrent(address)")) return words(55n*10n**18n);
    if(sig===selector("exchangeRateCurrent()")) return words(21n*10n**27n);
