@@ -1,6 +1,6 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
-import { getNextHealthScanWindow } from "./autonomous-scan.js";
+import { getNextHealthScanWindow, getNextHealthScanOffset } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { summarizeAccountCoverage } from "./account-coverage-audit.js";
 import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
@@ -714,12 +714,28 @@ export async function runScheduledScanCycle(env, batchSize = 40) {
     const health = window.limit > 0
       ? await scanCandidateHealth(env, window.limit, window.offset)
       : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
-    await setState(env.DB, "health_scan_offset", window.nextOffset);
-    await setState(env.DB, "last_health_scan_at", new Date().toISOString());
+    const healthRpcErrors = Number(health.rpcErrors || 0);
+    const nextHealthScanOffset = getNextHealthScanOffset({ window, rpcErrors: healthRpcErrors });
+    // Persist scan-attempt telemetry and keep the checkpoint on this batch if
+    // even one account failed. Successful per-account writes are idempotent.
+    await env.DB.batch([
+      ["health_scan_offset", nextHealthScanOffset],
+      ["last_health_scan_batch_offset", window.offset],
+      ["last_health_scan_requested", health.requested || 0],
+      ["last_health_scan_scanned", health.scanned || 0],
+      ["last_health_scan_rpc_errors", healthRpcErrors],
+      ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
+      ["last_health_scan_at", new Date().toISOString()]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), new Date().toISOString())));
     const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
-    const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
-      ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
-      : { status: "no_health_block", checked: 0, execution: "disabled" };
+    const opportunities = healthRpcErrors > 0
+      ? { status: "deferred_health_scan_incomplete", checked: 0, rpcErrors: healthRpcErrors, execution: "disabled" }
+      : Number.isSafeInteger(health.evaluatedAtBlock)
+        ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+        : { status: "no_health_block", checked: 0, execution: "disabled" };
     const completedAt = new Date().toISOString();
     await setState(env.DB, "last_cycle_error", "");
     await setState(env.DB, "last_cycle_error_at", "");
@@ -731,7 +747,7 @@ export async function runScheduledScanCycle(env, batchSize = 40) {
       health,
       opportunities,
       candidateTotal: totalCandidates,
-      nextHealthScanOffset: window.nextOffset,
+      nextHealthScanOffset,
       execution: "disabled"
     };
   } catch (error) {
