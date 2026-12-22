@@ -1,6 +1,6 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
-import { getNextHealthScanWindow, getNextHealthScanOffset } from "./autonomous-scan.js";
+import { getNextHealthScanWindow, getNextHealthScanOffset, mergeHealthScanCandidates } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { summarizeAccountCoverage } from "./account-coverage-audit.js";
 import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
@@ -317,13 +317,18 @@ function classifyHealthScanError(error) {
   return "rpc_error_other";
 }
 
-export async function scanCandidateHealth(env, limit, offset) {
+export async function scanCandidateHealth(env, limit, offset, priorityAddresses = []) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
-  const rows = await env.DB.prepare(
+  const rows = limit > 0 ? await env.DB.prepare(
     "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
-  ).bind(limit, offset).all();
-  const candidates = rows.results || [];
+  ).bind(limit, offset).all() : { results: [] };
+  const roundRobinAddresses = (rows.results || []).map(row => row.address);
+  const candidates = mergeHealthScanCandidates({
+    priorityAddresses,
+    roundRobinAddresses,
+    batchSize: limit + priorityAddresses.length
+  }).map(address => ({ address }));
   let scanned = 0;
   let errors = 0;
   const errorSummary = {};
@@ -442,7 +447,8 @@ export async function scanCandidateHealth(env, limit, offset) {
     latestBlock: latest,
     evaluatedAtBlock: safeBlock,
     offset,
-    requested: limit,
+    requested: candidates.length,
+    priorityRequested: priorityAddresses.length,
     candidates: candidates.length,
     concurrency,
     readMode: "bounded_parallel",
@@ -792,10 +798,17 @@ export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_S
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
     const totalCandidates = Number(countRow?.n || 0);
     const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
-    const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
-    const health = window.limit > 0
-      ? await scanCandidateHealth(env, window.limit, window.offset)
-      : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
+    const priorityLimit = Math.min(2, batchSize);
+    const priorityRows = priorityLimit > 0 ? await env.DB.prepare(
+      "SELECT address FROM indexed_account_health WHERE health_status='shortfall' " +
+      "ORDER BY scanned_at ASC,address ASC LIMIT ?"
+    ).bind(priorityLimit).all() : { results: [] };
+    const priorityAddresses = (priorityRows.results || []).map(row => row.address);
+    const roundRobinBatchSize = Math.max(1, batchSize - priorityAddresses.length);
+    const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize: roundRobinBatchSize });
+    const health = window.limit > 0 || priorityAddresses.length > 0
+      ? await scanCandidateHealth(env, window.limit, window.offset, priorityAddresses)
+      : { status: "no_candidates", chainId: 56, candidates: 0, requested: 0, priorityRequested: 0, scanned: 0, shortfallAccounts: 0 };
     const healthRpcErrors = Number(health.rpcErrors || 0);
     const nextHealthScanOffset = getNextHealthScanOffset({ window, rpcErrors: healthRpcErrors });
     // Persist scan-attempt telemetry and keep the checkpoint on this batch if
@@ -804,6 +817,7 @@ export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_S
       ["health_scan_offset", nextHealthScanOffset],
       ["last_health_scan_batch_offset", window.offset],
       ["last_health_scan_requested", health.requested || 0],
+      ["last_health_scan_priority_requested", health.priorityRequested || 0],
       ["last_health_scan_scanned", health.scanned || 0],
       ["last_health_scan_rpc_errors", healthRpcErrors],
       ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],

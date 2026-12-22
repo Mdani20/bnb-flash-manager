@@ -12,6 +12,30 @@ export function getNextHealthScanWindow({ total, offset = 0, batchSize = 25 }) {
   return { offset: start, limit, nextOffset };
 }
 
+/**
+ * Put known Shortfall accounts first, then fill the same bounded batch from
+ * the round-robin window. Duplicate addresses are evaluated only once.
+ */
+export function mergeHealthScanCandidates({ priorityAddresses = [], roundRobinAddresses = [], batchSize = 5 }) {
+  if (!Array.isArray(priorityAddresses) || !Array.isArray(roundRobinAddresses)) {
+    throw new Error("Health scan candidate lists must be arrays");
+  }
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 100) {
+    throw new Error("batchSize must be an integer from 1 to 100");
+  }
+  const candidates = [];
+  const seen = new Set();
+  for (const value of [...priorityAddresses, ...roundRobinAddresses]) {
+    const address = String(value || "").toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(address)) throw new Error("Health scan candidate address is invalid");
+    if (seen.has(address)) continue;
+    seen.add(address);
+    candidates.push(address);
+    if (candidates.length >= batchSize) break;
+  }
+  return candidates;
+}
+
 
 /**
  * Do not checkpoint past a health-scan batch when any account RPC evaluation

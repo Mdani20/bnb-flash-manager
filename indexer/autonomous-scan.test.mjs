@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getNextHealthScanWindow, getNextHealthScanOffset } from "./autonomous-scan.js";
+import { getNextHealthScanWindow, getNextHealthScanOffset, mergeHealthScanCandidates } from "./autonomous-scan.js";
 
 test("returns an empty window for an empty candidate set", () => {
   assert.deepEqual(getNextHealthScanWindow({ total: 0 }), { offset: 0, limit: 0, nextOffset: 0 });
@@ -16,6 +16,31 @@ test("rejects unsafe batch sizes", () => {
   assert.throws(() => getNextHealthScanWindow({ total: 1, batchSize: 101 }), /batchSize/);
 });
 
+
+test("health scan puts known Shortfall accounts first and removes duplicates", () => {
+  const priority = ["0x" + "A".repeat(40), "0x" + "b".repeat(40)];
+  const roundRobin = ["0x" + "a".repeat(40), "0x" + "c".repeat(40), "0x" + "d".repeat(40)];
+  assert.deepEqual(mergeHealthScanCandidates({
+    priorityAddresses: priority,
+    roundRobinAddresses: roundRobin,
+    batchSize: 5
+  }), [
+    "0x" + "a".repeat(40),
+    "0x" + "b".repeat(40),
+    "0x" + "c".repeat(40),
+    "0x" + "d".repeat(40)
+  ]);
+});
+
+test("health scan priority candidates stay within the configured batch size", () => {
+  const priority = Array.from({ length: 4 }, (_, i) => "0x" + String(i + 1).padStart(40, "0"));
+  const roundRobin = ["0x" + "f".repeat(40), "0x" + "e".repeat(40)];
+  assert.equal(mergeHealthScanCandidates({ priorityAddresses: priority, roundRobinAddresses: roundRobin, batchSize: 5 }).length, 5);
+});
+
+test("health scan rejects malformed prioritized account addresses", () => {
+  assert.throws(() => mergeHealthScanCandidates({ priorityAddresses: ["not-an-address"] }), /address is invalid/);
+});
 
 test("health scan checkpoint advances only when every account evaluation succeeds", () => {
   const window = { offset: 40, limit: 40, nextOffset: 80 };
