@@ -15,3 +15,18 @@ test("normalizes stale offsets when the candidate set shrinks", () => {
 test("rejects unsafe batch sizes", () => {
   assert.throws(() => getNextHealthScanWindow({ total: 1, batchSize: 101 }), /batchSize/);
 });
+
+
+import { getNextHealthScanOffset } from "./autonomous-scan.js";
+
+test("health scan checkpoint advances only when every account evaluation succeeds", () => {
+  const window = { offset: 40, limit: 40, nextOffset: 80 };
+  assert.equal(getNextHealthScanOffset({ window, rpcErrors: 0 }), 80);
+  assert.equal(getNextHealthScanOffset({ window, rpcErrors: 1 }), 40);
+  assert.equal(getNextHealthScanOffset({ window, rpcErrors: 17 }), 40);
+});
+
+test("health scan checkpoint rejects invalid error counts and windows", () => {
+  assert.throws(() => getNextHealthScanOffset({ window: { offset: -1, nextOffset: 2 } }), /window/);
+  assert.throws(() => getNextHealthScanOffset({ window: { offset: 0, nextOffset: 2 }, rpcErrors: -1 }), /rpcErrors/);
+});
