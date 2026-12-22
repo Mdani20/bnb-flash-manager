@@ -6,6 +6,7 @@ import { summarizeAccountCoverage } from "./account-coverage-audit.js";
 import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
 import { runBounded } from "./bounded-concurrency.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
+import { multicall3 } from "./multicall3.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -338,8 +339,10 @@ export async function scanCandidateHealth(env, limit, offset) {
       hasDebt: false, hasCollateral: false, hasDebtAndCollateral: false
     };
     if (accountShortfall > 0n) {
+      const accountRpc = (method, params) => rpc(env, method, params);
       positionSnapshot = await readAccruedAccountPositions({
-        rpc: (method, params) => rpc(env, method, params),
+        rpc: accountRpc,
+        multicall: (calls, pinnedBlockTag) => multicall3(accountRpc, calls, pinnedBlockTag),
         comptroller: CORE_COMPTROLLER,
         account: address,
         blockTag,

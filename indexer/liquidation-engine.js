@@ -2,6 +2,7 @@
 // All RPC reads must use the same pinned blockTag supplied by the caller.
 // No signing, approvals, database writes, or transaction submission occur here.
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
+import { multicall3 } from "./multicall3.js";
 
 const WAD = 10n ** 18n;
 const SELECTORS = {
@@ -40,6 +41,21 @@ async function ethCall(rpc, to, data, blockTag) {
   if (typeof result !== "string" || !/^0x[0-9a-fA-F]+$/.test(result)) throw new Error("Malformed eth_call result");
   return result;
 }
+
+async function readContractCalls({ rpc, multicall, calls, blockTag }) {
+  const results = multicall
+    ? await multicall(calls, blockTag)
+    : await Promise.all(calls.map(call => ethCall(rpc, call.to, call.data, blockTag)));
+  if (!Array.isArray(results) || results.length !== calls.length) {
+    throw new Error("Contract batch returned an unexpected result count");
+  }
+  for (const result of results) {
+    if (typeof result !== "string" || !/^0x[0-9a-fA-F]+$/.test(result)) {
+      throw new Error("Malformed contract batch result");
+    }
+  }
+  return results;
+}
 function safeDecimals(raw) {
   const n = Number(word(raw, 0));
   if (!Number.isInteger(n) || n < 0 || n > 36) throw new Error("Token decimals out of supported range");
@@ -55,29 +71,43 @@ function formatUnits(raw, decimals) {
 
 // marketAddresses are obtained from the account's getAssetsIn result.
 // A failed market read rejects the entire snapshot: missing data is never treated as zero.
-export async function readAccountPositions({ rpc, comptroller, account, blockTag, nativeMarkets = {} }) {
+export async function readAccountPositions({ rpc, multicall, comptroller, account, blockTag, nativeMarkets = {} }) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(comptroller) || !/^0x[0-9a-fA-F]{40}$/.test(account)) {
     throw new Error("Invalid Comptroller/account address");
   }
   const assetsHex = await ethCall(rpc, comptroller, SELECTORS.getAssetsIn + encodeAddress(account), blockTag);
   const markets = decodeAddressArray(assetsHex);
+  const calls = [];
+  const callGroups = markets.map(market => {
+    const group = { snapshotIndex: calls.length, decimalsIndex: calls.length + 1, underlyingIndex: null };
+    calls.push(
+      { to: market, data: SELECTORS.getAccountSnapshot + encodeAddress(account) },
+      { to: market, data: SELECTORS.decimals }
+    );
+    if (nativeMarkets[market.toLowerCase()] === undefined) {
+      group.underlyingIndex = calls.length;
+      calls.push({ to: market, data: SELECTORS.underlying });
+    }
+    return group;
+  });
+  const marketResults = await readContractCalls({ rpc, multicall, calls, blockTag });
   const positions = [];
-  for (const market of markets) {
+  const underlyingDecimalCalls = [];
+  const underlyingDecimalIndexes = [];
+  for (let i = 0; i < markets.length; i++) {
+    const market = markets[i];
     const nativeDecimals = nativeMarkets[market.toLowerCase()];
-    const [snapshot, vDecimalsHex, underlyingHex] = await Promise.all([
-      ethCall(rpc, market, SELECTORS.getAccountSnapshot + encodeAddress(account), blockTag),
-      ethCall(rpc, market, SELECTORS.decimals, blockTag),
-      nativeDecimals === undefined
-        ? ethCall(rpc, market, SELECTORS.underlying, blockTag)
-        : Promise.resolve(null)
-    ]);
+    const group = callGroups[i];
+    const snapshot = marketResults[group.snapshotIndex];
+    const vDecimalsHex = marketResults[group.decimalsIndex];
+    const underlyingHex = group.underlyingIndex === null ? null : marketResults[group.underlyingIndex];
     if (snapshot.length < 2 + 64 * 4) throw new Error("Account snapshot response is incomplete for " + market);
     const errorCode = word(snapshot, 0);
     if (errorCode !== 0n) throw new Error("getAccountSnapshot returned error for " + market);
     const vTokenBalanceRaw = word(snapshot, 1);
     const borrowBalanceRaw = word(snapshot, 2);
     const exchangeRateMantissa = word(snapshot, 3);
-    const underlying = underlyingHex === null ? "native" : addressWord(underlyingHex, 0);
+    const underlying = nativeDecimals === undefined ? addressWord(underlyingHex, 0) : "native";
     let underlyingDecimals;
     if (nativeDecimals !== undefined) {
       underlyingDecimals = Number(nativeDecimals);
@@ -88,25 +118,70 @@ export async function readAccountPositions({ rpc, comptroller, account, blockTag
       if (underlying === "0x0000000000000000000000000000000000000000") {
         throw new Error("Zero underlying address requires explicit native market metadata: " + market);
       }
-      const underlyingDecimalsHex = await ethCall(rpc, underlying, SELECTORS.decimals, blockTag);
-      underlyingDecimals = safeDecimals(underlyingDecimalsHex);
+      underlyingDecimalIndexes.push(i);
+      underlyingDecimalCalls.push({ to: underlying, data: SELECTORS.decimals });
     }
     const vTokenDecimals = safeDecimals(vDecimalsHex);
     const underlyingBalanceRaw = vTokenBalanceRaw * exchangeRateMantissa / WAD;
     positions.push({
-      market,
-      underlying,
-      underlyingDecimals,
-      vTokenDecimals,
+      market, underlying, underlyingDecimals, vTokenDecimals,
       vTokenBalanceRaw: vTokenBalanceRaw.toString(),
       borrowBalanceRaw: borrowBalanceRaw.toString(),
       exchangeRateMantissa: exchangeRateMantissa.toString(),
       underlyingBalanceRaw: underlyingBalanceRaw.toString(),
-      suppliedUnderlying: formatUnits(underlyingBalanceRaw, underlyingDecimals),
-      borrowedUnderlying: formatUnits(borrowBalanceRaw, underlyingDecimals)
+      suppliedUnderlying: underlyingDecimals === undefined ? null : formatUnits(underlyingBalanceRaw, underlyingDecimals),
+      borrowedUnderlying: underlyingDecimals === undefined ? null : formatUnits(borrowBalanceRaw, underlyingDecimals)
     });
   }
+  if (underlyingDecimalCalls.length) {
+    const decimalsResults = await readContractCalls({ rpc, multicall, calls: underlyingDecimalCalls, blockTag });
+    for (let j = 0; j < decimalsResults.length; j++) {
+      const index = underlyingDecimalIndexes[j];
+      const position = positions[index];
+      const underlyingDecimals = safeDecimals(decimalsResults[j]);
+      position.underlyingDecimals = underlyingDecimals;
+      position.suppliedUnderlying = formatUnits(BigInt(position.underlyingBalanceRaw), underlyingDecimals);
+      position.borrowedUnderlying = formatUnits(BigInt(position.borrowBalanceRaw), underlyingDecimals);
+    }
+  }
   return { account: account.toLowerCase(), comptroller: comptroller.toLowerCase(), blockTag, marketCount: positions.length, positions };
+}
+
+// Reads accrued borrow debt and exchange rate through pinned-block eth_call.
+// Supplying a Multicall3 callback batches market reads without changing chain state.
+export async function readAccruedAccountPositions(args) {
+  const snapshot = await readAccountPositions(args);
+  const { rpc, multicall, account, blockTag } = args;
+  const borrowBalanceCurrentSelector = selector("borrowBalanceCurrent(address)");
+  const exchangeRateCurrentSelector = selector("exchangeRateCurrent()");
+  const calls = [];
+  for (const position of snapshot.positions) {
+    calls.push(
+      { to: position.market, data: borrowBalanceCurrentSelector + encodeAddress(account) },
+      { to: position.market, data: exchangeRateCurrentSelector }
+    );
+  }
+  const results = await readContractCalls({ rpc, multicall, calls, blockTag });
+  const accruedPositions = snapshot.positions.map((position, index) => {
+    const accruedBorrowRaw = word(results[index * 2], 0);
+    const accruedExchangeRate = word(results[index * 2 + 1], 0);
+    if (accruedExchangeRate === 0n) throw new Error("Accrued exchange rate is zero for " + position.market);
+    const currentSupplyRaw = BigInt(position.vTokenBalanceRaw) * accruedExchangeRate / WAD;
+    return {
+      ...position,
+      borrowBalanceRaw: accruedBorrowRaw.toString(),
+      exchangeRateMantissa: accruedExchangeRate.toString(),
+      underlyingBalanceRaw: currentSupplyRaw.toString(),
+      suppliedUnderlying: formatUnits(currentSupplyRaw, position.underlyingDecimals),
+      borrowedUnderlying: formatUnits(accruedBorrowRaw, position.underlyingDecimals),
+      accountingMode: "accrued via pinned-block eth_call"
+    };
+  });
+  return {
+    ...snapshot,
+    accountingMode: "accrued via pinned-block eth_call; no state changes persisted",
+    positions: accruedPositions
+  };
 }
 
 // Uses on-chain protocol math for seized vTokens. The caller must supply values
@@ -287,42 +362,64 @@ export async function calculateCoreLiquidationPair({
   };
 }
 
-
-// Reads accrued borrow debt and exchange rate through eth_call. These vToken
-// methods are non-view on-chain because they accrue interest, but eth_call
-// executes them in an ephemeral state and does not persist any write.
-export async function readAccruedAccountPositions(args) {
-  const snapshot=await readAccountPositions(args);
-  const {rpc,account,blockTag}=args;
-  const borrowBalanceCurrentSelector=selector("borrowBalanceCurrent(address)");
-  const exchangeRateCurrentSelector=selector("exchangeRateCurrent()");
-  const accruedPositions=[];
-  for(const position of snapshot.positions) {
-    const [borrowHex,exchangeHex]=await Promise.all([
-      ethCall(rpc,position.market,borrowBalanceCurrentSelector+encodeAddress(account),blockTag),
-      ethCall(rpc,position.market,exchangeRateCurrentSelector,blockTag)
-    ]);
-    const accruedBorrowRaw=word(borrowHex,0);
-    const accruedExchangeRate=word(exchangeHex,0);
-    if(accruedExchangeRate===0n) throw new Error("Accrued exchange rate is zero for "+position.market);
-    const currentSupplyRaw=BigInt(position.vTokenBalanceRaw)*accruedExchangeRate/WAD;
-    accruedPositions.push({
-      ...position,
-      borrowBalanceRaw:accruedBorrowRaw.toString(),
-      exchangeRateMantissa:accruedExchangeRate.toString(),
-      underlyingBalanceRaw:currentSupplyRaw.toString(),
-      suppliedUnderlying:formatUnits(currentSupplyRaw,position.underlyingDecimals),
-      borrowedUnderlying:formatUnits(accruedBorrowRaw,position.underlyingDecimals),
-      accountingMode:"accrued via pinned-block eth_call"
-    });
+export async function readCoreMarketPrices({ rpc, comptroller, markets, blockTag }) {
+  if (typeof rpc !== "function" || !/^0x[0-9a-fA-F]{40}$/.test(comptroller || "")) {
+    throw new Error("RPC and a valid Core Comptroller address are required");
+  }
+  if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed blockTag is required");
+  if (!Array.isArray(markets) || markets.length === 0) throw new Error("At least one vToken market is required");
+  const oracleHex = await ethCall(rpc, comptroller, selector("oracle()"), blockTag);
+  const oracle = addressWord(oracleHex, 0).toLowerCase();
+  if (oracle === "0x0000000000000000000000000000000000000000") {
+    throw new Error("Core Comptroller returned a zero oracle address");
+  }
+  const unique = [...new Set(markets.map(market => {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(market || "")) throw new Error("Invalid vToken market address");
+    return market.toLowerCase();
+  }))];
+  const prices = {};
+  for (const market of unique) {
+    const data = selector("getUnderlyingPrice(address)") + encodeAddress(market);
+    const price = word(await ethCall(rpc, oracle, data, blockTag), 0);
+    if (price <= 0n) throw new Error("Oracle returned zero price for " + market);
+    prices[market] = price.toString();
   }
   return {
-    ...snapshot,
-    accountingMode:"accrued via pinned-block eth_call; no state changes persisted",
-    positions:accruedPositions
+    chainId: 56,
+    comptroller: comptroller.toLowerCase(),
+    oracle,
+    blockTag,
+    priceScale: "USD mantissa scaled to 36-underlying-decimal precision",
+    prices
   };
 }
 
+
+// Distinguishes event-derived accounts from accounts with actual accrued positions.
+export function summarizeAccruedPositions(positions) {
+  if (!Array.isArray(positions)) throw new Error("Accrued positions must be an array");
+  let debtMarketCount = 0;
+  let collateralMarketCount = 0;
+  for (const position of positions) {
+    let debt, collateral;
+    try {
+      debt = BigInt(position?.borrowBalanceRaw);
+      collateral = BigInt(position?.underlyingBalanceRaw);
+    } catch {
+      throw new Error("Position contains missing or invalid raw balances");
+    }
+    if (debt < 0n || collateral < 0n) throw new Error("Position balances cannot be negative");
+    if (debt > 0n) debtMarketCount++;
+    if (collateral > 0n) collateralMarketCount++;
+  }
+  return {
+    debtMarketCount,
+    collateralMarketCount,
+    hasDebt: debtMarketCount > 0,
+    hasCollateral: collateralMarketCount > 0,
+    hasDebtAndCollateral: debtMarketCount > 0 && collateralMarketCount > 0
+  };
+}
 
 // Converts a same-block, borrower-aware liquidation pair into USD-WAD economics.
 // Oracle prices use Venus' 36-underlying-decimal scaling; amountRaw * price / 1e18
@@ -391,61 +488,3 @@ export function calculateOpportunityEconomics({
 
 // Reads the live Core oracle address and all requested vToken prices at one block.
 // Venus oracle prices are USD mantissas scaled to 36-underlying-decimal precision.
-export async function readCoreMarketPrices({ rpc, comptroller, markets, blockTag }) {
-  if (typeof rpc !== "function" || !/^0x[0-9a-fA-F]{40}$/.test(comptroller || "")) {
-    throw new Error("RPC and a valid Core Comptroller address are required");
-  }
-  if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed blockTag is required");
-  if (!Array.isArray(markets) || markets.length === 0) throw new Error("At least one vToken market is required");
-  const oracleHex = await ethCall(rpc, comptroller, selector("oracle()"), blockTag);
-  const oracle = addressWord(oracleHex, 0).toLowerCase();
-  if (oracle === "0x0000000000000000000000000000000000000000") {
-    throw new Error("Core Comptroller returned a zero oracle address");
-  }
-  const unique = [...new Set(markets.map(market => {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(market || "")) throw new Error("Invalid vToken market address");
-    return market.toLowerCase();
-  }))];
-  const prices = {};
-  for (const market of unique) {
-    const data = selector("getUnderlyingPrice(address)") + encodeAddress(market);
-    const price = word(await ethCall(rpc, oracle, data, blockTag), 0);
-    if (price <= 0n) throw new Error("Oracle returned zero price for " + market);
-    prices[market] = price.toString();
-  }
-  return {
-    chainId: 56,
-    comptroller: comptroller.toLowerCase(),
-    oracle,
-    blockTag,
-    priceScale: "USD mantissa scaled to 36-underlying-decimal precision",
-    prices
-  };
-}
-
-
-// Distinguishes event-derived accounts from accounts with actual accrued positions.
-export function summarizeAccruedPositions(positions) {
-  if (!Array.isArray(positions)) throw new Error("Accrued positions must be an array");
-  let debtMarketCount = 0;
-  let collateralMarketCount = 0;
-  for (const position of positions) {
-    let debt, collateral;
-    try {
-      debt = BigInt(position?.borrowBalanceRaw);
-      collateral = BigInt(position?.underlyingBalanceRaw);
-    } catch {
-      throw new Error("Position contains missing or invalid raw balances");
-    }
-    if (debt < 0n || collateral < 0n) throw new Error("Position balances cannot be negative");
-    if (debt > 0n) debtMarketCount++;
-    if (collateral > 0n) collateralMarketCount++;
-  }
-  return {
-    debtMarketCount,
-    collateralMarketCount,
-    hasDebt: debtMarketCount > 0,
-    hasCollateral: collateralMarketCount > 0,
-    hasDebtAndCollateral: debtMarketCount > 0 && collateralMarketCount > 0
-  };
-}
