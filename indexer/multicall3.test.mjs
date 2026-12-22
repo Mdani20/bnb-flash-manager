@@ -61,3 +61,11 @@ test("multicall3 pins each eth_call block and chunks batches at forty subcalls",
   assert.equal(results.length, 41);
   assert.throws(() => encodeAggregate3CallData([]), /at least one call/);
 });
+
+test("refuses Multicall3 reads without a fixed block tag", async () => {
+  let invoked = false;
+  await assert.rejects(multicall3(async () => { invoked = true; return "0x"; }, [
+    { to: "0x1111111111111111111111111111111111111111", data: "0x12345678" }
+  ], undefined), /fixed blockTag/);
+  assert.equal(invoked, false);
+});
