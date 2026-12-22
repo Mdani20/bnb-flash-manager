@@ -531,13 +531,19 @@ async function runOneChunk(env) {
 
   // All markets have completed the same pinned block range. Only now advance
   // the durable cursor and clear the resumable checkpoint.
-  await setState(db, "cursor_block", toBlock);
-  await setState(db, "market_offset", 0);
-  await setState(db, "pending_from_block", "");
-  await setState(db, "pending_to_block", "");
-  await setState(db, "pending_safe_block", "");
-  await setState(db, "pending_market_addresses", "");
-  await setState(db, "last_run_at", new Date().toISOString());
+  const completedAt = new Date().toISOString();
+  await db.batch([
+    ["cursor_block", toBlock],
+    ["market_offset", 0],
+    ["pending_from_block", ""],
+    ["pending_to_block", ""],
+    ["pending_safe_block", ""],
+    ["pending_market_addresses", ""],
+    ["last_run_at", completedAt]
+  ].map(([key, value]) => db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+  ).bind(key, String(value), completedAt)));
   return {
     status: "indexed",
     fromBlock,
