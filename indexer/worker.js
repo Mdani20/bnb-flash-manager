@@ -514,8 +514,8 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
     return { status: "already_running", execution: "disabled" };
   }
   const startedAt = new Date().toISOString();
-  await setState(env.DB, "last_scheduled_attempt_at", startedAt);
   try {
+    await setState(env.DB, "last_scheduled_attempt_at", startedAt);
     const indexing = await runOneChunk(env);
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
     const totalCandidates = Number(countRow?.n || 0);
