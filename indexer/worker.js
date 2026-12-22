@@ -277,6 +277,19 @@ async function getSafeBlock(env) {
   return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
 }
 
+function classifyHealthScanError(error) {
+  const message = String(error?.message || error || "");
+  const statuses = [...message.matchAll(/(?:RPC )?HTTP (\d{3})/g)].map(match => match[1]);
+  if (statuses.length) return "rpc_http_" + statuses.sort()[0];
+  if (/not configured/i.test(message)) return "rpc_not_configured";
+  if (/rate.?limit|too many requests/i.test(message)) return "rpc_rate_limited";
+  if (/timeout|timed out|deadline/i.test(message)) return "rpc_timeout";
+  if (/fetch failed|network|socket|connection/i.test(message)) return "rpc_network_error";
+  if (/malformed|truncated|invalid ABI|no result/i.test(message)) return "rpc_malformed_response";
+  if (/revert|execution reverted/i.test(message)) return "eth_call_reverted";
+  return "rpc_error_other";
+}
+
 async function scanCandidateHealth(env, limit, offset) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
@@ -286,6 +299,7 @@ async function scanCandidateHealth(env, limit, offset) {
   const candidates = rows.results || [];
   let scanned = 0;
   let errors = 0;
+  const errorSummary = {};
   let shortfall = 0;
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
@@ -330,7 +344,12 @@ async function scanCandidateHealth(env, limit, offset) {
   }, concurrency);
 
   for (const outcome of outcomes) {
-    if (outcome.status !== "fulfilled") { errors++; continue; }
+    if (outcome.status !== "fulfilled") {
+      errors++;
+      const category = classifyHealthScanError(outcome.reason);
+      errorSummary[category] = (errorSummary[category] || 0) + 1;
+      continue;
+    }
     const item = outcome.value;
     const { address, errorCode, liquidity, accountShortfall, positionSnapshot, summary, status } = item;
     const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = summary;
@@ -380,6 +399,7 @@ async function scanCandidateHealth(env, limit, offset) {
     persistenceMode: "serialized",
     scanned,
     rpcErrors: errors,
+    rpcErrorSummary: errorSummary,
     shortfallAccounts: shortfall,
     accountsWithDebt,
     accountsWithCollateral,
@@ -724,6 +744,7 @@ export async function runScheduledScanCycle(env, batchSize = 40) {
       ["last_health_scan_requested", health.requested || 0],
       ["last_health_scan_scanned", health.scanned || 0],
       ["last_health_scan_rpc_errors", healthRpcErrors],
+      ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],
       ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
       ["last_health_scan_at", new Date().toISOString()]
     ].map(([key, value]) => env.DB.prepare(
