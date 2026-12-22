@@ -8,8 +8,8 @@ function response(payload, status = 200, headers = {}) {
 
 test("RPC failover cools a 429 endpoint for subsequent calls", async () => {
   const env = {
-    BSC_RPC_URLS: "https://limited-a.example/rpc",
-    BSC_RPC_URL: "https://healthy-a.example/rpc"
+    BSC_RPC_URLS: "https://fallback-a.example/rpc",
+    BSC_RPC_URL: "https://limited-a.example/rpc"
   };
   const calls = [];
   const fetchImpl = async (url) => {
@@ -21,19 +21,19 @@ test("RPC failover cools a 429 endpoint for subsequent calls", async () => {
   assert.equal(first, "0x38");
   assert.deepEqual(calls, [
     "https://limited-a.example/rpc",
-    "https://healthy-a.example/rpc"
+    "https://fallback-a.example/rpc"
   ]);
 
   calls.length = 0;
   const second = await rpc(env, "eth_chainId", [], { fetchImpl, sleepImpl: async () => {}, now: () => 2 });
   assert.equal(second, "0x38");
-  assert.deepEqual(calls, ["https://healthy-a.example/rpc"]);
+  assert.deepEqual(calls, ["https://fallback-a.example/rpc"]);
 });
 
 test("RPC endpoint cooldown expires and allows a later retry", async () => {
   const env = {
-    BSC_RPC_URLS: "https://limited-b.example/rpc",
-    BSC_RPC_URL: "https://healthy-b.example/rpc"
+    BSC_RPC_URLS: "https://fallback-b.example/rpc",
+    BSC_RPC_URL: "https://limited-b.example/rpc"
   };
   const calls = [];
   const fetchImpl = async (url) => {
@@ -46,7 +46,7 @@ test("RPC endpoint cooldown expires and allows a later retry", async () => {
   await rpc(env, "eth_chainId", [], { fetchImpl, sleepImpl: async () => {}, now: () => 31_000 });
   assert.deepEqual(calls, [
     "https://limited-b.example/rpc",
-    "https://healthy-b.example/rpc"
+    "https://fallback-b.example/rpc"
   ]);
 });
 
