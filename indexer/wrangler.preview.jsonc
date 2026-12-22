@@ -12,7 +12,7 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "10",
+    "CHUNK_BLOCKS": "2",
     "MARKETS_PER_CYCLE": "10",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
