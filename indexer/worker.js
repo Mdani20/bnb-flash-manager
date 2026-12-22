@@ -509,7 +509,12 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
 export async function runScheduledScanCycle(env, batchSize = 25) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
-  if (!leaseUntil) return { status: "already_running", execution: "disabled" };
+  if (!leaseUntil) {
+    await setState(env.DB, "last_scheduled_skip_at", new Date().toISOString());
+    return { status: "already_running", execution: "disabled" };
+  }
+  const startedAt = new Date().toISOString();
+  await setState(env.DB, "last_scheduled_attempt_at", startedAt);
   try {
     const indexing = await runOneChunk(env);
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
@@ -525,6 +530,11 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
     const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
       ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
       : { status: "no_health_block", checked: 0, execution: "disabled" };
+    const completedAt = new Date().toISOString();
+    await setState(env.DB, "last_cycle_error", "");
+    await setState(env.DB, "last_cycle_error_at", "");
+    await setState(env.DB, "last_cycle_success_at", completedAt);
+    await setState(env.DB, "last_scheduled_duration_ms", Date.now() - Date.parse(startedAt));
     return {
       status: "autonomous_opportunity_scan_cycle",
       indexing,
@@ -534,6 +544,13 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
       nextHealthScanOffset: window.nextOffset,
       execution: "disabled"
     };
+  } catch (error) {
+    const failedAt = new Date().toISOString();
+    const message = String(error?.message || error).slice(0, 1000);
+    await setState(env.DB, "last_cycle_error", message);
+    await setState(env.DB, "last_cycle_error_at", failedAt);
+    await setState(env.DB, "last_scheduled_duration_ms", Date.now() - Date.parse(startedAt));
+    throw error;
   } finally {
     await releaseScheduledCycleLock(env.DB, leaseUntil);
   }
