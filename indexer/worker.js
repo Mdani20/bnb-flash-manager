@@ -1,9 +1,13 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
-import { getNextHealthScanWindow } from "./autonomous-scan.js";
+import { getNextHealthScanWindow, getNextHealthScanOffset } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { summarizeAccountCoverage } from "./account-coverage-audit.js";
+import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
+import { runBounded } from "./bounded-concurrency.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
+import { multicall3 } from "./multicall3.js";
+import { runArchiveRpcRangeDiagnostic } from "./archive-rpc-diagnostic.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -20,43 +24,157 @@ function json(data, status = 200) {
   });
 }
 
-export async function rpc(env, method, params) {
+export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics, batchSize = 2, maxRequests = 40 }) {
+  if (typeof rpc !== "function") throw new Error("A JSON-RPC function is required");
+  if (!Array.isArray(markets) || !markets.length) throw new Error("At least one market is required");
+  if (!Array.isArray(topics) || !topics.length) throw new Error("At least one event topic is required");
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 20) {
+    throw new Error("batchSize must be an integer from 1 to 20");
+  }
+  if (!Number.isInteger(maxRequests) || maxRequests < 1 || maxRequests > 100) {
+    throw new Error("maxRequests must be an integer from 1 to 100");
+  }
+  let requestCount = 0;
+  if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
+      fromBlock < 0 || toBlock < fromBlock) {
+    throw new Error("Invalid eth_getLogs block range");
+  }
+  const requestRange = async (marketBatch, rangeStart, rangeEnd, topicBatch = topics) => {
+    try {
+      if (requestCount >= maxRequests) {
+        throw new Error("eth_getLogs request budget exhausted; cursor was not advanced");
+      }
+      requestCount++;
+      const logs = await rpc("eth_getLogs", [{
+        address: marketBatch.map(m => m.address),
+        fromBlock: "0x" + rangeStart.toString(16),
+        toBlock: "0x" + rangeEnd.toString(16),
+        topics: [topicBatch]
+      }]);
+      if (!Array.isArray(logs)) {
+        throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+      }
+      return logs;
+    } catch (error) {
+      // HTTP 413 can be caused by either a wide block range or a dense event topic.
+      // Split blocks, then addresses, then OR-topics; every leaf request stays bounded.
+      // Any irreducible failure aborts the whole chunk; the cursor is never advanced.
+      if (!String(error?.message || error).includes("RPC HTTP 413")) throw error;
+      if (rangeStart < rangeEnd) {
+        const midpoint = Math.floor((rangeStart + rangeEnd) / 2);
+        const left = await requestRange(marketBatch, rangeStart, midpoint, topicBatch);
+        const right = await requestRange(marketBatch, midpoint + 1, rangeEnd, topicBatch);
+        return [...left, ...right];
+      }
+      if (marketBatch.length > 1) {
+        const midpoint = Math.floor(marketBatch.length / 2);
+        const left = await requestRange(marketBatch.slice(0, midpoint), rangeStart, rangeEnd, topicBatch);
+        const right = await requestRange(marketBatch.slice(midpoint), rangeStart, rangeEnd, topicBatch);
+        return [...left, ...right];
+      }
+      if (topicBatch.length > 1) {
+        const midpoint = Math.floor(topicBatch.length / 2);
+        const left = await requestRange(marketBatch, rangeStart, rangeEnd, topicBatch.slice(0, midpoint));
+        const right = await requestRange(marketBatch, rangeStart, rangeEnd, topicBatch.slice(midpoint));
+        return [...left, ...right];
+      }
+      throw error;
+    }
+  };
+  const allLogs = [];
+  for (let offset = 0; offset < markets.length; offset += batchSize) {
+    const marketBatch = markets.slice(offset, offset + batchSize);
+    allLogs.push(...await requestRange(marketBatch, fromBlock, toBlock));
+  }
+  return allLogs;
+}
+
+const unavailableRpcEndpoints = new Map();
+
+export async function rpc(env, method, params, {
+  fetchImpl = fetch,
+  sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now = () => Date.now()
+} = {}) {
   const endpoints = [...new Set([
-    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
-    String(env.BSC_RPC_URL || "").trim()
+    String(env.SOLIDRPC_BSC_RPC_URL || "").trim(),
+    String(env.BSC_RPC_URL || "").trim(),
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean))
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
+
+  const timestamp = now();
+  for (const [endpoint, unavailableUntil] of unavailableRpcEndpoints) {
+    if (unavailableUntil <= timestamp) unavailableRpcEndpoints.delete(endpoint);
+  }
+  const availableEndpoints = endpoints.filter(endpoint => !unavailableRpcEndpoints.has(endpoint));
+  if (!availableEndpoints.length) unavailableRpcEndpoints.clear();
+  const candidates = availableEndpoints.length ? availableEndpoints : endpoints;
   const failures = [];
-  for (const endpoint of endpoints) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-      });
-      if (!response.ok) {
-        const error = "RPC HTTP " + response.status;
-        failures.push(error);
-        if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
-        if (endpoints.length > 1) continue;
-        throw new Error(error);
+
+  for (const endpoint of candidates) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await fetchImpl(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+        });
+        if (!response.ok) {
+          const error = "RPC HTTP " + response.status;
+          failures.push(error);
+          if (response.status === 401 || response.status === 403) {
+            unavailableRpcEndpoints.set(endpoint, now() + 5 * 60 * 1000);
+            break;
+          }
+          if (response.status === 429 || response.status === 503) {
+            if (endpoints.length > 1) {
+              unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+              break;
+            }
+            if (attempt < 2) {
+              const retryAfter = Number(response.headers.get("retry-after"));
+              const delay = Number.isFinite(retryAfter) && retryAfter > 0
+                ? Math.min(1500, retryAfter * 1000)
+                : 300 * (2 ** attempt);
+              await sleepImpl(delay);
+              continue;
+            }
+            unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+            break;
+          }
+          if (/^(408|425|500|502|504)$/.test(String(response.status))) break;
+          if (endpoints.length > 1) break;
+          throw new Error(error);
+        }
+
+        const payload = await response.json();
+        if (payload.error) {
+          const message = String(payload.error.message || "RPC error").slice(0, 240);
+          failures.push("RPC error: " + message);
+          if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message)) {
+            if (endpoints.length > 1) {
+              unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+              break;
+            }
+            if (attempt < 2) {
+              await sleepImpl(300 * (2 ** attempt));
+              continue;
+            }
+            unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
+            break;
+          }
+          const error = new Error(message);
+          error.nonRetryable = true;
+          throw error;
+        }
+        if (payload.result === undefined) throw new Error("RPC response has no result");
+        return payload.result;
+      } catch (error) {
+        failures.push(String(error?.message || error).slice(0, 240));
+        if (error?.nonRetryable === true || endpoints.length === 1) throw error;
+        break;
       }
-      const payload = await response.json();
-      if (payload.error) {
-        const message = String(payload.error.message || "RPC error").slice(0, 240);
-        failures.push("RPC error: " + message);
-        // Only provider/transient failures should rotate to another endpoint.
-        // Reverts, invalid params, and unavailable historical state are deterministic.
-        if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
-        const error = new Error(message);
-        error.nonRetryable = true;
-        throw error;
-      }
-      if (payload.result === undefined) throw new Error("RPC response has no result");
-      return payload.result;
-    } catch (error) {
-      failures.push(String(error?.message || error).slice(0, 240));
-      if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
   throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
@@ -142,6 +260,26 @@ export async function persistLogs(db, logs, marketMap) {
   }
   return { eventsSaved, accountsTouched, uniqueAccounts: accountRanges.size };
 }
+export function selectSafeBlock({ latest, finalized, finalityBlocks = 15 }) {
+  if (!Number.isSafeInteger(latest) || latest < 0) {
+    throw new Error("RPC returned an invalid latest block number");
+  }
+  if (finalized?.number != null) {
+    try {
+      const candidate = Number(BigInt(finalized.number));
+      if (Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= latest) {
+        return candidate;
+      }
+    } catch {
+      // Ignore malformed or cross-provider finalized values and use bounded depth.
+    }
+  }
+  const configuredDepth = Number(finalityBlocks || 15);
+  const depth = Number.isInteger(configuredDepth)
+    ? Math.max(1, Math.min(200, configuredDepth)) : 15;
+  return Math.max(0, latest - depth);
+}
+
 async function getSafeBlock(env) {
   const chainIdHex = await rpc(env, "eth_chainId", []);
   if (BigInt(chainIdHex) !== 56n) {
@@ -152,24 +290,34 @@ async function getSafeBlock(env) {
   if (!Number.isSafeInteger(latest) || latest < 0) {
     throw new Error("RPC returned an invalid latest block number");
   }
-  let safeBlock = latest;
+  let finalized = null;
   try {
-    const finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
-    if (finalized?.number) safeBlock = Number(BigInt(finalized.number));
-    else throw new Error("Finalized block unavailable");
+    finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
   } catch {
-    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
-    const depth = Number.isInteger(configuredDepth)
-      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
-    safeBlock = Math.max(0, latest - depth);
+    // Providers may not support the finalized tag; bounded-depth fallback is safe.
   }
-  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > latest) {
-    throw new Error("RPC returned an invalid finalized/safe block");
-  }
+  const safeBlock = selectSafeBlock({
+    latest,
+    finalized,
+    finalityBlocks: env.FINALITY_BLOCKS
+  });
   return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
 }
 
-async function scanCandidateHealth(env, limit, offset) {
+function classifyHealthScanError(error) {
+  const message = String(error?.message || error || "");
+  const statuses = [...message.matchAll(/(?:RPC )?HTTP (\d{3})/g)].map(match => match[1]);
+  if (statuses.length) return "rpc_http_" + statuses.sort()[0];
+  if (/not configured/i.test(message)) return "rpc_not_configured";
+  if (/rate.?limit|too many requests/i.test(message)) return "rpc_rate_limited";
+  if (/timeout|timed out|deadline/i.test(message)) return "rpc_timeout";
+  if (/fetch failed|network|socket|connection/i.test(message)) return "rpc_network_error";
+  if (/malformed|truncated|invalid ABI|no result/i.test(message)) return "rpc_malformed_response";
+  if (/revert|execution reverted/i.test(message)) return "eth_call_reverted";
+  return "rpc_error_other";
+}
+
+export async function scanCandidateHealth(env, limit, offset) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
   const rows = await env.DB.prepare(
@@ -178,64 +326,95 @@ async function scanCandidateHealth(env, limit, offset) {
   const candidates = rows.results || [];
   let scanned = 0;
   let errors = 0;
+  const errorSummary = {};
+  const errorSamples = [];
   let shortfall = 0;
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
+  let positionDetailsScanned = 0;
   let shortfallAccountsWithDebtAndCollateral = 0;
   const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
-  for (const row of candidates) {
+  const configuredConcurrency = Number(env.HEALTH_SCAN_CONCURRENCY || 3);
+  const concurrency = Number.isInteger(configuredConcurrency)
+    ? Math.max(1, Math.min(6, configuredConcurrency)) : 3;
+
+  // Parallelize only independent read-only account RPC work. Keep D1 writes
+  // serialized below to avoid multiplying write pressure or changing ordering.
+  const outcomes = await runBounded(candidates, async row => {
     const address = String(row.address || "").toLowerCase();
-    if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
+    if (!/^0x[a-f0-9]{40}$/.test(address)) throw new Error("Invalid account address");
     const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
-    let result;
-    try {
-      result = await rpc(env, "eth_call", [
-        { to: CORE_COMPTROLLER, data: callData },
-        blockTag
-      ]);
-    } catch {
-      errors++;
-      continue;
-    }
+    const result = await rpc(env, "eth_call", [
+      { to: CORE_COMPTROLLER, data: callData },
+      blockTag
+    ]);
     if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
-      errors++;
-      continue;
+      throw new Error("Malformed getAccountLiquidity response");
     }
     const words = result.slice(2).match(/.{64}/g);
     const errorCode = BigInt("0x" + words[0]);
     const liquidity = BigInt("0x" + words[1]);
     const accountShortfall = BigInt("0x" + words[2]);
-    if (errorCode !== 0n) { errors++; continue; }
-    let positionSnapshot;
-    try {
+    if (errorCode !== 0n) throw new Error("Comptroller returned error code " + errorCode);
+    // A healthy account cannot be a liquidation candidate at this pinned block.
+    // Avoid expanding all supplied/borrowed markets unless Comptroller reports shortfall.
+    let positionSnapshot = null;
+    let summary = {
+      debtMarketCount: 0, collateralMarketCount: 0,
+      hasDebt: false, hasCollateral: false, hasDebtAndCollateral: false
+    };
+    if (accountShortfall > 0n) {
+      const accountRpc = (method, params) => rpc(env, method, params);
       positionSnapshot = await readAccruedAccountPositions({
-        rpc: (method, params) => rpc(env, method, params),
+        rpc: accountRpc,
+        multicall: (calls, pinnedBlockTag) => multicall3(accountRpc, calls, pinnedBlockTag),
         comptroller: CORE_COMPTROLLER,
         account: address,
         blockTag,
         nativeMarkets
       });
-    } catch {
-      // A health result without a complete debt/collateral read is not a usable borrower record.
+      summary = summarizeAccruedPositions(positionSnapshot.positions);
+    }
+    return {
+      address, errorCode, liquidity, accountShortfall,
+      positionSnapshot, summary,
+      status: accountShortfall > 0n ? "shortfall" : "healthy"
+    };
+  }, concurrency);
+
+  for (const outcome of outcomes) {
+    if (outcome.status !== "fulfilled") {
       errors++;
+      const category = classifyHealthScanError(outcome.error);
+      errorSummary[category] = (errorSummary[category] || 0) + 1;
+      if (errorSamples.length < 3) {
+        const message = String(outcome.error || "Unknown health scan error")
+          .replace(/https?:\/\/[^\s]+/gi, "[rpc-endpoint-redacted]")
+          .replace(/[?&](?:key|token|apikey|api_key)=[^&\s]+/gi, "[credential-redacted]")
+          .slice(0, 320);
+        errorSamples.push({ category, message });
+      }
       continue;
     }
-    const positionSummary = summarizeAccruedPositions(positionSnapshot.positions);
-    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = positionSummary;
-    const status = accountShortfall > 0n ? "shortfall" : "healthy";
-    await env.DB.prepare(
-      "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
-      "VALUES(?,?,?,?,?,?) ON CONFLICT(address,block_number) DO UPDATE SET " +
-      "debt_market_count=excluded.debt_market_count,collateral_market_count=excluded.collateral_market_count," +
-      "positions_json=excluded.positions_json,scanned_at=excluded.scanned_at " +
-      "WHERE indexed_account_positions.debt_market_count<>excluded.debt_market_count OR " +
-      "indexed_account_positions.collateral_market_count<>excluded.collateral_market_count OR " +
-      "indexed_account_positions.positions_json<>excluded.positions_json"
-    ).bind(
-      address, safeBlock, debtMarketCount, collateralMarketCount,
-      JSON.stringify(positionSnapshot.positions), now
-    ).run();
+    const item = outcome.value;
+    const { address, errorCode, liquidity, accountShortfall, positionSnapshot, summary, status } = item;
+    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = summary;
+    if (positionSnapshot) {
+      await env.DB.prepare(
+        "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
+        "VALUES(?,?,?,?,?,?) ON CONFLICT(address,block_number) DO UPDATE SET " +
+        "debt_market_count=excluded.debt_market_count,collateral_market_count=excluded.collateral_market_count," +
+        "positions_json=excluded.positions_json,scanned_at=excluded.scanned_at " +
+        "WHERE indexed_account_positions.debt_market_count<>excluded.debt_market_count OR " +
+        "indexed_account_positions.collateral_market_count<>excluded.collateral_market_count OR " +
+        "indexed_account_positions.positions_json<>excluded.positions_json"
+      ).bind(
+        address, safeBlock, debtMarketCount, collateralMarketCount,
+        JSON.stringify(positionSnapshot.positions), now
+      ).run();
+      positionDetailsScanned++;
+    }
     await env.DB.prepare(
       "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
       "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
@@ -256,6 +435,7 @@ async function scanCandidateHealth(env, limit, offset) {
       if (hasDebtAndCollateral) shortfallAccountsWithDebtAndCollateral++;
     }
   }
+
   return {
     status: "scanned",
     chainId: 56,
@@ -264,8 +444,14 @@ async function scanCandidateHealth(env, limit, offset) {
     offset,
     requested: limit,
     candidates: candidates.length,
+    concurrency,
+    readMode: "bounded_parallel",
+    persistenceMode: "serialized",
+    positionDetailsScanned,
     scanned,
     rpcErrors: errors,
+    rpcErrorSummary: errorSummary,
+    rpcErrorSamples: errorSamples,
     shortfallAccounts: shortfall,
     accountsWithDebt,
     accountsWithCollateral,
@@ -274,11 +460,37 @@ async function scanCandidateHealth(env, limit, offset) {
   };
 }
 
+export function normalizeChunkBlocks(value) {
+  const configured = Number(value || 100);
+  return Number.isInteger(configured)
+    ? Math.max(1, Math.min(30_000, configured))
+    : 100;
+}
+
+export function normalizeMarketsPerCycle(value) {
+  const configured = Number(value || 10);
+  return Number.isInteger(configured)
+    ? Math.max(1, Math.min(20, configured))
+    : 5;
+}
+
 async function runOneChunk(env) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const db = env.DB;
   const { latest, safeBlock: safeLatest } = await getSafeBlock(env);
-  const marketBlockTag = "0x" + safeLatest.toString(16);
+
+  const pendingFromText = await getState(db, "pending_from_block");
+  const pendingToText = await getState(db, "pending_to_block");
+  const pendingSafeText = await getState(db, "pending_safe_block");
+  const hasPendingRange = pendingFromText !== null && pendingFromText !== "" &&
+    pendingToText !== null && pendingToText !== "" &&
+    pendingSafeText !== null && pendingSafeText !== "";
+
+  const safeBlockForMarkets = hasPendingRange ? Number(pendingSafeText) : safeLatest;
+  if (!Number.isSafeInteger(safeBlockForMarkets) || safeBlockForMarkets < 0) {
+    throw new Error("Stored pending safe block is invalid; refusing to process market batches");
+  }
+  const marketBlockTag = "0x" + safeBlockForMarkets.toString(16);
   const markets = await getCoreMarketsFromComptroller({
     rpc: (method, params) => rpc(env, method, params),
     db,
@@ -286,6 +498,8 @@ async function runOneChunk(env) {
     blockTag: marketBlockTag
   });
   if (!markets.length) throw new Error("No BNB Core markets returned by the pinned Comptroller");
+  markets.sort((a, b) => String(a.address).localeCompare(String(b.address)));
+
   let cursorText = await getState(db, "cursor_block");
   if (cursorText === null) {
     if (env.START_BLOCK === undefined || !/^\d+$/.test(String(env.START_BLOCK))) {
@@ -304,16 +518,54 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(cursor) || cursor < -1) {
     throw new Error("Stored cursor_block is invalid; refusing to advance the index");
   }
-  const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
-  const chunk = Number.isInteger(configuredChunk)
-    ? Math.max(10, Math.min(500, configuredChunk)) : 100;
-  const fromBlock = cursor + 1;
-  if (fromBlock > safeLatest) {
-    return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+
+  let fromBlock;
+  let toBlock;
+  if (hasPendingRange) {
+    fromBlock = Number(pendingFromText);
+    toBlock = Number(pendingToText);
+    if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) ||
+        fromBlock !== cursor + 1 || toBlock < fromBlock) {
+      throw new Error("Stored pending block range is inconsistent with cursor; refusing to advance");
+    }
+    const storedAddressesText = await getState(db, "pending_market_addresses");
+    let storedAddresses;
+    try { storedAddresses = JSON.parse(storedAddressesText || "[]"); } catch {
+      throw new Error("Stored pending market manifest is invalid; refusing to advance");
+    }
+    const currentAddresses = markets.map(m => String(m.address).toLowerCase());
+    if (!Array.isArray(storedAddresses) ||
+        JSON.stringify(storedAddresses) !== JSON.stringify(currentAddresses)) {
+      throw new Error("Pinned market set changed during a pending chunk; refusing to advance cursor");
+    }
+  } else {
+    const chunk = normalizeChunkBlocks(env.CHUNK_BLOCKS);
+    fromBlock = cursor + 1;
+    if (fromBlock > safeLatest) {
+      return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
+    }
+    toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
+    const checkpointAt = new Date().toISOString();
+    await db.batch([
+      ["pending_from_block", fromBlock],
+      ["pending_to_block", toBlock],
+      ["pending_safe_block", safeBlockForMarkets],
+      ["pending_market_addresses", JSON.stringify(markets.map(m => String(m.address).toLowerCase()))],
+      ["market_offset", 0]
+    ].map(([key, value]) => db.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), checkpointAt)));
   }
-  const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
-  const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
-  await db.batch(markets.map(m => db.prepare(
+
+  const marketOffset = Number(await getState(db, "market_offset") || 0);
+  if (!Number.isSafeInteger(marketOffset) || marketOffset < 0 || marketOffset >= markets.length) {
+    throw new Error("Stored market_offset is invalid; refusing to advance cursor");
+  }
+  const marketsPerCycle = normalizeMarketsPerCycle(env.MARKETS_PER_CYCLE);
+  const marketBatch = markets.slice(marketOffset, marketOffset + marketsPerCycle);
+  const marketMap = new Map(marketBatch.map(m => [m.address, m.symbol]));
+  await db.batch(marketBatch.map(m => db.prepare(
     "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) " +
     "ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at " +
     "WHERE indexed_markets.symbol<>excluded.symbol"
@@ -323,19 +575,21 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  const logs = await rpc(env, "eth_getLogs", [{
-    address: markets.map(m => m.address),
-    fromBlock: "0x" + fromBlock.toString(16),
-    toBlock: "0x" + toBlock.toString(16),
-    topics: [topics]
-  }]);
-  if (!Array.isArray(logs)) {
-    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
-  }
+
+  // Process only a bounded subset of markets per scheduled invocation. Persist
+  // each completed subset idempotently; keep the block cursor fixed until every
+  // market in the pinned manifest has been scanned successfully.
+  const logs = await fetchMarketLogs({
+    rpc: (method, params) => rpc(env, method, params),
+    markets: marketBatch,
+    fromBlock,
+    toBlock,
+    topics,
+    batchSize: 10,
+    maxRequests: 20
+  });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
-  // A matching but malformed log is a hard failure. Never advance the cursor
-  // after silently dropping a candidate-address event.
-  const marketSet = new Set(markets.map(m => m.address));
+  const marketSet = new Set(marketBatch.map(m => m.address));
   for (const log of canonicalLogs) {
     const market = String(log?.address || "").toLowerCase();
     if (!marketSet.has(market)) throw new Error("RPC returned a log for an unrequested market; cursor was not advanced");
@@ -345,8 +599,6 @@ async function runOneChunk(env) {
     if (!validateVTokenEventLog(log, eventName)) {
       throw new Error("Malformed " + eventName + " log; cursor was not advanced");
     }
-  }
-  for (const log of canonicalLogs) {
     const blockNumber = Number(BigInt(log.blockNumber));
     if (!Number.isSafeInteger(blockNumber) || blockNumber < fromBlock || blockNumber > toBlock) {
       throw new Error("RPC returned a log outside the requested block range; cursor was not advanced");
@@ -354,21 +606,49 @@ async function runOneChunk(env) {
   }
 
   const persisted = await persistLogs(db, canonicalLogs, marketMap);
-  await setState(db, "cursor_block", toBlock);
-  await setState(db, "last_run_at", new Date().toISOString());
+  const nextMarketOffset = marketOffset + marketBatch.length;
+  if (nextMarketOffset < markets.length) {
+    await setState(db, "market_offset", nextMarketOffset);
+    return {
+      status: "indexing_markets",
+      fromBlock,
+      toBlock,
+      latest,
+      safeLatest: safeBlockForMarkets,
+      marketsTotal: markets.length,
+      marketsCompleted: nextMarketOffset,
+      eventsSaved: persisted.eventsSaved,
+      accountRowsTouched: persisted.accountsTouched,
+      cursorAdvanced: false
+    };
+  }
+
+  // All markets have completed the same pinned block range. Only now advance
+  // the durable cursor and clear the resumable checkpoint.
+  const completedAt = new Date().toISOString();
+  await db.batch([
+    ["cursor_block", toBlock],
+    ["market_offset", 0],
+    ["pending_from_block", ""],
+    ["pending_to_block", ""],
+    ["pending_safe_block", ""],
+    ["pending_market_addresses", ""],
+    ["last_run_at", completedAt]
+  ].map(([key, value]) => db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+  ).bind(key, String(value), completedAt)));
   return {
     status: "indexed",
     fromBlock,
     toBlock,
     latest,
-    safeLatest,
+    safeLatest: safeBlockForMarkets,
     markets: markets.length,
-    logsReturned: canonicalLogs.length,
     eventsSaved: persisted.eventsSaved,
     accountRowsTouched: persisted.accountsTouched
   };
 }
-
 
 async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const missing = [];
@@ -498,11 +778,16 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export async function runScheduledScanCycle(env, batchSize = 25) {
+export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BATCH_SIZE || 5)) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
-  if (!leaseUntil) return { status: "already_running", execution: "disabled" };
+  if (!leaseUntil) {
+    await setState(env.DB, "last_scheduled_skip_at", new Date().toISOString());
+    return { status: "already_running", execution: "disabled" };
+  }
+  const startedAt = new Date().toISOString();
   try {
+    await setState(env.DB, "last_scheduled_attempt_at", startedAt);
     const indexing = await runOneChunk(env);
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
     const totalCandidates = Number(countRow?.n || 0);
@@ -511,21 +796,62 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
     const health = window.limit > 0
       ? await scanCandidateHealth(env, window.limit, window.offset)
       : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
-    await setState(env.DB, "health_scan_offset", window.nextOffset);
-    await setState(env.DB, "last_health_scan_at", new Date().toISOString());
+    const healthRpcErrors = Number(health.rpcErrors || 0);
+    const nextHealthScanOffset = getNextHealthScanOffset({ window, rpcErrors: healthRpcErrors });
+    // Persist scan-attempt telemetry and keep the checkpoint on this batch if
+    // even one account failed. Successful per-account writes are idempotent.
+    await env.DB.batch([
+      ["health_scan_offset", nextHealthScanOffset],
+      ["last_health_scan_batch_offset", window.offset],
+      ["last_health_scan_requested", health.requested || 0],
+      ["last_health_scan_scanned", health.scanned || 0],
+      ["last_health_scan_rpc_errors", healthRpcErrors],
+      ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],
+      ["last_health_scan_error_samples", JSON.stringify(health.rpcErrorSamples || [])],
+      ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
+      ["last_health_scan_at", new Date().toISOString()]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), new Date().toISOString())));
     const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
-    const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
-      ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
-      : { status: "no_health_block", checked: 0, execution: "disabled" };
+    const opportunities = healthRpcErrors > 0
+      ? { status: "deferred_health_scan_incomplete", checked: 0, rpcErrors: healthRpcErrors, execution: "disabled" }
+      : Number.isSafeInteger(health.evaluatedAtBlock)
+        ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+        : { status: "no_health_block", checked: 0, execution: "disabled" };
+    const opportunityScanAt = new Date().toISOString();
+    await env.DB.batch([
+      ["last_opportunity_scan_at", opportunityScanAt],
+      ["last_opportunity_scan_status", opportunities.status || "unknown"],
+      ["last_opportunity_scan_checked", opportunities.checked || 0],
+      ["last_opportunity_scan_missing_config", JSON.stringify(opportunities.missing || [])],
+      ["last_opportunity_scan_execution", opportunities.execution || "disabled"]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), opportunityScanAt)));
+    const completedAt = new Date().toISOString();
+    await setState(env.DB, "last_cycle_error", "");
+    await setState(env.DB, "last_cycle_error_at", "");
+    await setState(env.DB, "last_cycle_success_at", completedAt);
+    await setState(env.DB, "last_scheduled_duration_ms", Date.now() - Date.parse(startedAt));
     return {
       status: "autonomous_opportunity_scan_cycle",
       indexing,
       health,
       opportunities,
       candidateTotal: totalCandidates,
-      nextHealthScanOffset: window.nextOffset,
+      nextHealthScanOffset,
       execution: "disabled"
     };
+  } catch (error) {
+    const failedAt = new Date().toISOString();
+    const message = String(error?.message || error).slice(0, 1000);
+    await setState(env.DB, "last_cycle_error", message);
+    await setState(env.DB, "last_cycle_error_at", failedAt);
+    await setState(env.DB, "last_scheduled_duration_ms", Date.now() - Date.parse(startedAt));
+    throw error;
   } finally {
     await releaseScheduledCycleLock(env.DB, leaseUntil);
   }
@@ -563,6 +889,20 @@ export default {
           accountCoverage: audit,
           historicalCoverageComplete: false,
           warning: "This reports persisted account/health/position coverage only. It does not prove full historical borrower discovery or count RPC failures until attempt telemetry is available."
+        });
+      }
+      if (url.pathname === "/snapshot-coherence") {
+        const rows = await env.DB.prepare(
+          "SELECT a.address,h.block_number AS health_block_number,p.block_number AS position_block_number " +
+          "FROM indexed_accounts a LEFT JOIN indexed_account_health h ON h.address=a.address " +
+          "LEFT JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+          "ORDER BY a.address"
+        ).all();
+        return json({
+          ok: true,
+          chainId: 56,
+          snapshotCoherence: summarizeSnapshotCoherence(rows.results || []),
+          warning: "This is a read-only audit of persisted snapshots. It does not trigger scans or claim complete account coverage."
         });
       }
       if (url.pathname === "/candidates") {
@@ -625,6 +965,13 @@ export default {
           "FROM indexed_opportunity_checks ORDER BY block_number DESC, scanned_at DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, opportunities: rows.results || [], note: "screened_profitable is a fixed-block estimate only; it is not transaction-verified and no transaction is submitted." });
+      }
+      if (url.pathname === "/rpc-range-diagnostic") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) {
+          return json({ error: "Unauthorized" }, 401);
+        }
+        return json(await runArchiveRpcRangeDiagnostic(env));
       }
       if (url.pathname === "/run-cycle") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);

@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { scanCandidateHealth } from "./worker.js";
+
+const account = "0x1111111111111111111111111111111111111111";
+const word = value => BigInt(value).toString(16).padStart(64, "0");
+const liquidity = shortfall => "0x" + word(0) + word(0) + word(shortfall);
+const emptyAssets = "0x" + word(32) + word(0);
+
+function mockEnv({ shortfall }) {
+  const calls = [];
+  const writes = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(init.body);
+    calls.push(request.method === "eth_call" ? request.params[0].data.slice(0, 10) : request.method);
+    let result;
+    if (request.method === "eth_chainId") result = "0x38";
+    else if (request.method === "eth_blockNumber") result = "0x100";
+    else if (request.method === "eth_getBlockByNumber") result = { number: "0xf0" };
+    else if (request.method === "eth_call" && request.params[0].data.startsWith("0x5ec88c79")) result = liquidity(shortfall);
+    else if (request.method === "eth_call" && request.params[0].data.startsWith("0xabfceffc")) result = emptyAssets;
+    else throw new Error("Unexpected RPC request: " + request.method);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async all() { return { results: [{ address: account }] }; },
+            async run() { writes.push({ sql, values }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  return {
+    env: { DB: db, BSC_RPC_URL: "https://health-scan-budget-test.example" },
+    calls, writes,
+    restore() { globalThis.fetch = originalFetch; }
+  };
+}
+
+test("healthy accounts skip expensive accrued market-position RPC reads", async () => {
+  const mock = mockEnv({ shortfall: 0 });
+  try {
+    const result = await scanCandidateHealth(mock.env, 1, 0);
+    assert.equal(result.scanned, 1);
+    assert.equal(result.rpcErrors, 0);
+    assert.equal(result.positionDetailsScanned, 0);
+    assert.equal(mock.calls.filter(call => call === "0x5ec88c79").length, 1);
+    assert.equal(mock.calls.filter(call => call === "0xabfceffc").length, 0);
+    assert.equal(mock.writes.filter(write => write.sql.includes("indexed_account_positions")).length, 0);
+    assert.equal(mock.writes.filter(write => write.sql.includes("indexed_account_health")).length, 1);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("shortfall accounts still receive accrued position details", async () => {
+  const mock = mockEnv({ shortfall: 1 });
+  try {
+    const result = await scanCandidateHealth(mock.env, 1, 0);
+    assert.equal(result.scanned, 1);
+    assert.equal(result.shortfallAccounts, 1);
+    assert.equal(result.positionDetailsScanned, 1);
+    assert.equal(mock.calls.filter(call => call === "0x5ec88c79").length, 1);
+    assert.equal(mock.calls.filter(call => call === "0xabfceffc").length, 1);
+    assert.equal(mock.writes.filter(write => write.sql.includes("indexed_account_positions")).length, 1);
+    assert.equal(mock.writes.filter(write => write.sql.includes("indexed_account_health")).length, 1);
+  } finally {
+    mock.restore();
+  }
+});

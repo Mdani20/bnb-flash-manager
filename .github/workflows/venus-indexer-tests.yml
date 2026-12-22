@@ -6,6 +6,7 @@ on:
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
+      - ".github/workflows/deploy-readonly-preview.yml"
   push:
     branches:
       - "engineering/indexer-hardening"
@@ -25,6 +26,8 @@ jobs:
       - name: Syntax check
         run: |
           node --experimental-default-type=module --check indexer/worker.js
+          node --experimental-default-type=module --check indexer/archive-rpc-diagnostic.js
+          node --experimental-default-type=module --check indexer/multicall3.js
           node --experimental-default-type=module --check indexer/autonomous-scan.js
           node --experimental-default-type=module --check indexer/autonomous-opportunity-scan.js
           node --experimental-default-type=module --check indexer/vtoken-events.js

@@ -12,7 +12,10 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "10",
+    "CHUNK_BLOCKS": "30000",
+    "MARKETS_PER_CYCLE": "20",
+    "HEALTH_SCAN_BATCH_SIZE": "5",
+    "HEALTH_SCAN_CONCURRENCY": "1",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "10",
@@ -21,7 +24,14 @@
     "MIN_EXECUTOR_PROFIT_RAW": "1",
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "observability": {
     "enabled": true
   }
 }
+
+// Preview-only tuning based on observed eth_getLogs 413 splitting and Worker subrequest-budget exhaustion.
+// Serialize account health RPC work to prevent nested Shortfall position reads from exhausting per-invocation subrequests.
+// Single-block chunks avoid recursive range splitting; ten markets per cycle amortizes per-cycle overhead.
