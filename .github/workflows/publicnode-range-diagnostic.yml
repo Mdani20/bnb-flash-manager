@@ -22,7 +22,10 @@ jobs:
         with:
           node-version: "22"
       - name: Run bounded read-only PublicNode eth_getLogs probes
+        env:
+          BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
+          test -n "$BSC_RPC_URL"
           mkdir -p artifacts
           node --experimental-default-type=module indexer/publicnode-range-diagnostic.mjs | tee artifacts/publicnode-range-diagnostic.json
       - name: Upload diagnostic report
