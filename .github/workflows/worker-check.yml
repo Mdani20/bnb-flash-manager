@@ -25,3 +25,5 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
+      - name: Test Wallex relay routing and safety
+        run: node .github/scripts/wallex-relay.test.mjs
