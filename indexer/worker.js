@@ -810,6 +810,17 @@ export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_S
       : Number.isSafeInteger(health.evaluatedAtBlock)
         ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
         : { status: "no_health_block", checked: 0, execution: "disabled" };
+    const opportunityScanAt = new Date().toISOString();
+    await env.DB.batch([
+      ["last_opportunity_scan_at", opportunityScanAt],
+      ["last_opportunity_scan_status", opportunities.status || "unknown"],
+      ["last_opportunity_scan_checked", opportunities.checked || 0],
+      ["last_opportunity_scan_missing_config", JSON.stringify(opportunities.missing || [])],
+      ["last_opportunity_scan_execution", opportunities.execution || "disabled"]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), opportunityScanAt)));
     const completedAt = new Date().toISOString();
     await setState(env.DB, "last_cycle_error", "");
     await setState(env.DB, "last_cycle_error_at", "");
