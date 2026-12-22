@@ -36,50 +36,27 @@ jobs:
           test -n "$ADMIN_TOKEN" || { echo "::error::Add INDEXER_ADMIN_TOKEN to repository Actions secrets"; exit 1; }
       - name: Reuse verified Preview start block when available
         id: reuse_start
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
-          PREVIEW_D1_ID: "8e31d24a-9947-480e-b523-8f44b672c292"
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
-          const endpoint = `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/d1/database/${process.env.PREVIEW_D1_ID}/query`;
-          const response = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-              authorization: "Bearer " + process.env.CF_TOKEN,
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({
-              sql: "SELECT key,value FROM indexer_state WHERE key IN ('start_block','market_boundary_manifest_block') UNION ALL SELECT 'indexed_market_count' AS key,CAST(COUNT(*) AS TEXT) AS value FROM indexed_markets"
-            })
-          });
+          const base = "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev";
+          const response = await fetch(base + "/status", { headers: { accept: "application/json" } });
           const payload = await response.json().catch(() => ({}));
-          if (!response.ok || payload.success !== true) {
-            const detail = (payload.errors || []).map(x => x.message || "").join("; ");
-            if (/no such table/i.test(detail)) {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=\n");
-              console.log("Preview D1 has no verified indexer manifest; full archive discovery is required.");
-            } else {
-              throw new Error("Could not safely read the isolated Preview D1 checkpoint: " + (detail || "Cloudflare D1 query failed"));
-            }
+          if (!response.ok || payload.ok !== true) {
+            throw new Error("Could not read the isolated Preview Worker status (HTTP " + response.status + ")");
+          }
+          const start = Number(payload.startBlock);
+          const manifestBlock = Number(payload.marketBoundaryManifestBlock);
+          const marketCount = Number(payload.coreMarkets);
+          const valid = Number.isSafeInteger(start) && start >= 0 &&
+            Number.isSafeInteger(manifestBlock) && manifestBlock > 0 &&
+            marketCount === 55;
+          if (valid) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=" + start + "\n");
+            console.log("Reused verified Preview start block " + start + " from the existing 55-market D1 manifest at block " + manifestBlock + ".");
           } else {
-            const rows = payload.result?.[0]?.results || [];
-            const values = Object.fromEntries(rows.map(row => [row.key, String(row.value ?? "")]));
-            const start = values.start_block || "";
-            const manifestBlock = values.market_boundary_manifest_block || "";
-            const marketCount = values.indexed_market_count || "";
-            const valid = /^\\d+$/.test(start) && /^\\d+$/.test(manifestBlock) &&
-              Number.isSafeInteger(Number(start)) && Number(start) >= 0 &&
-              Number.isSafeInteger(Number(manifestBlock)) && Number(manifestBlock) > 0 &&
-              marketCount === "55";
-            if (valid) {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=" + start + "\n");
-              console.log("Reused verified Preview start block " + start + " from the existing 55-market D1 manifest at block " + manifestBlock + ".");
-            } else {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=\n");
-              console.log("Preview manifest is absent, incomplete, or has a changed market count; full archive discovery is required.");
-            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "start_block=\n");
+            console.log("Preview Worker has no complete 55-market manifest checkpoint; full archive discovery is required.");
           }
           NODE
       - name: Discover and verify historical market deployment boundary
