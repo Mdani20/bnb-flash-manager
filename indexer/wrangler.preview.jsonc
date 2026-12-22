@@ -12,8 +12,8 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "5",
-    "MARKETS_PER_CYCLE": "5",
+    "CHUNK_BLOCKS": "1",
+    "MARKETS_PER_CYCLE": "10",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "10",
@@ -30,4 +30,5 @@
   }
 }
 
-// Trigger Preview deployment after RPC topic splitting PR #96; no runtime configuration change.
+// Preview-only tuning based on observed eth_getLogs 413 splitting and Worker subrequest-budget exhaustion.
+// Single-block chunks avoid recursive range splitting; ten markets per cycle amortizes per-cycle overhead.
