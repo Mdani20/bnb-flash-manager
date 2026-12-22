@@ -866,9 +866,19 @@ export default {
       if (url.pathname === "/status") {
         const cursor = await getState(env.DB, "cursor_block");
         const lastRun = await getState(env.DB, "last_run_at");
+        const startBlock = await getState(env.DB, "start_block");
+        const manifestBlock = await getState(env.DB, "market_boundary_manifest_block");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
-        return json({ ok: true, cursorBlock: cursor === null ? null : Number(cursor), lastRunAt: lastRun, eventParticipants: count?.n || 0, coreMarkets: markets?.n || 0 });
+        return json({
+          ok: true,
+          cursorBlock: cursor === null ? null : Number(cursor),
+          lastRunAt: lastRun,
+          startBlock: startBlock === null ? null : Number(startBlock),
+          marketBoundaryManifestBlock: manifestBlock === null ? null : Number(manifestBlock),
+          eventParticipants: count?.n || 0,
+          coreMarkets: markets?.n || 0
+        });
       }
       if (url.pathname === "/coverage") {
         const cursor = await getState(env.DB, "cursor_block");
