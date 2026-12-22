@@ -97,9 +97,9 @@ export async function rpc(env, method, params, {
   now = () => Date.now()
 } = {}) {
   const endpoints = [...new Set([
-    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
     String(env.SOLIDRPC_BSC_RPC_URL || "").trim(),
-    String(env.BSC_RPC_URL || "").trim()
+    String(env.BSC_RPC_URL || "").trim(),
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean))
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
 
