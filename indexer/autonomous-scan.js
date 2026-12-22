@@ -11,3 +11,20 @@ export function getNextHealthScanWindow({ total, offset = 0, batchSize = 25 }) {
   const nextOffset = start + limit >= total ? 0 : start + limit;
   return { offset: start, limit, nextOffset };
 }
+
+
+/**
+ * Do not checkpoint past a health-scan batch when any account RPC evaluation
+ * failed. Successful rows are idempotently persisted and safely re-read when
+ * the same batch is retried.
+ */
+export function getNextHealthScanOffset({ window, rpcErrors = 0 }) {
+  if (!window || !Number.isSafeInteger(window.offset) || window.offset < 0 ||
+      !Number.isSafeInteger(window.nextOffset) || window.nextOffset < 0) {
+    throw new Error("A valid health scan window is required");
+  }
+  if (!Number.isSafeInteger(rpcErrors) || rpcErrors < 0) {
+    throw new Error("rpcErrors must be a non-negative safe integer");
+  }
+  return rpcErrors === 0 ? window.nextOffset : window.offset;
+}
