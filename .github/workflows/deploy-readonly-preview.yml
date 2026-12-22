@@ -57,6 +57,19 @@ jobs:
         run: |
           printf '%s' "$BSC_RPC_URL" | wrangler secret put BSC_RPC_URL --config indexer/wrangler.preview.jsonc
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
+      - name: Probe configured historical RPC endpoints (read-only)
+        env:
+          INDEXER_ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const response = await fetch("https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/rpc-range-diagnostic", {
+            method: "POST",
+            headers: { authorization: "Bearer " + process.env.INDEXER_ADMIN_TOKEN }
+          });
+          const payload = await response.json().catch(() => ({ error: "Non-JSON diagnostic response", status: response.status }));
+          console.log(JSON.stringify(payload, null, 2));
+          if (!response.ok) console.log("Read-only RPC diagnostic returned HTTP " + response.status + "; Preview deployment remains isolated.");
+          NODE
       - name: Save verified historical manifest
         uses: actions/upload-artifact@v4
         with:
