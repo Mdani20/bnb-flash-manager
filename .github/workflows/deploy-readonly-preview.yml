@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - engine/parallel-snapshot-ranking
-      - diagnostic/preview-configured-rpc-range
 
 permissions:
   contents: read
