@@ -81,35 +81,50 @@ export async function rpc(env, method, params) {
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
   const failures = [];
   for (const endpoint of endpoints) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-      });
-      if (!response.ok) {
-        const error = "RPC HTTP " + response.status;
-        failures.push(error);
-        if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) continue;
-        if (endpoints.length > 1) continue;
-        throw new Error(error);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+        });
+        if (!response.ok) {
+          const error = "RPC HTTP " + response.status;
+          failures.push(error);
+          if ((response.status === 429 || response.status === 503) && attempt < 2) {
+            const retryAfter = Number(response.headers.get("retry-after"));
+            const delay = Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(1500, retryAfter * 1000)
+              : 300 * (2 ** attempt);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+          if (/^(408|425|429|500|502|503|504)$/.test(String(response.status))) break;
+          if (endpoints.length > 1) break;
+          throw new Error(error);
+        }
+        const payload = await response.json();
+        if (payload.error) {
+          const message = String(payload.error.message || "RPC error").slice(0, 240);
+          failures.push("RPC error: " + message);
+          if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message)) {
+            if (attempt < 2) {
+              await new Promise(resolve => setTimeout(resolve, 300 * (2 ** attempt)));
+              continue;
+            }
+            break;
+          }
+          const error = new Error(message);
+          error.nonRetryable = true;
+          throw error;
+        }
+        if (payload.result === undefined) throw new Error("RPC response has no result");
+        return payload.result;
+      } catch (error) {
+        failures.push(String(error?.message || error).slice(0, 240));
+        if (error?.nonRetryable === true || endpoints.length === 1) throw error;
+        break;
       }
-      const payload = await response.json();
-      if (payload.error) {
-        const message = String(payload.error.message || "RPC error").slice(0, 240);
-        failures.push("RPC error: " + message);
-        // Only provider/transient failures should rotate to another endpoint.
-        // Reverts, invalid params, and unavailable historical state are deterministic.
-        if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message) && endpoints.length > 1) continue;
-        const error = new Error(message);
-        error.nonRetryable = true;
-        throw error;
-      }
-      if (payload.result === undefined) throw new Error("RPC response has no result");
-      return payload.result;
-    } catch (error) {
-      failures.push(String(error?.message || error).slice(0, 240));
-      if (error?.nonRetryable === true || endpoints.length === 1) throw error;
     }
   }
   throw new Error("All configured BNB RPC endpoints failed: " + failures.join(" | "));
@@ -195,6 +210,26 @@ export async function persistLogs(db, logs, marketMap) {
   }
   return { eventsSaved, accountsTouched, uniqueAccounts: accountRanges.size };
 }
+export function selectSafeBlock({ latest, finalized, finalityBlocks = 15 }) {
+  if (!Number.isSafeInteger(latest) || latest < 0) {
+    throw new Error("RPC returned an invalid latest block number");
+  }
+  if (finalized?.number != null) {
+    try {
+      const candidate = Number(BigInt(finalized.number));
+      if (Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= latest) {
+        return candidate;
+      }
+    } catch {
+      // Ignore malformed or cross-provider finalized values and use bounded depth.
+    }
+  }
+  const configuredDepth = Number(finalityBlocks || 15);
+  const depth = Number.isInteger(configuredDepth)
+    ? Math.max(1, Math.min(200, configuredDepth)) : 15;
+  return Math.max(0, latest - depth);
+}
+
 async function getSafeBlock(env) {
   const chainIdHex = await rpc(env, "eth_chainId", []);
   if (BigInt(chainIdHex) !== 56n) {
@@ -205,20 +240,17 @@ async function getSafeBlock(env) {
   if (!Number.isSafeInteger(latest) || latest < 0) {
     throw new Error("RPC returned an invalid latest block number");
   }
-  let safeBlock = latest;
+  let finalized = null;
   try {
-    const finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
-    if (finalized?.number) safeBlock = Number(BigInt(finalized.number));
-    else throw new Error("Finalized block unavailable");
+    finalized = await rpc(env, "eth_getBlockByNumber", ["finalized", false]);
   } catch {
-    const configuredDepth = Number(env.FINALITY_BLOCKS || 15);
-    const depth = Number.isInteger(configuredDepth)
-      ? Math.max(1, Math.min(200, configuredDepth)) : 15;
-    safeBlock = Math.max(0, latest - depth);
+    // Providers may not support the finalized tag; bounded-depth fallback is safe.
   }
-  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > latest) {
-    throw new Error("RPC returned an invalid finalized/safe block");
-  }
+  const safeBlock = selectSafeBlock({
+    latest,
+    finalized,
+    finalityBlocks: env.FINALITY_BLOCKS
+  });
   return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
 }
 
