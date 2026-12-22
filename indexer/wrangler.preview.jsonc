@@ -12,7 +12,7 @@
     }
   ],
   "vars": {
-    "CHUNK_BLOCKS": "10",
+    "CHUNK_BLOCKS": "50",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "10",
@@ -20,6 +20,9 @@
     "GAS_BUFFER_BPS": "12000",
     "MIN_EXECUTOR_PROFIT_RAW": "1",
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
   },
   "observability": {
     "enabled": true
