@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchMarketLogs, normalizeChunkBlocks, selectSafeBlock } from "./worker.js";
+import { fetchMarketLogs, normalizeChunkBlocks, normalizeMarketsPerCycle, selectSafeBlock } from "./worker.js";
 
 const markets = Array.from({ length: 11 }, (_, i) => ({
   address: "0x" + String(i + 1).padStart(40, "0")
@@ -56,6 +56,13 @@ test("historical chunk size is bounded to the verified 30k RPC range", () => {
   assert.equal(normalizeChunkBlocks("50000"), 30_000);
   assert.equal(normalizeChunkBlocks("0"), 1);
   assert.equal(normalizeChunkBlocks("invalid"), 100);
+});
+
+test("market batch size is bounded to twenty markets per cycle", () => {
+  assert.equal(normalizeMarketsPerCycle("20"), 20);
+  assert.equal(normalizeMarketsPerCycle("50"), 20);
+  assert.equal(normalizeMarketsPerCycle("0"), 1);
+  assert.equal(normalizeMarketsPerCycle("invalid"), 5);
 });
 
 test("fetchMarketLogs adaptively bisects block ranges after HTTP 413", async () => {

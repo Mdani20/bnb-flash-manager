@@ -13,7 +13,7 @@
   ],
   "vars": {
     "CHUNK_BLOCKS": "30000",
-    "MARKETS_PER_CYCLE": "10",
+    "MARKETS_PER_CYCLE": "20",
     "HEALTH_SCAN_BATCH_SIZE": "5",
     "HEALTH_SCAN_CONCURRENCY": "1",
     "FINALITY_BLOCKS": "15",
