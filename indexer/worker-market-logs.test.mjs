@@ -7,7 +7,7 @@ const markets = Array.from({ length: 11 }, (_, i) => ({
 }));
 const topics = ["0x" + "a".repeat(64)];
 
-test("fetchMarketLogs splits market addresses into bounded sequential requests", async () => {
+test("fetchMarketLogs uses small sequential market batches by default", async () => {
   const calls = [];
   const result = await fetchMarketLogs({
     rpc: async (method, params) => {
@@ -18,15 +18,14 @@ test("fetchMarketLogs splits market addresses into bounded sequential requests",
     fromBlock: 100,
     toBlock: 149,
     topics,
-    batchSize: 5
   });
 
-  assert.equal(calls.length, 3);
-  assert.deepEqual(calls.map(call => call.filter.address.length), [5, 5, 1]);
+  assert.equal(calls.length, 6);
+  assert.deepEqual(calls.map(call => call.filter.address.length), [2, 2, 2, 2, 2, 1]);
   assert.ok(calls.every(call => call.method === "eth_getLogs"));
   assert.ok(calls.every(call => call.filter.fromBlock === "0x64"));
   assert.ok(calls.every(call => call.filter.toBlock === "0x95"));
-  assert.equal(result.length, 3);
+  assert.equal(result.length, 6);
 });
 
 test("fetchMarketLogs adaptively bisects block ranges after HTTP 413", async () => {
@@ -70,6 +69,27 @@ test("fetchMarketLogs fails closed when a single-block single-market request ret
     /RPC HTTP 413/
   );
   assert.equal(calls, 1);
+});
+
+
+test("fetchMarketLogs stops before exceeding its per-chunk request budget", async () => {
+  let calls = 0;
+  await assert.rejects(
+    fetchMarketLogs({
+      rpc: async () => {
+        calls++;
+        return [];
+      },
+      markets,
+      fromBlock: 100,
+      toBlock: 100,
+      topics,
+      batchSize: 1,
+      maxRequests: 3
+    }),
+    /request budget exhausted/
+  );
+  assert.equal(calls, 3);
 });
 
 test("fetchMarketLogs validates batch size", async () => {
