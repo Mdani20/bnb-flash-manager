@@ -78,13 +78,18 @@ export async function readAccountPositions({ rpc, multicall, comptroller, accoun
   const assetsHex = await ethCall(rpc, comptroller, SELECTORS.getAssetsIn + encodeAddress(account), blockTag);
   const markets = decodeAddressArray(assetsHex);
   const calls = [];
-  for (const market of markets) {
+  const callGroups = markets.map(market => {
+    const group = { snapshotIndex: calls.length, decimalsIndex: calls.length + 1, underlyingIndex: null };
     calls.push(
       { to: market, data: SELECTORS.getAccountSnapshot + encodeAddress(account) },
-      { to: market, data: SELECTORS.decimals },
-      { to: market, data: SELECTORS.underlying }
+      { to: market, data: SELECTORS.decimals }
     );
-  }
+    if (nativeMarkets[market.toLowerCase()] === undefined) {
+      group.underlyingIndex = calls.length;
+      calls.push({ to: market, data: SELECTORS.underlying });
+    }
+    return group;
+  });
   const marketResults = await readContractCalls({ rpc, multicall, calls, blockTag });
   const positions = [];
   const underlyingDecimalCalls = [];
@@ -92,9 +97,10 @@ export async function readAccountPositions({ rpc, multicall, comptroller, accoun
   for (let i = 0; i < markets.length; i++) {
     const market = markets[i];
     const nativeDecimals = nativeMarkets[market.toLowerCase()];
-    const snapshot = marketResults[i * 3];
-    const vDecimalsHex = marketResults[i * 3 + 1];
-    const underlyingHex = marketResults[i * 3 + 2];
+    const group = callGroups[i];
+    const snapshot = marketResults[group.snapshotIndex];
+    const vDecimalsHex = marketResults[group.decimalsIndex];
+    const underlyingHex = group.underlyingIndex === null ? null : marketResults[group.underlyingIndex];
     if (snapshot.length < 2 + 64 * 4) throw new Error("Account snapshot response is incomplete for " + market);
     const errorCode = word(snapshot, 0);
     if (errorCode !== 0n) throw new Error("getAccountSnapshot returned error for " + market);
