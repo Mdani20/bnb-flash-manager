@@ -30,4 +30,4 @@
   }
 }
 
-// Trigger Preview deployment after throughput PR #94; no runtime configuration change.
+// Trigger Preview deployment after RPC topic splitting PR #96; no runtime configuration change.
