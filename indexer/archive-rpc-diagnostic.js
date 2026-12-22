@@ -14,14 +14,14 @@ function redact(value) {
 
 function configuredEndpoints(env) {
   const values = [
-    ...String(env.BSC_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean)
-      .map((url, index) => ({ url, source: "BSC_RPC_URLS", sourceIndex: index })),
     ...(String(env.SOLIDRPC_BSC_RPC_URL || "").trim()
       ? [{ url: String(env.SOLIDRPC_BSC_RPC_URL).trim(), source: "SOLIDRPC_BSC_RPC_URL", sourceIndex: 0 }]
       : []),
     ...(String(env.BSC_RPC_URL || "").trim()
       ? [{ url: String(env.BSC_RPC_URL).trim(), source: "BSC_RPC_URL", sourceIndex: 0 }]
-      : [])
+      : []),
+    ...String(env.BSC_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean)
+      .map((url, index) => ({ url, source: "BSC_RPC_URLS", sourceIndex: index }))
   ];
   const seen = new Set();
   return values.filter(item => {
