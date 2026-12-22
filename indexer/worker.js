@@ -455,11 +455,17 @@ async function runOneChunk(env) {
       return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
     }
     toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
-    await setState(db, "pending_from_block", fromBlock);
-    await setState(db, "pending_to_block", toBlock);
-    await setState(db, "pending_safe_block", safeBlockForMarkets);
-    await setState(db, "pending_market_addresses", JSON.stringify(markets.map(m => String(m.address).toLowerCase())));
-    await setState(db, "market_offset", 0);
+    const checkpointAt = new Date().toISOString();
+    await db.batch([
+      ["pending_from_block", fromBlock],
+      ["pending_to_block", toBlock],
+      ["pending_safe_block", safeBlockForMarkets],
+      ["pending_market_addresses", JSON.stringify(markets.map(m => String(m.address).toLowerCase()))],
+      ["market_offset", 0]
+    ].map(([key, value]) => db.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), checkpointAt)));
   }
 
   const marketOffset = Number(await getState(db, "market_offset") || 0);
