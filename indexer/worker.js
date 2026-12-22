@@ -472,7 +472,7 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(marketOffset) || marketOffset < 0 || marketOffset >= markets.length) {
     throw new Error("Stored market_offset is invalid; refusing to advance cursor");
   }
-  const configuredMarketsPerCycle = Number(env.MARKETS_PER_CYCLE || 5);
+  const configuredMarketsPerCycle = Number(env.MARKETS_PER_CYCLE || 10);
   const marketsPerCycle = Number.isInteger(configuredMarketsPerCycle)
     ? Math.max(1, Math.min(10, configuredMarketsPerCycle)) : 5;
   const marketBatch = markets.slice(marketOffset, marketOffset + marketsPerCycle);
@@ -690,7 +690,7 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export async function runScheduledScanCycle(env, batchSize = 25) {
+export async function runScheduledScanCycle(env, batchSize = 40) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
   if (!leaseUntil) {
