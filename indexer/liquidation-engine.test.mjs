@@ -246,3 +246,39 @@ test("classifies actual accrued debt and collateral separately from event partic
  assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
  assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
 });
+
+test("batches all Venus market and accrued reads through the supplied Multicall3 callback", async () => {
+ const account="0x1111111111111111111111111111111111111111";
+ const market="0x2222222222222222222222222222222222222222";
+ const underlying="0x3333333333333333333333333333333333333333";
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const blockTag="0xabc";
+ const word=n=>BigInt(n).toString(16).padStart(64,"0");
+ const addressWord=a=>a.slice(2).toLowerCase().padStart(64,"0");
+ const words=(...v)=>"0x"+v.map(word).join("");
+ const batches=[];
+ const rpc=async(method,params)=>{
+  assert.equal(method,"eth_call");
+  assert.equal(params[1],blockTag);
+  assert.equal(params[0].to,comptroller);
+  assert.equal(params[0].data.slice(0,10),"0xabfceffc");
+  return "0x"+word(32)+word(1)+addressWord(market);
+ };
+ const multicall=async(calls,pinned)=>{
+  assert.equal(pinned,blockTag);
+  batches.push(calls);
+  return calls.map(call=>{
+   const sig=call.data.slice(0,10);
+   if(sig==="0xc37f68e2") return words(0n,100n*10n**8n,50n*10n**18n,2n*10n**28n);
+   if(sig==="0x313ce567") return words(8n);
+   if(sig==="0x6f307dc3") return "0x"+addressWord(underlying);
+   if(sig===selector("borrowBalanceCurrent(address)")) return words(55n*10n**18n);
+   if(sig===selector("exchangeRateCurrent()")) return words(21n*10n**27n);
+   throw new Error("Unexpected batched selector "+sig);
+  });
+ };
+ const result=await readAccruedAccountPositions({rpc,multicall,comptroller,account,blockTag});
+ assert.equal(result.positions[0].borrowBalanceRaw,(55n*10n**18n).toString());
+ assert.equal(result.positions[0].suppliedUnderlying,"210");
+ assert.deepEqual(batches.map(batch=>batch.length),[3,1,2]);
+});
