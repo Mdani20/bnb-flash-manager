@@ -1,11 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchMarketLogs, normalizeChunkBlocks, normalizeMarketsPerCycle, selectSafeBlock } from "./worker.js";
+import worker from "./worker.js";
 
 const markets = Array.from({ length: 11 }, (_, i) => ({
   address: "0x" + String(i + 1).padStart(40, "0")
 }));
 const topics = ["0x" + "a".repeat(64)];
+
+test("read-only status exposes the verified Preview market manifest checkpoint", async () => {
+  const values = {
+    cursor_block: "2763824",
+    last_run_at: "2026-12-22T23:25:14.185Z",
+    start_block: "2472670",
+    market_boundary_manifest_block: "140460039"
+  };
+  const db = {
+    prepare(sql) {
+      let key = null;
+      return {
+        bind(value) { key = value; return this; },
+        async first() {
+          if (sql.includes("SELECT value FROM indexer_state")) return { value: values[key] ?? null };
+          if (sql.includes("COUNT(*) AS n FROM indexed_accounts")) return { n: 1699 };
+          if (sql.includes("COUNT(*) AS n FROM indexed_markets")) return { n: 55 };
+          return null;
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://preview.example/status"), { DB: db });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.startBlock, 2472670);
+  assert.equal(payload.marketBoundaryManifestBlock, 140460039);
+  assert.equal(payload.coreMarkets, 55);
+});
 
 test("fetchMarketLogs uses small sequential market batches by default", async () => {
   const calls = [];
