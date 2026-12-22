@@ -7,6 +7,7 @@ import { summarizeSnapshotCoherence } from "./snapshot-coherence.js";
 import { runBounded } from "./bounded-concurrency.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { multicall3 } from "./multicall3.js";
+import { runArchiveRpcRangeDiagnostic } from "./archive-rpc-diagnostic.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -918,6 +919,13 @@ export default {
           "FROM indexed_opportunity_checks ORDER BY block_number DESC, scanned_at DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, opportunities: rows.results || [], note: "screened_profitable is a fixed-block estimate only; it is not transaction-verified and no transaction is submitted." });
+      }
+      if (url.pathname === "/rpc-range-diagnostic") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) {
+          return json({ error: "Unauthorized" }, 401);
+        }
+        return json(await runArchiveRpcRangeDiagnostic(env));
       }
       if (url.pathname === "/run-cycle") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
