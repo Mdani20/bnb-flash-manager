@@ -22,6 +22,30 @@ function json(data, status = 200) {
   });
 }
 
+export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics, batchSize = 5 }) {
+  if (typeof rpc !== "function") throw new Error("A JSON-RPC function is required");
+  if (!Array.isArray(markets) || !markets.length) throw new Error("At least one market is required");
+  if (!Array.isArray(topics) || !topics.length) throw new Error("At least one event topic is required");
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 20) {
+    throw new Error("batchSize must be an integer from 1 to 20");
+  }
+  const allLogs = [];
+  for (let offset = 0; offset < markets.length; offset += batchSize) {
+    const marketBatch = markets.slice(offset, offset + batchSize);
+    const logs = await rpc("eth_getLogs", [{
+      address: marketBatch.map(m => m.address),
+      fromBlock: "0x" + fromBlock.toString(16),
+      toBlock: "0x" + toBlock.toString(16),
+      topics: [topics]
+    }]);
+    if (!Array.isArray(logs)) {
+      throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
+    }
+    allLogs.push(...logs);
+  }
+  return allLogs;
+}
+
 export async function rpc(env, method, params) {
   const endpoints = [...new Set([
     ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
@@ -331,15 +355,16 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  const logs = await rpc(env, "eth_getLogs", [{
-    address: markets.map(m => m.address),
-    fromBlock: "0x" + fromBlock.toString(16),
-    toBlock: "0x" + toBlock.toString(16),
-    topics: [topics]
-  }]);
-  if (!Array.isArray(logs)) {
-    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
-  }
+  // Split the 55-market request into small sequential batches. Every batch
+  // must succeed before any event persistence or cursor advancement occurs.
+  const logs = await fetchMarketLogs({
+    rpc: (method, params) => rpc(env, method, params),
+    markets,
+    fromBlock,
+    toBlock,
+    topics,
+    batchSize: 5
+  });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   // A matching but malformed log is a hard failure. Never advance the cursor
   // after silently dropping a candidate-address event.
