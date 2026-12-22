@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchMarketLogs } from "./worker.js";
+import { fetchMarketLogs, selectSafeBlock } from "./worker.js";
 
 const markets = Array.from({ length: 11 }, (_, i) => ({
   address: "0x" + String(i + 1).padStart(40, "0")
@@ -77,4 +77,23 @@ test("fetchMarketLogs validates batch size", async () => {
     fetchMarketLogs({ rpc: async () => [], markets, fromBlock: 1, toBlock: 2, topics, batchSize: 0 }),
     /batchSize must be an integer/
   );
+});
+
+
+test("selectSafeBlock accepts a finalized block that is not ahead of latest", () => {
+  assert.equal(selectSafeBlock({ latest: 1000, finalized: { number: "0x3d0" }, finalityBlocks: 15 }), 976);
+});
+
+test("selectSafeBlock falls back when finalized block is ahead of latest", () => {
+  assert.equal(selectSafeBlock({ latest: 1000, finalized: { number: "0x500" }, finalityBlocks: 15 }), 985);
+});
+
+test("selectSafeBlock falls back when finalized block is malformed or unavailable", () => {
+  assert.equal(selectSafeBlock({ latest: 1000, finalized: { number: "not-a-block" }, finalityBlocks: 20 }), 980);
+  assert.equal(selectSafeBlock({ latest: 1000, finalized: null, finalityBlocks: 20 }), 980);
+});
+
+test("selectSafeBlock bounds configured finality depth", () => {
+  assert.equal(selectSafeBlock({ latest: 1000, finalized: null, finalityBlocks: 10000 }), 800);
+  assert.equal(selectSafeBlock({ latest: 10, finalized: null, finalityBlocks: 15 }), 0);
 });
