@@ -1,0 +1,32 @@
+name: Free public BSC receipt and log provider probe
+
+on:
+  push:
+    branches:
+      - diagnostic/free-bsc-receipt-log-providers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe public providers (read-only)
+        run: node indexer/free-bsc-receipt-log-providers.mjs
+      - name: Upload sanitized report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-bsc-receipt-log-providers
+          path: free-bsc-receipt-log-providers.json
+          if-no-files-found: warn
+          retention-days: 7
