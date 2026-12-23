@@ -33,7 +33,21 @@ export async function runTenEnginePipeline({ adapters = {}, context = {} } = {})
     }
     try {
       const output = normalizeResult(await adapter({ context, previous: Object.fromEntries(completed) }));
-      const passed = SUCCESS.has(output.status) && output.ok !== false && output.verified !== false;
+      let passed = SUCCESS.has(output.status) && output.ok !== false && output.verified !== false;
+      if (stage.id === "net_profit_gate") {
+        try { passed = passed && output.verified === true && BigInt(output.netProfitUsdWad) > 0n; }
+        catch { passed = false; }
+      }
+      if (stage.id === "fork_simulation") {
+        try { passed = passed && output.verified === true && BigInt(output.netProfitUsdWad) > 0n; }
+        catch { passed = false; }
+      }
+      if (stage.id === "opportunity_ranking") {
+        passed = passed && output.verified === true && output.classification === "fork_positive";
+      }
+      if (stage.id === "alerts") {
+        passed = passed && output.deduplicated === true;
+      }
       const result = { id: stage.id, label: stage.label,
         status: passed ? "success" : FAILURE.has(output.status) ? "failed" : "not_verified", output };
       results.push(result); completed.set(stage.id, result);
