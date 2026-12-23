@@ -7,7 +7,6 @@ on:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
       - "test/VenusCurrentShortfallFork.t.sol"
-      - "test/VenusCurrentShortfallFork.t.sol"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
   push:
     branches:
@@ -15,6 +14,7 @@ on:
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
+      - "test/VenusCurrentShortfallFork.t.sol"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
 
 jobs:
