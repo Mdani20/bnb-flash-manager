@@ -1,0 +1,26 @@
+name: Triport Preview read-only status check
+
+on:
+  push:
+    branches:
+      - engine/triport-preview-fallback
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read Preview health and indexer status
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev";
+          for (const route of ["/health", "/status"]) {
+            const response = await fetch(base + route, { headers: { accept: "application/json" } });
+            const payload = await response.json().catch(() => ({ error: "invalid JSON", status: response.status }));
+            console.log(JSON.stringify({ route, httpStatus: response.status, payload }, null, 2));
+            if (!response.ok || payload.ok !== true) process.exitCode = 1;
+          }
+          NODE
