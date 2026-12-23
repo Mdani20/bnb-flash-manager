@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildShortfallPriorityQuery, createArchiveIndexingEnv, createHealthScanEnv, getScheduledTaskForCron, readPositionsSafely, runIndexingSafely, scanCandidateHealth } from "./worker.js";
+import { buildShortfallPriorityQuery, createArchiveIndexingEnv, createHealthScanEnv, getScheduledTaskForCron, normalizeHealthScanBatchSize, readPositionsSafely, runIndexingSafely, scanCandidateHealth } from "./worker.js";
 
 const account = "0x1111111111111111111111111111111111111111";
 const word = value => BigInt(value).toString(16).padStart(64, "0");
@@ -52,6 +52,15 @@ function mockEnv({ shortfall, positionRefreshFails = false }) {
     restore() { globalThis.fetch = originalFetch; }
   };
 }
+
+test("health scan batch size is finite, bounded, and defaults safely", () => {
+  assert.equal(normalizeHealthScanBatchSize("1"), 1);
+  assert.equal(normalizeHealthScanBatchSize("5"), 5);
+  assert.equal(normalizeHealthScanBatchSize("0"), 1);
+  assert.equal(normalizeHealthScanBatchSize("99"), 20);
+  assert.equal(normalizeHealthScanBatchSize("invalid"), 5);
+  assert.equal(normalizeHealthScanBatchSize("invalid", 3), 3);
+});
 
 test("scheduled cron expressions dispatch indexing and health to separate invocations", () => {
   assert.equal(getScheduledTaskForCron("*/5 * * * *"), "indexing");
