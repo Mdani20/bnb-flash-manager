@@ -41,11 +41,8 @@ for (const [name, url] of providers) {
     if (item.chainId !== 56) throw new Error("wrong chainId " + item.chainId);
     const latestBlock = await rpc(url, "eth_blockNumber", []);
     item.latestBlock = Number(BigInt(latestBlock));
-    const comptrollerMarkets = await rpc(url, "eth_call", [
-      { to: "0xfd36e2c2a6789db23113685031d7f16329158384", data: "0x252c09d7" },
-      "latest"
-    ]);
-    item.coreMarketCallBytes = Math.max(0, (comptrollerMarkets.length - 2) / 2);
+    const latestBlockData = await rpc(url, "eth_getBlockByNumber", [latestBlock, false]);
+    item.latestBlockTimestamp = latestBlockData?.timestamp || null;
     const accountLiquidity = await rpc(url, "eth_call", [
       { to: "0xfd36e2c2a6789db23113685031d7f16329158384", data: "0x5ec88c79" + "2f96a643d7fd98d2664364454b3f74ace529b93a".padStart(64, "0") },
       "latest"
