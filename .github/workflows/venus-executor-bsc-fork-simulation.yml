@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - "feature/venus-bsc-fork-simulation"
+      - "diagnostic/fork-simulate-current-shortfall"
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
@@ -24,10 +25,10 @@ concurrency:
 jobs:
   pinned-bnb-fork:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     env:
-      BSC_ARCHIVE_RPC_URL: https://bsc-dataseed.binance.org
-      BSC_FORK_RPC_URLS: https://bsc-rpc.publicnode.com,https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org
+      BSC_ARCHIVE_RPC_URL: ""
+      BSC_FORK_RPC_URLS: https://bsc.api.pocket.network,https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org,https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
@@ -40,7 +41,7 @@ jobs:
           const urls = [
             process.env.BSC_ARCHIVE_RPC_URL,
             ...process.env.BSC_FORK_RPC_URLS.split(",").map(value => value.trim()).filter(Boolean)
-          ];
+          ].filter(Boolean);
           const blockTag = "0x" + (140929718).toString(16);
           let selected = "";
           const failures = [];
@@ -83,15 +84,15 @@ jobs:
             console.error(JSON.stringify({ failures }));
             throw new Error("No public BNB RPC returned pinned-block Unitroller state");
           }
-          appendFileSync(process.env.GITHUB_ENV, `BSC_ARCHIVE_RPC_URL=${selected}\n`);
+          appendFileSync(process.env.GITHUB_ENV, `BSC_ARCHIVE_RPC_URL=${selected}\\n`);
           NODE
       - name: Simulate current Shortfall candidate on a disposable BNB fork
         run: |
-          forge test \
-            --match-path test/VenusCurrentShortfallFork.t.sol \
-            --fork-url "$BSC_ARCHIVE_RPC_URL" \
-            --fork-block-number 140929718 \
-            --chain-id 56 \
-            --gas-price 100000000 \
-            --gas-report \
+          forge test \\
+            --match-path test/VenusCurrentShortfallFork.t.sol \\
+            --fork-url "$BSC_ARCHIVE_RPC_URL" \\
+            --fork-block-number 140929718 \\
+            --chain-id 56 \\
+            --gas-price 100000000 \\
+            --gas-report \\
             -vvvv
