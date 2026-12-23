@@ -26,4 +26,4 @@ jobs:
         with:
           version: stable
       - name: Compile and run mock-based executor tests
-        run: forge test --no-match-path test/VenusCoreFlashExecutorFork.t.sol -vvv
+        run: forge test --no-match-path 'test/Venus.*Fork.t.sol' -vvv
