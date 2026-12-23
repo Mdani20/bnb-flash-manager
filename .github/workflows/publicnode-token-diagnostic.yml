@@ -1,0 +1,38 @@
+name: PublicNode token path diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/publicnode-token-path-auth-clean
+    paths:
+      - indexer/publicnode-archive-diagnostic.mjs
+      - .github/workflows/publicnode-token-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate diagnostic script syntax
+        run: node --check indexer/publicnode-archive-diagnostic.mjs
+      - name: Probe PublicNode token transports without exposing credentials
+        env:
+          PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+          BSC_RPC_URL: https://bsc-rpc.publicnode.com
+        run: node --experimental-default-type=module indexer/publicnode-archive-diagnostic.mjs
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-publicnode-archive-diagnostic-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14

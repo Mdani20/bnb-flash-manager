@@ -6,7 +6,7 @@ import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_CODE = /^0x0*$/i;
 const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|ECONNRESET|fetch failed/i;
-const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
+const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than|query exceeds max results|exceeds max results|retry with the range/i;
 
 export function validateManifest(manifest) {
   if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
@@ -100,7 +100,16 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
     const eventName = Object.entries(EVENT_TOPICS).find(([, value]) => value === topic)?.[0];
     if (!eventName || !validateVTokenEventLog(log, eventName)) {
       malformedLogs++;
-      throw new Error("Malformed or unknown matching log; refusing coverage for " + market.address);
+      const shape = {
+        eventName: eventName || "unrecognized-topic",
+        topic0: String(log?.topics?.[0] || "").toLowerCase(),
+        topicsLength: Array.isArray(log?.topics) ? log.topics.length : null,
+        dataBytes: typeof log?.data === "string" && log.data.startsWith("0x") ? (log.data.length - 2) / 2 : null,
+        transactionHashValid: /^0x[a-fA-F0-9]{64}$/.test(String(log?.transactionHash || "")),
+        blockNumberPresent: log?.blockNumber != null,
+        logIndexPresent: log?.logIndex != null
+      };
+      throw new Error("Malformed or unknown matching log; refusing coverage: " + JSON.stringify(shape));
     }
     const identity = String(log.transactionHash).toLowerCase() + ":" + String(BigInt(log.logIndex));
     if (seenLogs.has(identity)) continue;

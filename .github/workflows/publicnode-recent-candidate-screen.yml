@@ -1,0 +1,149 @@
+name: PublicNode recent Venus candidate screen
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/publicnode-token-path-auth-clean
+    paths:
+      - .github/workflows/publicnode-recent-candidate-screen.yml
+      - indexer/historical-backfill.mjs
+      - indexer/vtoken-events.js
+      - indexer/liquidation-engine.js
+      - indexer/scan-candidate-health.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate read-only scanner modules
+        run: |
+          node --check indexer/historical-backfill.mjs
+          node --check indexer/scan-candidate-health.mjs
+          node --check indexer/venus-market-discovery.js
+      - name: Discover recent event participants and screen current account health
+        env:
+          ALLNODES_PUBLICNODE_TOKEN: ${{ secrets.ALLNODES_PUBLICNODE_TOKEN }}
+        run: |
+          node --experimental-default-type=module --input-type=module <<'NODE'
+          import { mkdir, writeFile } from "node:fs/promises";
+          await mkdir("artifacts", { recursive: true });
+          import { scanMarketRange } from "./indexer/historical-backfill.mjs";
+          import { scanCandidatesAtBlock } from "./indexer/scan-candidate-health.mjs";
+          import { getCoreMarketAddressesFromComptroller } from "./indexer/venus-market-discovery.js";
+
+          const token = process.env.ALLNODES_PUBLICNODE_TOKEN;
+          if (!token) throw new Error("ALLNODES_PUBLICNODE_TOKEN is required");
+          const rpcUrl = "https://bsc-rpc.publicnode.com/" + encodeURIComponent(token);
+          const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+          // vBNB is the native-asset market: it has no ERC-20 underlying() address.
+          // Venus market metadata defines its underlying asset as native BNB (18 decimals).
+          const NATIVE_MARKETS = {
+            "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18
+          };
+          let requestId = 0;
+          async function rpc(method, params) {
+            const response = await fetch(rpcUrl, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw new Error("RPC HTTP " + response.status);
+            const payload = await response.json();
+            if (payload.error) {
+              const safeMessage = String(payload.error.message || "RPC error")
+                .replaceAll(token, "[REDACTED]")
+                .replaceAll(encodeURIComponent(token), "[REDACTED]");
+              throw new Error(method + " RPC error " + payload.error.code + ": " + safeMessage);
+            }
+            if (!Object.hasOwn(payload, "result")) throw new Error(method + " omitted result");
+            return payload.result;
+          }
+
+          if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC is not BNB Chain");
+          const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
+          let safeBlock;
+          try {
+            const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
+            safeBlock = finalized?.number ? Number(BigInt(finalized.number)) : NaN;
+          } catch { safeBlock = NaN; }
+          if (!Number.isSafeInteger(safeBlock)) safeBlock = Math.max(0, latest - 30);
+          if (!Number.isSafeInteger(safeBlock) || safeBlock > latest) throw new Error("Could not establish a safe fixed block");
+
+          const blockTag = "0x" + safeBlock.toString(16);
+          const marketAddresses = await getCoreMarketAddressesFromComptroller({ rpc, comptroller: COMPTROLLER, blockTag });
+          if (!marketAddresses.length || marketAddresses.length > 200) throw new Error("Unexpected Core market count");
+
+          const windowBlocks = 50000;
+          const fromBlock = Math.max(1, safeBlock - windowBlocks + 1);
+          const marketReports = [];
+          const candidateSet = new Set();
+          for (let i = 0; i < marketAddresses.length; i++) {
+            const address = marketAddresses[i];
+            const report = await scanMarketRange(
+              rpc,
+              { address, symbol: "market-" + (i + 1), deploymentBlock: fromBlock },
+              fromBlock,
+              safeBlock
+            );
+            marketReports.push(report);
+            for (const candidate of report.candidates) candidateSet.add(candidate);
+          }
+
+          const allCandidates = [...candidateSet].sort();
+          const maxCandidates = 500;
+          const selectedCandidates = allCandidates.slice(0, maxCandidates);
+          const health = await scanCandidatesAtBlock({
+            rpc,
+            candidates: selectedCandidates,
+            blockNumber: safeBlock,
+            nativeMarkets: NATIVE_MARKETS,
+            concurrency: 2
+          });
+
+          const discovery = {
+            chainId: 56,
+            evaluatedAtBlock: safeBlock,
+            latestBlock: latest,
+            window: { fromBlock, toBlock: safeBlock, blocks: safeBlock - fromBlock + 1 },
+            marketCount: marketReports.length,
+            totalHistoricalLogs: marketReports.reduce((n, item) => n + item.logs, 0),
+            uniqueEventParticipants: allCandidates.length,
+            markets: marketReports.map(({ market, symbol, fromBlock, toBlock, logs, uniqueCandidates, rpcLogRequests, rangeSplits }) =>
+              ({ market, symbol, fromBlock, toBlock, logs, uniqueCandidates, rpcLogRequests, rangeSplits })),
+            scope: "recent event-participant window only; not complete borrower history"
+          };
+          const summary = {
+            ...discovery,
+            selectedForHealthScan: selectedCandidates.length,
+            notScannedDueToBound: Math.max(0, allCandidates.length - selectedCandidates.length),
+            accountsScanned: health.scanned,
+            scanErrors: health.errors,
+            accountsWithDebt: health.accountsWithDebt,
+            accountsWithCollateral: health.accountsWithCollateral,
+            shortfallAccounts: health.shortfallAccounts,
+            actionableLiquidations: 0,
+            note: "Shortfall is only a screening signal. No repay/seize profitability proof, executor authorization, transaction simulation, signing or submission."
+          };
+          await writeFile("artifacts/recent-window-candidate-discovery.json", JSON.stringify(discovery, null, 2) + "\n");
+          await writeFile("artifacts/recent-window-candidate-health.json", JSON.stringify(health, null, 2) + "\n");
+          await writeFile("artifacts/recent-window-candidate-summary.json", JSON.stringify(summary, null, 2) + "\n");
+          process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+          NODE
+      - name: Upload read-only candidate screening reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publicnode-recent-candidate-screen-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14

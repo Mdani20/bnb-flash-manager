@@ -246,3 +246,13 @@ test("classifies actual accrued debt and collateral separately from event partic
  assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
  assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
 });
+
+
+test("malformed eth_call diagnostics identify target and selector without exposing result data", async () => {
+ const comptroller="0x4444444444444444444444444444444444444444";
+ const account="0x1111111111111111111111111111111111111111";
+ await assert.rejects(
+  readAccruedAccountPositions({rpc:async()=>undefined,comptroller,account,blockTag:"0x123"}),
+  /Malformed eth_call result for 0x4444444444444444444444444444444444444444 selector 0xabfceffc \(type=undefined, length=n\/a\)/
+ );
+});
