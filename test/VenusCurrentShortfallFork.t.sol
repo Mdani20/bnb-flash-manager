@@ -160,12 +160,6 @@ contract VenusCurrentShortfallForkTest {
             return;
         }
 
-        if (_isActionPaused(VTUSDOLD, 5) || _isActionPaused(collateralMarket, 4) ||
-            _isActionPaused(collateralMarket, 1)) {
-            emit CandidateSkipped(collateralMarket, "Liquidation, seize, or redeem action is paused");
-            return;
-        }
-
         uint256 borrowerDebt = debtMarket.borrowBalanceCurrent(BORROWER);
         uint256 borrowerCollateral = IERC20CurrentFork(collateralMarket).balanceOf(BORROWER);
         if (borrowerDebt == 0 || borrowerCollateral == 0) {
@@ -210,7 +204,6 @@ contract VenusCurrentShortfallForkTest {
         uint256 low = 1;
         uint256 high = maxRepay;
         uint256 collateralBackedRepay;
-        uint256 maxGrossSeize;
         for (uint256 i; i < 128 && low <= high; ++i) {
             uint256 mid = low + (high - low + 1) / 2;
             (uint256 quoteError, uint256 seizeTokens) =
@@ -219,7 +212,6 @@ contract VenusCurrentShortfallForkTest {
                 );
             if (quoteError == 0 && seizeTokens <= borrowerCollateral) {
                 collateralBackedRepay = mid;
-                maxGrossSeize = seizeTokens;
                 low = mid + 1;
             } else {
                 high = mid - 1;
@@ -337,14 +329,6 @@ contract VenusCurrentShortfallForkTest {
         } catch (bytes memory reason) {
             emit CandidateRejected(collateralMarket, reason);
         }
-    }
-
-    function _isActionPaused(address market, uint8 action) private view returns (bool) {
-        (bool ok, bytes memory data) = UNITROLLER.staticcall(
-            abi.encodeWithSignature("actionPaused(address,uint8)", market, action)
-        );
-        if (!ok || data.length < 32) return true;
-        return abi.decode(data, (bool));
     }
 
     function _bestPath(address tokenIn, address tokenOut, uint256 amountIn)
