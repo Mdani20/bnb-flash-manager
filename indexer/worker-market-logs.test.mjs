@@ -81,8 +81,8 @@ test("fetchMarketLogs batches ten market addresses into one historical RPC reque
   assert.deepEqual(result, []);
 });
 
-test("forty-market historical batch stays within four bounded eth_getLogs requests", async () => {
-  const fortyMarkets = Array.from({ length: 40 }, (_, i) => ({
+test("fifty-five-market historical batch stays within six bounded eth_getLogs requests", async () => {
+  const fiftyFiveMarkets = Array.from({ length: 55 }, (_, i) => ({
     address: "0x" + String(i + 1).padStart(40, "0")
   }));
   const calls = [];
@@ -91,15 +91,16 @@ test("forty-market historical batch stays within four bounded eth_getLogs reques
       calls.push({ method, addresses: params[0].address });
       return [];
     },
-    markets: fortyMarkets,
+    markets: fiftyFiveMarkets,
     fromBlock: 2_733_648,
     toBlock: 2_763_647,
     topics,
     batchSize: 10,
     maxRequests: 20
   });
-  assert.equal(calls.length, 4);
-  assert.ok(calls.every(call => call.method === "eth_getLogs" && call.addresses.length === 10));
+  assert.equal(calls.length, 6);
+  assert.deepEqual(calls.map(call => call.addresses.length), [10, 10, 10, 10, 10, 5]);
+  assert.ok(calls.every(call => call.method === "eth_getLogs"));
 });
 
 test("historical chunk size is bounded to the verified 30k RPC range", () => {
@@ -109,10 +110,11 @@ test("historical chunk size is bounded to the verified 30k RPC range", () => {
   assert.equal(normalizeChunkBlocks("invalid"), 100);
 });
 
-test("market batch size is bounded to forty markets per cycle", () => {
+test("market batch size is bounded to fifty-five markets per cycle", () => {
   assert.equal(normalizeMarketsPerCycle("20"), 20);
   assert.equal(normalizeMarketsPerCycle("40"), 40);
-  assert.equal(normalizeMarketsPerCycle("50"), 40);
+  assert.equal(normalizeMarketsPerCycle("55"), 55);
+  assert.equal(normalizeMarketsPerCycle("60"), 55);
   assert.equal(normalizeMarketsPerCycle("0"), 1);
   assert.equal(normalizeMarketsPerCycle("invalid"), 5);
 });

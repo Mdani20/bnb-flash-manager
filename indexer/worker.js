@@ -476,7 +476,7 @@ export function normalizeChunkBlocks(value) {
 export function normalizeMarketsPerCycle(value) {
   const configured = Number(value || 10);
   return Number.isInteger(configured)
-    ? Math.max(1, Math.min(40, configured))
+    ? Math.max(1, Math.min(55, configured))
     : 5;
 }
 

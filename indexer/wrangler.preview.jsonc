@@ -13,7 +13,7 @@
   ],
   "vars": {
     "CHUNK_BLOCKS": "30000",
-    "MARKETS_PER_CYCLE": "40",
+    "MARKETS_PER_CYCLE": "55",
     "HEALTH_SCAN_BATCH_SIZE": "5",
     "HEALTH_SCAN_CONCURRENCY": "1",
     "FINALITY_BLOCKS": "15",
@@ -34,4 +34,4 @@
 
 // Preview-only tuning based on observed eth_getLogs 413 splitting and Worker subrequest-budget exhaustion.
 // Serialize account health RPC work to prevent nested Shortfall position reads from exhausting per-invocation subrequests.
-// Single-block chunks avoid recursive range splitting; forty markets per cycle reduce the number of cycles per 30k-block range while retaining bounded RPC requests.
+// Single-block chunks avoid recursive range splitting; fifty-five markets per cycle reduce the number of cycles per 30k-block range while retaining bounded RPC requests.
