@@ -1,9 +1,7 @@
-name: Continuous read-only Venus watch
+name: Venus regression checks and manual live verification
 
 on:
-  # Periodic read-only health checks; this workflow never writes D1 or submits transactions.
-  schedule:
-    - cron: '*/30 * * * *'
+  # Live RPC checks are manual; periodic CI must not be mistaken for opportunity monitoring.
   workflow_dispatch:
   pull_request:
     paths:
@@ -55,10 +53,14 @@ jobs:
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
       - name: Read-only BNB Core Unitroller verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
       - name: Read-only BNB Core Liquidator verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
       - name: Read-only BNB Core market and oracle verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
