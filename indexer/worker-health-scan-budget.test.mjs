@@ -71,8 +71,8 @@ test("scheduled cron expressions dispatch indexing and health to separate invoca
 test("archive indexing uses only archive endpoints and excludes public health fallbacks", () => {
   const env = {
     SOLIDRPC_BSC_RPC_URL: "https://archive.solidrpc.example",
-    BSC_ARCHIVE_RPC_URL: "https://archive-backup.example",
-    BSC_RPC_URL: "https://allnodes-archive-primary.example",
+    BSC_ARCHIVE_RPC_URL: "https://allnodes-archive-primary.example",
+    BSC_RPC_URL: "https://quicknode-general.example",
     BSC_RPC_URLS: "https://publicnode.example",
     BSC_ARCHIVE_RPC_URLS: "https://archive-fallback.example"
   };
