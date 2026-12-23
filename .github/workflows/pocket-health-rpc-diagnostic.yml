@@ -1,0 +1,28 @@
+name: Pocket BNB health RPC diagnostic
+
+on:
+  push:
+    branches:
+      - "diagnostic/pocket-health-rpc"
+    paths:
+      - "indexer/pocket-health-rpc-diagnostic.mjs"
+      - "indexer/multicall3.js"
+      - ".github/workflows/pocket-health-rpc-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pocket-health-rpc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify direct and Multicall3 latest-state health reads
+        env:
+          POCKET_HEALTH_RPC_URL: https://bsc.api.pocket.network
+        run: node indexer/pocket-health-rpc-diagnostic.mjs
