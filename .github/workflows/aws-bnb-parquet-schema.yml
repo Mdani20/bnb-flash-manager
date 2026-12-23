@@ -1,0 +1,26 @@
+name: AWS BNB parquet schema inspection
+on:
+  push:
+    branches:
+      - diagnostic/aws-bnb-parquet-schema-read
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install parquet reader
+        run: python -m pip install pyarrow
+      - name: Inspect public BNB parquet schemas
+        run: python indexer/aws-bnb-parquet-schema.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aws-bnb-parquet-schema
+          path: aws-bnb-parquet-schema.json
+          retention-days: 7
