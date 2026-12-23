@@ -1,3 +1,4 @@
+# The PR-only RPC matrix step is intentionally read-only and never deploys.
 name: Worker syntax check
 
 on:
@@ -5,6 +6,7 @@ on:
     paths:
       - "cloudflare-worker.js"
       - "indexer/worker.js"
+      - "indexer/free-public-rpc-range-matrix.mjs"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -16,6 +18,7 @@ on:
 jobs:
   syntax:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,3 +28,12 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
+      - name: Probe free public BNB RPC historical log ranges
+        run: node --experimental-default-type=module indexer/free-public-rpc-range-matrix.mjs
+      - name: Upload sanitized public RPC probe report
+        if: always() && hashFiles('free-public-rpc-range-matrix.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-public-bnb-rpc-range-matrix
+          path: free-public-rpc-range-matrix.json
+          retention-days: 7

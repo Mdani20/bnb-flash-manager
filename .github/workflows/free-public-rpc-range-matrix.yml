@@ -1,0 +1,35 @@
+name: Free public BNB RPC range matrix
+
+on:
+  push:
+    branches:
+      - "diagnostic/free-public-rpc-range-matrix"
+    paths:
+      - "indexer/free-public-rpc-range-matrix.mjs"
+      - ".github/workflows/free-public-rpc-range-matrix.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-public-bnb-rpc-range-matrix
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe public BNB RPC historical eth_getLogs ranges
+        run: node --experimental-default-type=module indexer/free-public-rpc-range-matrix.mjs
+      - name: Upload sanitized probe report
+        if: always() && hashFiles('free-public-rpc-range-matrix.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-public-bnb-rpc-range-matrix
+          path: free-public-rpc-range-matrix.json
+          retention-days: 7
