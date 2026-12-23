@@ -17,7 +17,7 @@
     "HEALTH_SCAN_BATCH_SIZE": "5",
     "HEALTH_SCAN_CONCURRENCY": "1",
     "HEALTH_SCAN_RPC_URL": "https://bsc-dataseed.binance.org",
-    "HEALTH_SCAN_RPC_URLS": "https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org,https://bsc-rpc.publicnode.com",
+    "HEALTH_SCAN_RPC_URLS": "https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org,https://bsc-rpc.publicnode.com,https://bsc.api.pocket.network",
     "FINALITY_BLOCKS": "15",
     "OPPORTUNITY_CANDIDATE_LIMIT": "3",
     "MAX_OPPORTUNITY_CHECKS": "10",
