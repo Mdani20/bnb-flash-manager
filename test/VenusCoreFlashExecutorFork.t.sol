@@ -22,8 +22,12 @@ interface IV2QuoteFork {
 }
 
 interface IComptrollerSeizeFork {
-    function liquidateCalculateSeizeTokens(address vTokenBorrowed, address vTokenCollateral, uint256 actualRepayAmount)
-        external view returns (uint256 errorCode, uint256 seizeTokens);
+    function liquidateCalculateSeizeTokens(
+        address borrower,
+        address vTokenBorrowed,
+        address vTokenCollateral,
+        uint256 actualRepayAmount
+    ) external view returns (uint256 errorCode, uint256 seizeTokens);
 }
 
 interface IVTokenCollateralFork {
@@ -107,7 +111,7 @@ contract VenusCoreFlashExecutorForkTest {
         path[2] = USDT;
 
         (uint256 seizeError, uint256 seizeTokens) =
-            IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(VUSDT, VCOLLATERAL, repayAmount);
+            IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(BORROWER, VUSDT, VCOLLATERAL, repayAmount);
         require(seizeError == 0 && seizeTokens > 0, "Venus seize calculation failed");
         uint256 estimatedCollateralOut =
             seizeTokens * IVTokenCollateralFork(VCOLLATERAL).exchangeRateStored() / WAD;
@@ -163,7 +167,7 @@ contract VenusCoreFlashExecutorForkTest {
         while (low < high) {
             uint256 mid = low + (high - low + 1) / 2;
             (uint256 errorCode, uint256 seizeTokens) =
-                IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(VUSDT, VCOLLATERAL, mid);
+                IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(BORROWER, VUSDT, VCOLLATERAL, mid);
             if (errorCode == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral) {
                 low = mid;
             } else {
