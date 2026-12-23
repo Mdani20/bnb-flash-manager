@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { EVENT_TOPICS } from "./indexer/vtoken-events.js";
+import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const TARGET_BLOCK = 2_763_647;
 const MARKET = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
@@ -16,7 +16,7 @@ const SPANS = [1, 5, 25, 100, 500, 1000, 5000];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function safeMessage(value) {
   return String(value || "unknown error")
-    .replace(/https?:\\/\\/[^\\s]+/gi, "[endpoint-redacted]")
+    .replace(/https?:\/\/[^\s]+/gi, "[endpoint-redacted]")
     .replace(/0x[0-9a-f]{40}/gi, "[address-redacted]")
     .slice(0, 220);
 }
