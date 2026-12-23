@@ -6,6 +6,8 @@ on:
       - "diagnostic/current-preview-shortfall-policy"
     paths:
       - "indexer/shortfall-liquidation-policy-audit.mjs"
+      - "indexer/liquidation-policy-gates.js"
+      - "indexer/liquidation-policy-gates.test.mjs"
       - ".github/workflows/shortfall-liquidation-policy-audit.yml"
 
 permissions:
@@ -24,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test conservative policy gate helpers
+        run: node --experimental-default-type=module --test indexer/liquidation-policy-gates.test.mjs
       - name: Run pinned-block read-only candidate policy audit
         env:
           BSC_RPC_URLS: https://bsc-dataseed.binance.org,https://bsc-dataseed1.binance.org,https://bsc-rpc.publicnode.com,https://bsc.api.pocket.network
