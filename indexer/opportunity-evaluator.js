@@ -104,8 +104,18 @@ export async function readCoreBorrowerPolicy({
   };
 }
 
-function priceToUsdWad(amountRaw, priceMantissa) {
+function ceilDiv(numerator, denominator) {
+  if (denominator <= 0n) throw new RangeError("Denominator must be positive");
+  return numerator === 0n ? 0n : (numerator + denominator - 1n) / denominator;
+}
+
+// Revenue is rounded down; liabilities and execution costs are rounded up.
+// This prevents integer truncation from manufacturing a marginal opportunity.
+function valueToUsdWadFloor(amountRaw, priceMantissa) {
   return amountRaw * priceMantissa / WAD;
+}
+function valueToUsdWadCeil(amountRaw, priceMantissa) {
+  return ceilDiv(amountRaw * priceMantissa, WAD);
 }
 
 /**
@@ -217,7 +227,7 @@ export function screenVerifiedCoreOpportunity({
       const feeMantissa = uint(flash?.feeMantissa, "Flash-loan fee mantissa");
       const flashCash = uint(flash?.cashRaw, "Flash-loan market cash");
       if (flashCash < repayRaw) reject("Flash-loan market cash is below the repay amount");
-      flashFeeRaw = repayRaw * feeMantissa / WAD;
+      flashFeeRaw = ceilDiv(repayRaw * feeMantissa, WAD);
     } else {
       if (!fundingQuote || fundingQuote.status !== "verified" ||
           fundingQuote.fundingMode !== "pancake_v2_flashswap" ||
@@ -271,21 +281,24 @@ export function screenVerifiedCoreOpportunity({
     if (gasQuote.status !== "verified" || gasQuote.blockTag !== blockTag) reject("Gas estimate is not verified at the pinned block");
     const gasLimit = uint(gasQuote.gasLimit, "Gas limit");
     const gasLimitCap = uint(maxGasLimit, "Maximum gas limit");
-    if (gasLimitCap > 0n && gasLimit > gasLimitCap) reject("Estimated gas limit exceeds configured maximum");
+    if (gasLimitCap === 0n) reject("Maximum gas limit must be positive");
+    else if (gasLimit > gasLimitCap) reject("Estimated gas limit exceeds configured maximum");
     const maxFeePerGas = uint(gasQuote.maxFeePerGasWei, "Maximum fee per gas");
     const nativePrice = uint(gasQuote.nativePriceUsdWad, "Native-asset USD price");
     if (gasLimit === 0n || maxFeePerGas === 0n || nativePrice === 0n) reject("Gas limit, gas price and native price must be positive");
 
     const minimumProfit = uint(minimumProfitUsdWad, "Minimum profit");
     const maxRepayUsd = uint(maxRepayUsdWad, "Maximum repay USD");
-    const repayUsdWad = priceToUsdWad(repayRaw, borrowedPrice);
+    if (minimumProfit === 0n) reject("Minimum net-profit threshold must be positive");
+    if (maxRepayUsd === 0n) reject("Maximum repay USD cap must be positive");
+    const repayUsdWad = valueToUsdWadCeil(repayRaw, borrowedPrice);
     if (maxRepayUsd > 0n && repayUsdWad > maxRepayUsd) reject("Repay notional exceeds configured maximum USD amount");
     if (rejections.length) return { status: "rejected", verified: false, blockTag, rejections };
 
-    const outputUsdWad = priceToUsdWad(amountOutMin, borrowedPrice);
-    const flashFeeUsdWad = priceToUsdWad(flashFeeRaw, borrowedPrice);
+    const outputUsdWad = valueToUsdWadFloor(amountOutMin, borrowedPrice);
+    const flashFeeUsdWad = valueToUsdWadCeil(flashFeeRaw, borrowedPrice);
     const gasCostWei = gasLimit * maxFeePerGas;
-    const gasCostUsdWad = priceToUsdWad(gasCostWei, nativePrice);
+    const gasCostUsdWad = valueToUsdWadCeil(gasCostWei, nativePrice);
     const netProfitUsdWad = outputUsdWad - repayUsdWad - flashFeeUsdWad - gasCostUsdWad;
 
     return {

@@ -68,7 +68,9 @@ function fixture(overrides = {}) {
     blockTag, borrower, borrowedMarket: borrow, collateralMarket: collateral, executor,
     positions, pair, marketSnapshot, liquidatorSnapshot, prices,
     borrowerPolicy, executorAuthorization, swapQuote, gasQuote,
-    minimumProfitUsdWad: "0",
+    minimumProfitUsdWad: WAD.toString(),
+    maxGasLimit: "500000",
+    maxRepayUsdWad: (200n*WAD).toString(),
     ...overrides
   };
 }
@@ -280,4 +282,26 @@ test("rejects a borrower restriction proof bound to the Liquidator proxy instead
  const result=screenVerifiedCoreOpportunity(f);
  assert.equal(result.status,"rejected");
  assert.match(result.rejections.join(" "),/actual executor caller/);
+});
+
+
+
+test("rounds flash fees and all liabilities upward while revenue stays rounded down", () => {
+  const f = fixture();
+  f.pair.executableRepayRaw = (50n*WAD + 1n).toString();
+  f.marketSnapshot.flashLoanMarkets[borrow].feeMantissa = "900000000000000";
+  const result = screenVerifiedCoreOpportunity(f);
+  assert.equal(result.flashFeeRaw, "45000000000000001");
+  assert.equal(result.status, "screened_profitable");
+});
+
+test("fails closed when minimum profit or risk caps are zero", () => {
+  for (const overrides of [
+    { minimumProfitUsdWad: "0" },
+    { maxGasLimit: "0" },
+    { maxRepayUsdWad: "0" }
+  ]) {
+    const result = screenVerifiedCoreOpportunity(fixture(overrides));
+    assert.equal(result.status, "rejected");
+  }
 });
