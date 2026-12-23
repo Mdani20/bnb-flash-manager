@@ -25,16 +25,14 @@ export async function inspectRpcEndpoint({ endpoint, index, fetchImpl = fetch, t
   try {
     const chainId = await request("eth_chainId", []);
     if (BigInt(chainId) !== 56n) throw new Error("WRONG_CHAIN");
-    const [blockHex, markets] = await Promise.all([
-      request("eth_blockNumber", []),
-      getCoreMarketAddressesFromComptroller({
-        rpc: request,
-        comptroller: COMPTROLLER,
-        blockTag: "latest"
-      })
-    ]);
+    const blockHex = await request("eth_blockNumber", []);
     const blockNumber = Number(BigInt(blockHex));
     if (!Number.isSafeInteger(blockNumber) || blockNumber < 1) throw new Error("INVALID_BLOCK");
+    const markets = await getCoreMarketAddressesFromComptroller({
+      rpc: request,
+      comptroller: COMPTROLLER,
+      blockTag: "0x" + blockNumber.toString(16)
+    });
     return {
       provider: "rpc-" + (index + 1),
       status: "healthy",
