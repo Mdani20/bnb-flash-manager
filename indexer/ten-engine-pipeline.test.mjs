@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runTenEnginePipeline, getTenEngineStageDefinitions } from "./ten-engine-pipeline.js";
 const ids = getTenEngineStageDefinitions().map(stage => stage.id);
-const allSuccess = Object.fromEntries(ids.map(id => [id, async () => ({ status: "success" })]));
+const allSuccess = Object.fromEntries(ids.map(id => [id, async () => {
+  if (id === "net_profit_gate" || id === "fork_simulation") return { status: "success", verified: true, netProfitUsdWad: "99" };
+  if (id === "opportunity_ranking") return { status: "success", verified: true, classification: "fork_positive" };
+  if (id === "alerts") return { status: "success", deduplicated: true };
+  return { status: "success" };
+}]));
 test("defines ten unique engines in dependency order", () => {
   assert.equal(ids.length, 10); assert.equal(new Set(ids).size, 10);
   assert.equal(ids[0], "historical_discovery"); assert.equal(ids[9], "alerts");
@@ -36,20 +41,13 @@ test("adapters receive context and prior outputs", async () => {
   assert.equal(observed.context.network, "bsc");
   assert.equal(observed.previous.historical_discovery.status, "success");
 });
-
 test("positive net-profit and fork stages require explicit verified evidence", async () => {
-  const adapters = { ...allSuccess,
-    net_profit_gate: async () => ({ status: "success", netProfitUsdWad: "99" })
-  };
+  const adapters = { ...allSuccess, net_profit_gate: async () => ({ status: "success", netProfitUsdWad: "99" }) };
   const result = await runTenEnginePipeline({ adapters });
-  assert.equal(result.stages[6].status, "not_verified");
-  assert.equal(result.stages[7].status, "blocked");
+  assert.equal(result.stages[6].status, "not_verified"); assert.equal(result.stages[7].status, "blocked");
 });
 test("ranking requires fork_positive evidence and alerts require deduplication", async () => {
-  const adapters = { ...allSuccess,
-    opportunity_ranking: async () => ({ status: "success", verified: true, classification: "fork_simulation_required" })
-  };
+  const adapters = { ...allSuccess, opportunity_ranking: async () => ({ status: "success", verified: true, classification: "fork_simulation_required" }) };
   const result = await runTenEnginePipeline({ adapters });
-  assert.equal(result.stages[8].status, "not_verified");
-  assert.equal(result.stages[9].status, "blocked");
+  assert.equal(result.stages[8].status, "not_verified"); assert.equal(result.stages[9].status, "blocked");
 });
