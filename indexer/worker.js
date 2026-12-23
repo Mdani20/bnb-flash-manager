@@ -166,14 +166,18 @@ export async function rpc(env, method, params, {
             break;
           }
           const error = new Error(message);
-          error.nonRetryable = true;
+          if (/missing trie node|header not found|historical state unavailable|pruned state|state is not available/i.test(message)) {
+            error.providerSpecific = true;
+          } else {
+            error.nonRetryable = true;
+          }
           throw error;
         }
         if (payload.result === undefined) throw new Error("RPC response has no result");
         return payload.result;
       } catch (error) {
         failures.push(String(error?.message || error).slice(0, 240));
-        if (error?.nonRetryable === true || endpoints.length === 1) throw error;
+        if ((error?.nonRetryable === true && error?.providerSpecific !== true) || endpoints.length === 1) throw error;
         break;
       }
     }
