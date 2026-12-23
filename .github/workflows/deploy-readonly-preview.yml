@@ -6,6 +6,7 @@ on:
     branches:
       - engine/parallel-snapshot-ranking
       - fix/separate-indexer-and-health-cron
+      - engine/triport-preview-fallback
 
 permissions:
   contents: read
