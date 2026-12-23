@@ -17,6 +17,10 @@ on:
       - "test/VenusCurrentShortfallFork.t.sol"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
 
+concurrency:
+  group: venus-executor-bnb-fork-simulation
+  cancel-in-progress: true
+
 jobs:
   pinned-bnb-fork:
     runs-on: ubuntu-latest
