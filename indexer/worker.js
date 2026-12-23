@@ -784,7 +784,7 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export export function createHealthScanEnv(env) {
+export function createHealthScanEnv(env) {
   // Health and opportunity checks only need recent pinned state. Keep them
   // off the archive RPC used by historical eth_getLogs backfill.
   return {
