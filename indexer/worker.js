@@ -3,6 +3,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
+import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
@@ -620,6 +621,17 @@ export default {
           "FROM indexed_opportunity_checks ORDER BY block_number DESC, scanned_at DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, opportunities: rows.results || [], note: "screened_profitable is a fixed-block estimate only; it is not transaction-verified and no transaction is submitted." });
+      }
+      if (url.pathname === "/ten-engine-preview") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const limit = Number(url.searchParams.get("limit") || 25);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json({ error: "limit must be 1..100" }, 400);
+        return json(await runTenEngineRuntime({
+          env,
+          rpc: (method, params) => rpc(env, method, params),
+          maxCandidates: limit
+        }));
       }
       if (url.pathname === "/run-cycle") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
