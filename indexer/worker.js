@@ -179,78 +179,88 @@ async function scanCandidateHealth(env, limit, offset) {
     "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
   ).bind(limit, offset).all();
   const candidates = rows.results || [];
-  let scanned = 0;
-  let errors = 0;
-  let shortfall = 0;
-  let accountsWithDebt = 0;
-  let accountsWithCollateral = 0;
-  let shortfallAccountsWithDebtAndCollateral = 0;
-  const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
-  for (const row of candidates) {
+  const now = new Date().toISOString();
+  const configuredConcurrency = Number(env.HEALTH_SCAN_CONCURRENCY || 3);
+  const concurrency = Number.isInteger(configuredConcurrency)
+    ? Math.max(1, Math.min(4, configuredConcurrency)) : 3;
+  let next = 0;
+  const results = new Array(candidates.length);
+
+  async function inspect(row) {
     const address = String(row.address || "").toLowerCase();
-    if (!/^0x[a-f0-9]{40}$/.test(address)) { errors++; continue; }
-    const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
-    let result;
+    if (!/^0x[a-f0-9]{40}$/.test(address)) return { status: "error" };
     try {
-      result = await rpc(env, "eth_call", [
+      const callData = "0x5ec88c79" + address.slice(2).padStart(64, "0");
+      const result = await rpc(env, "eth_call", [
         { to: CORE_COMPTROLLER, data: callData },
         blockTag
       ]);
-    } catch {
-      errors++;
-      continue;
-    }
-    if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
-      errors++;
-      continue;
-    }
-    const words = result.slice(2).match(/.{64}/g);
-    const errorCode = BigInt("0x" + words[0]);
-    const liquidity = BigInt("0x" + words[1]);
-    const accountShortfall = BigInt("0x" + words[2]);
-    if (errorCode !== 0n) { errors++; continue; }
-    let positionSnapshot;
-    try {
-      positionSnapshot = await readAccruedAccountPositions({
+      if (typeof result !== "string" || !/^0x[0-9a-fA-F]{192}$/.test(result)) {
+        return { status: "error" };
+      }
+      const words = result.slice(2).match(/.{64}/g);
+      const errorCode = BigInt("0x" + words[0]);
+      const liquidity = BigInt("0x" + words[1]);
+      const accountShortfall = BigInt("0x" + words[2]);
+      if (errorCode !== 0n) return { status: "error" };
+
+      const positionSnapshot = await readAccruedAccountPositions({
         rpc: (method, params) => rpc(env, method, params),
         comptroller: CORE_COMPTROLLER,
         account: address,
         blockTag,
         nativeMarkets
       });
+      const positionSummary = summarizeAccruedPositions(positionSnapshot.positions);
+      const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = positionSummary;
+      const status = accountShortfall > 0n ? "shortfall" : "healthy";
+
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
+        "VALUES(?,?,?,?,?,?)"
+      ).bind(
+        address, safeBlock, debtMarketCount, collateralMarketCount,
+        JSON.stringify(positionSnapshot.positions), now
+      ).run();
+      await env.DB.prepare(
+        "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
+        "block_number=excluded.block_number,error_code=excluded.error_code,liquidity_raw=excluded.liquidity_raw," +
+        "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status,scanned_at=excluded.scanned_at"
+      ).bind(
+        address, safeBlock, errorCode.toString(), liquidity.toString(),
+        accountShortfall.toString(), status, now
+      ).run();
+      return {
+        status: "scanned",
+        shortfall: status === "shortfall",
+        hasDebt,
+        hasCollateral,
+        hasDebtAndCollateral
+      };
     } catch {
-      // A health result without a complete debt/collateral read is not a usable borrower record.
-      errors++;
-      continue;
-    }
-    const positionSummary = summarizeAccruedPositions(positionSnapshot.positions);
-    const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = positionSummary;
-    const status = accountShortfall > 0n ? "shortfall" : "healthy";
-    await env.DB.prepare(
-      "INSERT OR REPLACE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
-      "VALUES(?,?,?,?,?,?)"
-    ).bind(
-      address, safeBlock, debtMarketCount, collateralMarketCount,
-      JSON.stringify(positionSnapshot.positions), now
-    ).run();
-    await env.DB.prepare(
-      "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
-      "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
-      "block_number=excluded.block_number,error_code=excluded.error_code,liquidity_raw=excluded.liquidity_raw," +
-      "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status,scanned_at=excluded.scanned_at"
-    ).bind(
-      address, safeBlock, errorCode.toString(), liquidity.toString(),
-      accountShortfall.toString(), status, now
-    ).run();
-    scanned++;
-    if (hasDebt) accountsWithDebt++;
-    if (hasCollateral) accountsWithCollateral++;
-    if (status === "shortfall") {
-      shortfall++;
-      if (hasDebtAndCollateral) shortfallAccountsWithDebtAndCollateral++;
+      // A partial health/position read is never persisted as a healthy borrower.
+      return { status: "error" };
     }
   }
+
+  const workers = Array.from({ length: Math.min(concurrency, candidates.length) }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= candidates.length) return;
+      results[index] = await inspect(candidates[index]);
+    }
+  });
+  await Promise.all(workers);
+
+  const scanned = results.filter(result => result?.status === "scanned");
+  const shortfall = scanned.filter(result => result.shortfall).length;
+  const accountsWithDebt = scanned.filter(result => result.hasDebt).length;
+  const accountsWithCollateral = scanned.filter(result => result.hasCollateral).length;
+  const shortfallAccountsWithDebtAndCollateral = scanned.filter(
+    result => result.shortfall && result.hasDebtAndCollateral
+  ).length;
   return {
     status: "scanned",
     chainId: 56,
@@ -258,14 +268,15 @@ async function scanCandidateHealth(env, limit, offset) {
     evaluatedAtBlock: safeBlock,
     offset,
     requested: limit,
+    concurrency,
     candidates: candidates.length,
-    scanned,
-    rpcErrors: errors,
+    scanned: scanned.length,
+    rpcErrors: results.length - scanned.length,
     shortfallAccounts: shortfall,
     accountsWithDebt,
     accountsWithCollateral,
     shortfallAccountsWithDebtAndCollateral,
-    note: "Only accounts with same-block accrued debt and collateral positions plus a positive Comptroller shortfall are returned as debt candidates. The Comptroller shortfall view may use stored market accounting while position reads simulate accrual; re-evaluate with transaction-level state before acting. This is screening only, not authorization or profitability proof."
+    note: "Bounded parallel, same-safe-block health and accrued-position reads. Only accounts with same-block accrued debt and collateral positions plus a positive Comptroller shortfall are debt candidates. This remains screening only, not final liquidation authorization or profitability proof."
   };
 }
 
