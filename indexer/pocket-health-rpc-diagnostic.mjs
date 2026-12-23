@@ -37,10 +37,14 @@ if (typeof direct !== "string" || direct.length < 194) {
 const errorCode = BigInt("0x" + direct.slice(2, 66));
 const liquidity = BigInt("0x" + direct.slice(66, 130));
 const shortfall = BigInt("0x" + direct.slice(130, 194));
-const batch = await multicall3(rpc, [{ to: unitroller, data: accountData }], blockTag);
-if (batch.length !== 1 || !batch[0].success || batch[0].returnData.length < 194) {
-  throw new Error("Pocket RPC Multicall3 getAccountLiquidity check failed");
+let batch = null;
+let multicallError = "";
+try {
+  batch = await multicall3(rpc, [{ to: unitroller, data: accountData }], blockTag);
+} catch (error) {
+  multicallError = String(error?.message || error).slice(0, 240);
 }
+const multicallSuccess = Boolean(batch?.length === 1 && batch[0].success && batch[0].returnData.length >= 194);
 const storage = await rpc("eth_getStorageAt", [unitroller, "0x18", blockTag]);
 console.log(JSON.stringify({
   provider: "Pocket BNB public RPC",
@@ -51,8 +55,9 @@ console.log(JSON.stringify({
   errorCode: errorCode.toString(),
   liquidityRaw: liquidity.toString(),
   shortfallRaw: shortfall.toString(),
-  multicall3Success: batch[0].success,
-  multicall3ReturnBytes: (batch[0].returnData.length - 2) / 2,
+  multicall3Success: multicallSuccess,
+  multicall3Error,
+  multicall3ReturnBytes: batch?.[0]?.returnData ? (batch[0].returnData.length - 2) / 2 : 0,
   unitrollerStorageReadable: typeof storage === "string" && storage.length === 66,
   execution: "disabled"
 }, null, 2));
