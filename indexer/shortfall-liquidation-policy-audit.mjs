@@ -290,8 +290,15 @@ async function main() {
       results.push(item);
       console.log(JSON.stringify({ candidate: item.candidate, status: item.status, pairCount: item.pairs.length, shortfallRaw: item.shortfallRaw || null }));
     } catch (error) {
-      item.status = "audit_error";
-      item.reason = safeError(error);
+      const message = String(error?.message || error || "");
+      if (/action is paused/i.test(message)) {
+        item.status = "protocol_action_paused";
+        item.reason = safeError(error);
+        item.protocolGate = "paused";
+      } else {
+        item.status = "audit_error";
+        item.reason = safeError(error);
+      }
       results.push(item);
       console.log(JSON.stringify({ candidate: item.candidate, status: item.status, reason: item.reason }));
     }
@@ -312,6 +319,7 @@ async function main() {
     vaiFirstRequiredPairs: pairResults.filter(x => x.status === "vai_repayment_required_first").length,
     marketGateFailures: pairResults.filter(x => x.status === "market_pause_or_listing_gate_failed").length,
     noRepayPairs: pairResults.filter(x => x.status === "no_positive_repay_after_close_factor_and_collateral").length,
+    protocolActionPausedCandidates: results.filter(x => x.status === "protocol_action_paused").length,
     auditErrors: results.filter(x => x.status === "audit_error").length,
     truncatedPairs,
     results,
