@@ -3,7 +3,7 @@ name: Pocket multi-market BNB RPC batching diagnostic
 on:
   push:
     branches:
-      - "diagnostic/pocket-multi-market-batching"
+      - "diagnostic/pocket-historical-range-scaling"
     paths:
       - "indexer/pocket-multi-market-batching.mjs"
       - ".github/workflows/pocket-multi-market-batching.yml"
@@ -18,13 +18,13 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Probe Pocket historical log batching across Venus Core markets
+      - name: Probe Pocket historical range scaling across all Venus Core markets
         run: node --experimental-default-type=module indexer/pocket-multi-market-batching.mjs
       - name: Upload sanitized batching report
         if: always() && hashFiles('pocket-multi-market-batching.json') != ''
