@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BSC_ARCHIVE_RPC_URL: ${{ secrets.SOLIDRPC_BSC_RPC_URL || secrets.BSC_ARCHIVE_RPC_URL }}
+      BSC_ARCHIVE_RPC_URL: https://bsc-dataseed.binance.org
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
