@@ -49,7 +49,9 @@ export async function runTenEnginePipeline({ adapters = {}, context = {} } = {})
         passed = passed && output.deduplicated === true;
       }
       const result = { id: stage.id, label: stage.label,
-        status: passed ? "success" : FAILURE.has(output.status) ? "failed" : "not_verified", output };
+        status: output.status === "not_configured" ? "not_configured"
+          : passed ? "success" : FAILURE.has(output.status) ? "failed" : "not_verified",
+        output };
       results.push(result); completed.set(stage.id, result);
     } catch (error) {
       const result = { id: stage.id, label: stage.label, status: "failed",
