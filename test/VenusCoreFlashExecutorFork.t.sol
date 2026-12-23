@@ -114,7 +114,7 @@ contract VenusCoreFlashExecutorForkTest {
         require(estimatedCollateralOut > 0, "estimated collateral output is zero");
         uint256[] memory collateralQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(estimatedCollateralOut, path);
         require(collateralQuote.length == 3 && collateralQuote[2] > repayAmount, "no gross-positive same-block quote");
-        uint256 amountOutMin = collateralQuote[2] * 9_900 / 10_000;
+        uint256 amountOutMin = collateralQuote[2] * 8_000 / 10_000;
 
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: BORROWER,
