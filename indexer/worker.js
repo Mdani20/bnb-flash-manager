@@ -963,7 +963,7 @@ export function getScheduledTaskForCron(cron) {
 
 export function createArchiveIndexingEnv(env) {
   const archivePrimary = String(
-    env.SOLIDRPC_BSC_RPC_URL || env.BSC_ARCHIVE_RPC_URL || env.BSC_RPC_URL || ""
+    env.BSC_RPC_URL || env.BSC_ARCHIVE_RPC_URL || env.SOLIDRPC_BSC_RPC_URL || ""
   ).trim();
   return {
     ...env,
