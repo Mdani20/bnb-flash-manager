@@ -13,7 +13,7 @@
   ],
   "vars": {
     "CHUNK_BLOCKS": "30000",
-    "MARKETS_PER_CYCLE": "55",
+    "MARKETS_PER_CYCLE": "20",
     "HEALTH_SCAN_BATCH_SIZE": "5",
     "HEALTH_SCAN_CONCURRENCY": "1",
     "HEALTH_SCAN_RPC_URL": "https://bsc-dataseed.binance.org",
@@ -27,13 +27,13 @@
     "OPPORTUNITY_FUNDING_MODE": "venus_flashloan"
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["*/5 * * * *", "1-59/5 * * * *"]
   },
   "observability": {
     "enabled": true
   }
 }
 
-// Preview-only tuning based on observed eth_getLogs 413 splitting and Worker subrequest-budget exhaustion.
-// Serialize account health RPC work to prevent nested Shortfall position reads from exhausting per-invocation subrequests.
-// Single-block chunks avoid recursive range splitting; fifty-five markets per cycle reduce the number of cycles per 30k-block range while retaining bounded RPC requests.
+// Preview-only tuning based on observed archive RPC and Worker subrequest-budget behavior.
+// Keep the 30,000-block archive range, but process 20 markets per indexing invocation to stay within the subrequest budget.
+// Run health/opportunity monitoring in a separate Cron invocation one minute after each indexing attempt.
