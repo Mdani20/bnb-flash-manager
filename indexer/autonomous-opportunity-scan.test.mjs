@@ -109,3 +109,17 @@ test("autonomous scan stays inactive when executor configuration is absent", asy
   assert.equal(result.execution, "disabled");
   assert.deepEqual(result.results, []);
 });
+
+
+test("autonomous scan remains not-configured without positive profit and exposure caps", async () => {
+  const base = {
+    rpc: async () => { throw new Error("RPC must not be called"); },
+    blockTag: "0x1234", candidates: [a], executor: a, executorCaller: b,
+    allowedRouters: [c], maxFeePerGasWei: "1",
+    minimumProfitUsdWad: "0", maxGasLimit: "100000", maxRepayUsdWad: "1"
+  };
+  const result = await scanAutonomousOpportunityBatch(base);
+  assert.equal(result.status, "not_configured");
+  assert.match(result.reason, /MINIMUM_PROFIT_USD_WAD/);
+  assert.equal(result.execution, "disabled");
+});
