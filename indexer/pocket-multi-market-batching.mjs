@@ -5,7 +5,7 @@ import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const ENDPOINT = "https://bsc.api.pocket.network";
 const TARGET_BLOCK = 2_944_324; // 500-block probe immediately after the known Preview cursor 2,943,824
-const SPANS = [500, 1000, 2000, 5000];
+const SPANS = [500];
 const COVERAGE_PASSES = 2;
 const BATCH_SIZES = [1, 2, 5, 10, 20, 40, 55];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -65,13 +65,13 @@ async function main() {
       await sleep(350);
     }
   }
-  // Probe full 55-market coverage in groups of at most 10 across progressively
-  // larger historical windows. Two passes expose intermittent provider failures.
+  // Validate full 55-market coverage in groups of at most 20 at the only
+  // currently repeatable range. Two passes expose intermittent provider failures.
   const partitionedFullCoverage = [];
   for (const span of SPANS) {
     for (let pass = 1; pass <= COVERAGE_PASSES; pass++) {
-      for (let offset = 0; offset < addresses.length; offset += 10) {
-        const batch = addresses.slice(offset, offset + 10);
+      for (let offset = 0; offset < addresses.length; offset += 20) {
+        const batch = addresses.slice(offset, offset + 20);
         partitionedFullCoverage.push({
           span,
           pass,
@@ -91,7 +91,7 @@ async function main() {
   const partitionPasses = SPANS.flatMap(span => Array.from({ length: COVERAGE_PASSES }, (_, index) => {
     const pass = index + 1;
     const rows = partitionedFullCoverage.filter(item => item.span === span && item.pass === pass);
-    const expectedGroups = Math.ceil(addresses.length / 10);
+    const expectedGroups = Math.ceil(addresses.length / 20);
     return {
       span,
       pass,
@@ -112,7 +112,7 @@ async function main() {
     testedBatchSizes: BATCH_SIZES.map(size => Math.min(size, addresses.length)),
     testedSpans: SPANS,
     coveragePassesPerSpan: COVERAGE_PASSES,
-    groupSize: 10,
+    groupSize: 20,
     multiAddressResults: results,
     partitionedFullCoverage,
     partitionPasses,
