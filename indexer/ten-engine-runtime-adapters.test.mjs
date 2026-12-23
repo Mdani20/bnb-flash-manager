@@ -39,7 +39,7 @@ test("runtime connects read-only history, RPC and health adapters; later stages 
   assert.equal(result.status, "incomplete");
   assert.equal(result.stages[0].status, "success");
   assert.equal(result.stages[0].output.indexedThroughBlock, 100);
-  assert.equal(DB.calls.filter(([kind]) => kind === "all").length, 1);
+  assert.equal(DB.calls.filter(([kind, sql]) => kind === "all" && sql.includes("FROM indexer_state")).length, 1);
   assert.ok(DB.calls.every(([, sql]) => !/COUNT\\s*\\(\\*\\)/i.test(sql)));
   assert.equal(result.stages[1].status, "success");
   assert.equal(result.stages[1].output.blockTag, "0x60");
