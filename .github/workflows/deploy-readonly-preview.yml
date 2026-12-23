@@ -143,6 +143,64 @@ jobs:
             throw new Error("Preview health or 55-market checkpoint verification failed");
           }
           NODE
+      - name: Complete one bounded Preview indexing canary (read-only execution)
+        env:
+          INDEXER_ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev";
+          const headers = { authorization: "Bearer " + process.env.INDEXER_ADMIN_TOKEN, accept: "application/json" };
+          const getStatus = async () => {
+            const response = await fetch(base + "/status", { headers: { accept: "application/json" } });
+            const payload = await response.json();
+            if (!response.ok || payload.ok !== true) throw new Error("Preview status check failed");
+            return payload;
+          };
+          let status = await getStatus();
+          const target = { cursorBlock: 2943824, fromBlock: 2943825, toBlock: 2973824 };
+          if (status.cursorBlock !== target.cursorBlock ||
+              status.pendingFromBlock !== target.fromBlock ||
+              status.pendingToBlock !== target.toBlock) {
+            console.log("Canary skipped: Preview checkpoint no longer matches the exact bounded target.", JSON.stringify({
+              cursorBlock: status.cursorBlock,
+              pendingFromBlock: status.pendingFromBlock,
+              pendingToBlock: status.pendingToBlock
+            }));
+            process.exit(0);
+          }
+          let indexed = false;
+          for (let cycle = 0; cycle < 3 && !indexed; cycle++) {
+            let payload;
+            for (let retry = 0; retry < 6; retry++) {
+              const response = await fetch(base + "/run-cycle", { method: "POST", headers });
+              payload = await response.json().catch(() => ({}));
+              if (response.status === 409 || payload?.indexing?.status === "already_running" ||
+                  payload?.indexing?.status === "deferred" && /already running/i.test(String(payload?.indexing?.error || ""))) {
+                await new Promise(resolve => setTimeout(resolve, 3000));
+                continue;
+              }
+              if (!response.ok) throw new Error("Preview canary HTTP " + response.status + ": " + JSON.stringify(payload));
+              break;
+            }
+            console.log(JSON.stringify({ cycle: cycle + 1, result: payload }, null, 2));
+            const state = payload?.indexing?.status;
+            if (state === "indexed") indexed = true;
+            else if (state !== "indexing_markets") {
+              throw new Error("Preview canary returned unexpected indexing state: " + String(state));
+            }
+          }
+          status = await getStatus();
+          if (!indexed || status.cursorBlock < target.toBlock ||
+              status.pendingFromBlock !== null || status.marketOffset !== 0) {
+            throw new Error("Preview canary did not complete the exact 30,000-block range across all markets; cursor remains guarded.");
+          }
+          console.log("Preview canary verified:", JSON.stringify({
+            cursorBlock: status.cursorBlock,
+            indexedEvents: status.indexedEvents,
+            eventParticipants: status.eventParticipants,
+            coreMarkets: status.coreMarkets
+          }));
+          NODE
       - name: Save verified historical manifest
         if: steps.reuse_start.outputs.start_block == ''
         uses: actions/upload-artifact@v4
