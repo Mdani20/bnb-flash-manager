@@ -42,6 +42,23 @@ function decodeAddress(data) {
   if (n >= 1n<<160n) throw new Error("Malformed address return word");
   return "0x"+n.toString(16).padStart(40,"0");
 }
+function decodeAddressArray(data) {
+  const words=decodeWords(data);
+  const offsetBytes=words[0];
+  if(offsetBytes<32n || offsetBytes%32n!==0n || offsetBytes>BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Invalid getAssetsIn array offset");
+  }
+  const offset=Number(offsetBytes/32n);
+  if(offset>=words.length) throw new Error("Truncated getAssetsIn array length");
+  const lengthRaw=words[offset];
+  if(lengthRaw>256n) throw new Error("Invalid getAssetsIn array length");
+  const length=Number(lengthRaw);
+  if(offset+1+length>words.length) throw new Error("Truncated getAssetsIn array data");
+  return words.slice(offset+1,offset+1+length).map(n=>{
+    if(n>=1n<<160n) throw new Error("Invalid entered-market address");
+    return "0x"+n.toString(16).padStart(40,"0");
+  });
+}
 function decodeBool(word,label) {
   if(word!==0n && word!==1n) throw new Error("Malformed boolean: "+label);
   return word===1n;
@@ -254,15 +271,7 @@ export async function inspectVenusCoreMarkets({
     }
     if(routeStatus.getAssetsIn.available) {
       const data=await call(rpc,unitroller,SIG.getAssetsIn+encodeAddress(borrower),blockTag);
-      const w=decodeWords(data);
-      const offset=Number(w[0]/32n);
-      const length=Number(w[offset]);
-      if(!Number.isSafeInteger(length)||length>256) throw new Error("Invalid getAssetsIn array length");
-      const body=decodeWords(data,offset+1+length);
-      enteredMarkets=body.slice(offset+1,offset+1+length).map(n=>{
-        if(n>=1n<<160n) throw new Error("Invalid entered-market address");
-        return "0x"+n.toString(16).padStart(40,"0");
-      });
+      enteredMarkets=decodeAddressArray(data);
     }
     for(const market of markets) {
       try {

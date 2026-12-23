@@ -173,3 +173,29 @@ test("verifies custom executor allowlist independently from the Liquidator proxy
  assert.equal(result.flashLoanPaused,false);
  assert.equal(result.actionable,true);
 });
+
+
+test("rejects malformed getAssetsIn dynamic offsets and truncated arrays",async()=>{
+ const base=makeRpc();
+ const badOffset=async(method,params)=>{
+  if(method==="eth_call" && params[0].to===UNITROLLER && params[0].data.slice(0,10)===S.getAssetsIn) return words(33n,1n,BigInt(MARKET));
+  return base.rpc(method,params);
+ };
+ await assert.rejects(inspectVenusCoreMarkets({rpc:badOffset,marketAddresses:[MARKET],blockTag:BLOCK,borrower:BORROWER}),/Invalid getAssetsIn array offset/);
+ const truncated=async(method,params)=>{
+  if(method==="eth_call" && params[0].to===UNITROLLER && params[0].data.slice(0,10)===S.getAssetsIn) return words(32n,2n,BigInt(MARKET));
+  return base.rpc(method,params);
+ };
+ await assert.rejects(inspectVenusCoreMarkets({rpc:truncated,marketAddresses:[MARKET],blockTag:BLOCK,borrower:BORROWER}),/Truncated getAssetsIn array data/);
+});
+
+test("rejects getAssetsIn offsets outside the ABI head or beyond safe integer range",async()=>{
+ const base=makeRpc();
+ for(const offset of [0n, 1n, BigInt(Number.MAX_SAFE_INTEGER)+1n]){
+  const malformed=async(method,params)=>{
+   if(method==="eth_call" && params[0].to===UNITROLLER && params[0].data.slice(0,10)===S.getAssetsIn) return words(offset,1n,BigInt(MARKET));
+   return base.rpc(method,params);
+  };
+  await assert.rejects(inspectVenusCoreMarkets({rpc:malformed,marketAddresses:[MARKET],blockTag:BLOCK,borrower:BORROWER}),/Invalid getAssetsIn array offset/);
+ }
+});
