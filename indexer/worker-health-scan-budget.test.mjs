@@ -72,13 +72,13 @@ test("archive indexing uses only archive endpoints and excludes public health fa
   const env = {
     SOLIDRPC_BSC_RPC_URL: "https://archive.solidrpc.example",
     BSC_ARCHIVE_RPC_URL: "https://archive-backup.example",
-    BSC_RPC_URL: "https://quicknode.example",
+    BSC_RPC_URL: "https://allnodes-archive-primary.example",
     BSC_RPC_URLS: "https://publicnode.example",
     BSC_ARCHIVE_RPC_URLS: "https://archive-fallback.example"
   };
   const archiveEnv = createArchiveIndexingEnv(env);
   assert.equal(archiveEnv.SOLIDRPC_BSC_RPC_URL, "");
-  assert.equal(archiveEnv.BSC_RPC_URL, "https://archive.solidrpc.example");
+  assert.equal(archiveEnv.BSC_RPC_URL, "https://allnodes-archive-primary.example");
   assert.equal(archiveEnv.BSC_RPC_URLS, "https://archive-fallback.example");
   assert.equal(env.BSC_RPC_URLS, "https://publicnode.example");
 });
