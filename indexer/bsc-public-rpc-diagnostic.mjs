@@ -57,7 +57,7 @@ const markets = [
   "0xc0768948e668b7bacff8b4bd1babe0ed2b512d3c",
   "0xd804de60afd05ee6b89aab5d152258fd461b07d5"
 ];
-const historicalToBlocks = [2472769, 2481200, 2823824, 5000000, 10000000, 50000000, 100000000, 140926402];
+const historicalToBlocks = [50000000, 140926402];
 const historicalToBlock = historicalToBlocks[0];
 const spans = [100, 500, 1000, 2000];
 const topics = [Object.values(EVENT_TOPICS).filter(x => x !== "0")];
@@ -106,7 +106,9 @@ for (const [name, url] of providers) {
       }
     };
     for (const toBlock of historicalToBlocks) {
-      await runProbe("all-markets-history-" + toBlock, markets, 100, toBlock);
+      for (let offset = 0; offset < markets.length; offset += 10) {
+        await runProbe("ten-market-batch-" + (Math.floor(offset / 10) + 1) + "-history-" + toBlock, markets.slice(offset, offset + 10), 500, toBlock);
+      }
     }
   } catch (error) {
     item.status = "endpoint_failed";
@@ -116,7 +118,7 @@ for (const [name, url] of providers) {
 }
 console.log(JSON.stringify({
   mode: "bounded-read-only-pocket-bnb-archive-log-range-diagnostic-v2",
-  chainId: 56, marketsTested: markets.length, historicalToBlocks, span: 100, providersTested: providers.length,
+  chainId: 56, marketsTested: markets.length, historicalToBlocks, span: 500, marketBatchSize: 10, providersTested: providers.length,
   results, execution: "disabled", persistence: "none",
-  note: "At most eleven sequential read-only JSON-RPC requests. Verifies a market contract with eth_getCode, then probes eth_getLogs without relying on a potentially incompatible Unitroller selector. No D1 writes, deployment, secrets, or transactions."
+  note: "At most fifteen sequential read-only JSON-RPC requests. Verifies a market contract with eth_getCode, then probes eth_getLogs without relying on a potentially incompatible Unitroller selector. No D1 writes, deployment, secrets, or transactions."
 }, null, 2));
