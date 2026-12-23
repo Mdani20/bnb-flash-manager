@@ -784,7 +784,16 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BATCH_SIZE || 5)) {
+export export function buildShortfallPriorityQuery() {
+  return `SELECT address
+    FROM indexed_account_health
+    WHERE health_status='shortfall'
+      AND julianday(scanned_at) <= julianday('now', '-10 minutes')
+    ORDER BY length(shortfall_raw) DESC, shortfall_raw DESC, scanned_at ASC, address ASC
+    LIMIT ?`;
+}
+
+async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BATCH_SIZE || 5)) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
   if (!leaseUntil) {
@@ -800,8 +809,7 @@ export async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_S
     const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
     const priorityLimit = Math.min(2, batchSize);
     const priorityRows = priorityLimit > 0 ? await env.DB.prepare(
-      "SELECT address FROM indexed_account_health WHERE health_status='shortfall' " +
-      "ORDER BY scanned_at ASC,address ASC LIMIT ?"
+      buildShortfallPriorityQuery()
     ).bind(priorityLimit).all() : { results: [] };
     const priorityAddresses = (priorityRows.results || []).map(row => row.address);
     const roundRobinBatchSize = Math.max(1, batchSize - priorityAddresses.length);
