@@ -1,8 +1,19 @@
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
-const market = "0xeca88125a5adbe82614ffc12d0db554e2e2867c8";
+const markets = [
+  "0x08ceb3f4a7ed3500ca0982bcd0fc7816688084c3",
+  "0x0c1da220d301155b87318b90692da8dc43b67340",
+  "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d",
+  "0x1610bc33319e9398de5f57b33a5b184c806ad217",
+  "0x26da28954763b92139ed49283625cecaf52c6f94",
+  "0x27ff564707786720c71a2e5c1490a63266683612",
+  "0x2ff3d0f6990a40261c66e1ff2017acbc282eb6d0",
+  "0x334b3ecb4dca3593bccc3c7ebd1a1c1d1780fbf1",
+  "0x3d5e269787d562b74acc55f18bd26c5d09fa245e",
+  "0x3e281461efb3d53ec20db207674373ed8ef3bba9"
+];
 const historicalToBlock = 2763647;
-const spans = [1, 5000, 30000];
+const spans = [2000];
 const topics = [Object.values(EVENT_TOPICS).filter(x => x !== "0")];
 const providers = [
   ["Pocket", "https://bsc.api.pocket.network"],
@@ -33,7 +44,7 @@ for (const [name, url] of providers) {
       const started = Date.now();
       try {
         const logs = await rpc(url, "eth_getLogs", [{
-          address: market, fromBlock: hex(historicalToBlock - span + 1),
+          address: markets, fromBlock: hex(historicalToBlock - span + 1),
           toBlock: hex(historicalToBlock), topics
         }]);
         if (!Array.isArray(logs)) throw new Error("non-array eth_getLogs result");
@@ -51,7 +62,7 @@ for (const [name, url] of providers) {
 }
 console.log(JSON.stringify({
   mode: "bounded-read-only-pocket-and-blast-bnb-log-range-diagnostic",
-  chainId: 56, market, historicalToBlock, spans, providersTested: providers.length,
+  chainId: 56, marketsTested: markets.length, historicalToBlock, spans, providersTested: providers.length,
   results, execution: "disabled", persistence: "none",
-  note: "At most eight sequential read-only JSON-RPC requests. No D1 writes, deployment, secrets, or transactions."
+  note: "At most four sequential read-only JSON-RPC requests. No D1 writes, deployment, secrets, or transactions."
 }, null, 2));
