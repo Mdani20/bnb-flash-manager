@@ -36,7 +36,7 @@ jobs:
           TRIPORT_BSC_RPC_URL: https://triport.io/public/bsc
           PREVIEW_HEALTH_CANDIDATES_URL: https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/health-candidates?limit=100
           MAX_CANDIDATES: "6"
-          MAX_PAIRS: "24"
+          MAX_PAIRS: "40"
         run: node --experimental-default-type=module indexer/shortfall-liquidation-policy-audit.mjs
       - name: Upload sanitized audit report
         if: always() && hashFiles('shortfall-policy-audit.json') != ''
