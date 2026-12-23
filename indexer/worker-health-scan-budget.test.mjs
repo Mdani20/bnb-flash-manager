@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scanCandidateHealth } from "./worker.js";
+import { buildShortfallPriorityQuery, scanCandidateHealth } from "./worker.js";
 
 const account = "0x1111111111111111111111111111111111111111";
 const word = value => BigInt(value).toString(16).padStart(64, "0");
@@ -43,6 +43,14 @@ function mockEnv({ shortfall }) {
     restore() { globalThis.fetch = originalFetch; }
   };
 }
+
+test("Shortfall priority query rechecks large stale accounts without starving the round-robin scan", () => {
+  const sql = buildShortfallPriorityQuery();
+  assert.match(sql, /health_status='shortfall'/);
+  assert.match(sql, /julianday\(scanned_at\) <= julianday\('now', '-10 minutes'\)/);
+  assert.match(sql, /ORDER BY length\(shortfall_raw\) DESC, shortfall_raw DESC, scanned_at ASC, address ASC/);
+  assert.match(sql, /LIMIT \?/);
+});
 
 test("healthy accounts skip expensive accrued market-position RPC reads", async () => {
   const mock = mockEnv({ shortfall: 0 });
