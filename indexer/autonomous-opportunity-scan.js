@@ -123,6 +123,34 @@ async function blockTimestamp(rpc, blockTag) {
 }
 
 /**
+ * Return a stable, read-only ranking of screened routes. Rejected candidates
+ * remain visible but sort after economics that could be compared.
+ */
+export function rankOpportunityResults(results) {
+  if (!Array.isArray(results)) throw new Error("results must be an array");
+  const priority = status => status === "screened_profitable" ? 0
+    : status === "screened_not_profitable" ? 1 : 2;
+  const profit = result => {
+    try {
+      if (result?.netProfitUsdWad === undefined || result?.netProfitUsdWad === null) return null;
+      return BigInt(result.netProfitUsdWad);
+    } catch { return null; }
+  };
+  const stableKey = result => [result?.borrower, result?.borrowedMarket, result?.collateralMarket,
+    result?.router, Array.isArray(result?.swapPath) ? result.swapPath.join(":") : ""].map(x => String(x || "").toLowerCase()).join("|");
+  return results.map((result, index) => ({ result, index, rank: priority(result?.status), net: profit(result) }))
+    .sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.net !== null && b.net !== null && a.net !== b.net) return a.net > b.net ? -1 : 1;
+      if (a.net !== null && b.net === null) return -1;
+      if (a.net === null && b.net !== null) return 1;
+      const keyOrder = stableKey(a.result).localeCompare(stableKey(b.result));
+      return keyOrder || a.index - b.index;
+    })
+    .map(entry => entry.result);
+}
+
+/**
  * Enumerate every supported debt/collateral pair and direct/one-bridge route
  * for a bounded candidate batch. Each route is evaluated independently at one
  * fixed block. Results remain screening-only and are never submitted.
@@ -265,6 +293,7 @@ export async function scanAutonomousOpportunityBatch({
     screenedNotProfitable: results.filter(r => r.status === "screened_not_profitable").length,
     rejected: results.filter(r => r.status === "rejected").length,
     results,
+    rankedResults: rankOpportunityResults(results),
     execution: "disabled",
     note: "A screened_profitable result is a fixed-block estimate only. It is not transaction-verified, alert-authorized or submitted; revalidate and fork-simulate the exact transaction before execution."
   };
