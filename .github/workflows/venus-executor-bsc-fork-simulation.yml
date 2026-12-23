@@ -6,40 +6,86 @@ on:
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
+      - "test/VenusCurrentShortfallFork.t.sol"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
   push:
     branches:
       - "feature/venus-bsc-fork-simulation"
+      - "diagnostic/fork-simulate-current-shortfall"
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
+      - "test/VenusCurrentShortfallFork.t.sol"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
+
+concurrency:
+  group: venus-executor-bnb-fork-simulation
+  cancel-in-progress: true
 
 jobs:
   pinned-bnb-fork:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 8
     env:
       BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      BSC_FORK_RPC_URLS: https://bsc.api.pocket.network,https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org,https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Require archive RPC secret without printing it
-        shell: bash
+      - name: Find a public RPC with state at the pinned block
         run: |
-          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
-            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing."
-            exit 1
-          fi
-      - name: Simulate historical best candidate on a disposable BNB fork
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          const urls = [
+            process.env.BSC_ARCHIVE_RPC_URL,
+            ...process.env.BSC_FORK_RPC_URLS.split(",").map(value => value.trim()).filter(Boolean)
+          ].filter(Boolean);
+          const blockTag = "0x" + (140929718).toString(16);
+          let selected = "";
+          const failures = [];
+          for (const url of urls) {
+            let id = 0;
+            try {
+              async function rpc(method, params) {
+                const response = await fetch(url, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })
+                });
+                if (!response.ok) throw new Error("RPC HTTP " + response.status);
+                const payload = await response.json();
+                if (payload.error) throw new Error(payload.error.message || "JSON-RPC error");
+                return payload.result;
+              }
+              const chainId = await rpc("eth_chainId", []);
+              const block = await rpc("eth_getBlockByNumber", [blockTag, false]);
+              const storage = await rpc("eth_getStorageAt", [
+                "0xfd36e2c2a6789db23113685031d7f16329158384", "0x18", blockTag
+              ]);
+              if (chainId !== "0x38" || !block || typeof storage !== "string" || storage.length !== 66) {
+                throw new Error("Pinned block or Unitroller state unavailable");
+              }
+              selected = url;
+              console.log(JSON.stringify({
+                provider: new URL(url).hostname,
+                chainId: 56,
+                blockNumber: Number(BigInt(block.number)),
+                unitrollerStorageReadable: true,
+                execution: "disabled"
+              }));
+              break;
+            } catch (error) {
+              failures.push({ provider: new URL(url).hostname, error: String(error?.message || error).slice(0, 180) });
+            }
+          }
+          if (!selected) {
+            console.error(JSON.stringify({ failures }));
+            throw new Error("No public BNB RPC returned pinned-block Unitroller state");
+          }
+          appendFileSync(process.env.GITHUB_ENV, `BSC_ARCHIVE_RPC_URL=${selected}\n`);
+          NODE
+      - name: Simulate current Shortfall candidate on a disposable BNB fork
         run: |
-          forge test \
-            --match-path test/VenusCoreFlashExecutorFork.t.sol \
-            --fork-url "$BSC_ARCHIVE_RPC_URL" \
-            --fork-block-number 139735702 \
-            --chain-id 56 \
-            --gas-price 100000000 \
-            --gas-report \
-            -vvvv
+          forge test --match-path test/VenusCurrentShortfallFork.t.sol --fork-url "$BSC_ARCHIVE_RPC_URL" --fork-block-number 140929718 --chain-id 56 --gas-price 100000000 --gas-report -vvvv
