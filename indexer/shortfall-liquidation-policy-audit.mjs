@@ -5,6 +5,7 @@ import { multicall3 } from "./multicall3.js";
 import { inspectVenusCoreMarkets } from "./venus-market-inspector.js";
 import { verifyVenusLiquidator, VENUS_LIQUIDATOR_ADDRESSES, venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 import { decodeAbiString } from "./venus-market-discovery.js";
+import { comptrollerErrorName, requiresVAIRepaymentFirst, conservativePolicyRepay } from "./liquidation-policy-gates.js";
 
 const HEALTH_URL = process.env.PREVIEW_HEALTH_CANDIDATES_URL ||
   "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/health-candidates?limit=100";
@@ -163,6 +164,8 @@ async function main() {
         "getVAIRepayAmount(address)", [borrower], blockTag
       );
       item.vaiDebtRaw = vaiDebtRaw.toString();
+      item.forceVAILiquidate = liquidatorBase.configuration.forceVAILiquidate;
+      item.minLiquidatableVAI = liquidatorBase.configuration.minLiquidatableVAI;
       const restrictedWord = await callUint(liquidatorBase.proxy, "liquidationRestricted(address)", [borrower], blockTag);
       if (restrictedWord !== 0n && restrictedWord !== 1n) throw new Error("Liquidator returned malformed restriction flag");
       item.liquidationRestricted = restrictedWord === 1n;
@@ -214,10 +217,18 @@ async function main() {
             forcedLiquidationEnabled: forced.marketWide || forced.forUser,
             blockTag
           });
-          const policyCode = pair.executableRepayRaw === "0" ? null : await callUint(
+          const storedBorrowBalanceRaw = await callUint(
+            debtKey, "borrowBalanceStored(address)", [borrower], blockTag
+          );
+          const policyCheckRepayRaw = conservativePolicyRepay({
+            executableRepayRaw: pair.executableRepayRaw,
+            storedBorrowBalanceRaw,
+            closeFactorMantissa: marketSnapshot.closeFactorMantissa
+          });
+          const policyCode = policyCheckRepayRaw === 0n ? null : await callUint(
             comptroller,
             "liquidateBorrowAllowed(address,address,address,address,uint256)",
-            [debtKey, collateralKey, liquidatorBase.proxy, borrower, BigInt(pair.executableRepayRaw)],
+            [debtKey, collateralKey, liquidatorBase.proxy, borrower, policyCheckRepayRaw],
             blockTag
           );
           const borrowConfig = marketSnapshot.marketConfigs?.[debtKey];
@@ -233,12 +244,19 @@ async function main() {
           const marketChecksPass = Object.values(marketChecks).every(Boolean);
           const callerPass = !item.liquidationRestricted;
           const policyPass = policyCode === 0n;
-          const vaiPass = vaiDebtRaw === 0n;
+          const vaiFirstRequired = requiresVAIRepaymentFirst({
+            forceVAILiquidate: liquidatorBase.configuration.forceVAILiquidate,
+            vaiDebtRaw,
+            minLiquidatableVAI: liquidatorBase.configuration.minLiquidatableVAI,
+            borrowedMarket: debtKey,
+            vaiController: liquidatorBase.configuration.vaiController
+          });
+          const vaiPass = !vaiFirstRequired;
           const repayPass = pair.eligibleForFurtherChecks === true && BigInt(pair.executableRepayRaw) > 0n;
-          let status = "protocol_candidate_pending_dex_and_gas";
+          let status = "policy_precheck_passed_pending_fresh_state_and_dex_gas";
           if (!repayPass) status = "no_positive_repay_after_close_factor_and_collateral";
           else if (!policyPass) status = "comptroller_liquidation_policy_denied";
-          else if (!vaiPass) status = "vai_debt_requires_separate_path";
+          else if (!vaiPass) status = "vai_repayment_required_first";
           else if (!callerPass) status = "caller_allowlist_unresolved";
           else if (!marketChecksPass) status = "market_pause_or_listing_gate_failed";
           pairs.push({
@@ -246,6 +264,10 @@ async function main() {
             collateralMarket: await symbolOf(collateralKey, blockTag, symbolCache),
             status,
             liquidateBorrowAllowedCode: policyCode === null ? null : policyCode.toString(),
+            liquidateBorrowAllowedError: policyCode === null ? null : comptrollerErrorName(policyCode),
+            storedBorrowBalanceRaw: storedBorrowBalanceRaw.toString(),
+            policyCheckRepayRaw: policyCheckRepayRaw.toString(),
+            vaiFirstRequired,
             vaiDebtClear: vaiPass,
             callerGatePass: callerPass,
             marketChecks,
@@ -261,9 +283,9 @@ async function main() {
         if (truncatedPairs) break;
       }
       item.pairs = pairs;
-      const passing = pairs.filter(p => p.status === "protocol_candidate_pending_dex_and_gas").length;
+      const passing = pairs.filter(p => p.status === "policy_precheck_passed_pending_fresh_state_and_dex_gas").length;
       item.protocolEligiblePairCount = passing;
-      item.status = passing > 0 ? "protocol_candidate_pending_dex_and_gas" : "no_protocol_eligible_pair";
+      item.status = passing > 0 ? "policy_precheck_passed_pending_fresh_state_and_dex_gas" : "no_policy_precheck_passed_pair";
       if (item.liquidationRestricted) item.status = passing > 0 ? "caller_allowlist_unresolved" : item.status;
       results.push(item);
       console.log(JSON.stringify({ candidate: item.candidate, status: item.status, pairCount: item.pairs.length, shortfallRaw: item.shortfallRaw || null }));
@@ -284,16 +306,16 @@ async function main() {
     candidateCount: results.length,
     candidatesStillInShortfall: results.filter(x => BigInt(x.shortfallRaw || "0") > 0n).length,
     pairsChecked: pairResults.length,
-    protocolEligiblePairs: pairResults.filter(x => x.status === "protocol_candidate_pending_dex_and_gas").length,
+    policyPrecheckPassedPairs: pairResults.filter(x => x.status === "policy_precheck_passed_pending_fresh_state_and_dex_gas").length,
     policyDeniedPairs: pairResults.filter(x => x.status === "comptroller_liquidation_policy_denied").length,
     callerAllowlistUnresolvedPairs: pairResults.filter(x => x.status === "caller_allowlist_unresolved").length,
-    vaiDebtPairs: pairResults.filter(x => x.status === "vai_debt_requires_separate_path").length,
+    vaiFirstRequiredPairs: pairResults.filter(x => x.status === "vai_repayment_required_first").length,
     marketGateFailures: pairResults.filter(x => x.status === "market_pause_or_listing_gate_failed").length,
     noRepayPairs: pairResults.filter(x => x.status === "no_positive_repay_after_close_factor_and_collateral").length,
     auditErrors: results.filter(x => x.status === "audit_error").length,
     truncatedPairs,
     results,
-    note: "Read-only same-block protocol audit only. No D1 writes, signatures, approvals, transaction submission, DEX quote, flash-loan fee or gas profitability check."
+    note: "Read-only same-block policy precheck only. Stored-balance close-factor cap is conservative; actual VToken accrual and transaction-level Liquidator execution still require a fork simulation. No D1 writes, signatures, approvals, transaction submission, DEX quote, flash-loan fee or gas profitability check."
   };
   writeFileSync("shortfall-policy-audit.json", JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary, null, 2));
