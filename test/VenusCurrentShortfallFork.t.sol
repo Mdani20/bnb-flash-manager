@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.25;
 
-import { VenusCoreFlashExecutor, IVTokenCoreExecutor } from "../contracts/VenusCoreFlashExecutor.sol";
+import { VenusCoreFlashExecutor, IVTokenCoreExecutor, IComptrollerCoreExecutor } from "../contracts/VenusCoreFlashExecutor.sol";
 
 interface VmCurrentFork {
     function envString(string calldata key) external returns (string memory);
