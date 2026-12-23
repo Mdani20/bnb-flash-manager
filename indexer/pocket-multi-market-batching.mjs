@@ -4,7 +4,7 @@ import { VENUS_LIQUIDATOR_ADDRESSES, venusLiquidatorSelector } from "./venus-liq
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const ENDPOINT = "https://bsc.api.pocket.network";
-const TARGET_BLOCK = 2_763_647;
+const TARGET_BLOCK = 2_944_324; // 500-block probe immediately after the known Preview cursor 2,943,824
 const SPANS = [100, 250, 500];
 const BATCH_SIZES = [1, 2, 5, 10, 20, 40, 55];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -64,11 +64,37 @@ async function main() {
       await sleep(350);
     }
   }
+  // Exercise the complete market manifest using conservative 10-address groups
+  // at the actual pending historical window, repeated to expose intermittent RPC failures.
+  const partitionedFullCoverage = [];
+  for (let pass = 1; pass <= 3; pass++) {
+    for (let offset = 0; offset < addresses.length; offset += 10) {
+      const batch = addresses.slice(offset, offset + 10);
+      partitionedFullCoverage.push({
+        pass,
+        firstMarketIndex: offset + 1,
+        lastMarketIndex: offset + batch.length,
+        ...(await getLogs(batch, 500))
+      });
+      await sleep(350);
+    }
+  }
   const individual = [];
   for (let i = 0; i < Math.min(10, addresses.length); i++) {
     individual.push({ marketIndex: i + 1, ...(await getLogs([addresses[i]], 500)) });
     await sleep(350);
   }
+  const partitionPasses = [1, 2, 3].map(pass => {
+    const rows = partitionedFullCoverage.filter(item => item.pass === pass);
+    return {
+      pass,
+      groups: rows.length,
+      successfulGroups: rows.filter(item => item.status === "success").length,
+      failedGroups: rows.filter(item => item.status !== "success").length,
+      allGroupsSucceeded: rows.length === Math.ceil(addresses.length / 10) &&
+        rows.every(item => item.status === "success")
+    };
+  });
   const successes = results.filter(x => x.status === "success");
   const summary = {
     mode: "read-only-pocket-multi-market-eth_getLogs-batching",
@@ -79,6 +105,8 @@ async function main() {
     testedBatchSizes: BATCH_SIZES.map(size => Math.min(size, addresses.length)),
     testedSpans: SPANS,
     multiAddressResults: results,
+    partitionedFullCoverage,
+    partitionPasses,
     individualAddressControl: individual,
     bestSuccessfulMultiAddressBatch: successes.reduce((best, item) =>
       !best || item.addressCount > best.addressCount || (item.addressCount === best.addressCount && item.span > best.span) ? item : best, null),
