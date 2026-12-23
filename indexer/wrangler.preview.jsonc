@@ -1,3 +1,4 @@
+
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "bnb-flash-manager-readonly-preview",
@@ -11,6 +12,14 @@
       "database_id": "8e31d24a-9947-480e-b523-8f44b672c292"
     }
   ],
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "8e31d24a-9947-480e-b523-8f44b672c292"
+      }
+    ]
+  },
   "vars": {
     "CHUNK_BLOCKS": "10",
     "FINALITY_BLOCKS": "15",
