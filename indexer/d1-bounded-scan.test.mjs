@@ -9,9 +9,9 @@ test("scheduled scan paths use bounded candidate pages instead of full-table cou
   const scheduledEnd = source.indexOf("\n}\n", scheduledStart);
   const opportunity = source.slice(opportunityStart, source.indexOf("async function acquireScheduledCycleLock"));
   const scheduled = source.slice(scheduledStart, scheduledEnd);
-  assert.doesNotMatch(opportunity, /COUNT\\s*\\(\\s*\\*\\s*\\)/i);
-  assert.doesNotMatch(scheduled, /COUNT\\s*\\(\\s*\\*\\s*\\)/i);
-  assert.match(opportunity, /LIMIT \\? OFFSET \\?/);
-  assert.match(scheduled, /LIMIT \\? OFFSET \\?/);
-  assert.match(scheduled, /healthCandidates\\.length < batchSize \\? 0/);
+  assert.doesNotMatch(opportunity, /COUNT\s*\(\s*\*\s*\)/i);
+  assert.doesNotMatch(scheduled, /COUNT\s*\(\s*\*\s*\)/i);
+  assert.match(opportunity, /LIMIT \? OFFSET \?/);
+  assert.match(scheduled, /LIMIT \? OFFSET \?/);
+  assert.match(scheduled, /healthCandidates\.length < batchSize \? 0/);
 });
