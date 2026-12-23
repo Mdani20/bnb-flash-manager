@@ -784,7 +784,30 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export export function buildShortfallPriorityQuery() {
+export export function createHealthScanEnv(env) {
+  // Health and opportunity checks only need recent pinned state. Keep them
+  // off the archive RPC used by historical eth_getLogs backfill.
+  return {
+    ...env,
+    SOLIDRPC_BSC_RPC_URL: "",
+    BSC_RPC_URL: String(env.HEALTH_SCAN_RPC_URL || env.BSC_RPC_URL || "").trim(),
+    BSC_RPC_URLS: String(env.HEALTH_SCAN_RPC_URLS || "").trim()
+  };
+}
+
+export async function runIndexingSafely(runIndexing) {
+  try {
+    return { status: "completed", result: await runIndexing(), error: "" };
+  } catch (error) {
+    return {
+      status: "deferred",
+      result: null,
+      error: String(error?.message || error).slice(0, 1000)
+    };
+  }
+}
+
+export function buildShortfallPriorityQuery() {
   return `SELECT address
     FROM indexed_account_health
     WHERE health_status='shortfall'
@@ -803,7 +826,22 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
   const startedAt = new Date().toISOString();
   try {
     await setState(env.DB, "last_scheduled_attempt_at", startedAt);
-    const indexing = await runOneChunk(env);
+    const indexingOutcome = await runIndexingSafely(() => runOneChunk(env));
+    const indexing = indexingOutcome.result || {
+      status: "deferred",
+      error: indexingOutcome.error,
+      execution: "disabled"
+    };
+    const indexingAt = new Date().toISOString();
+    await env.DB.batch([
+      ["last_indexing_status", indexingOutcome.status],
+      ["last_indexing_error", indexingOutcome.error],
+      ["last_indexing_error_at", indexingOutcome.error ? indexingAt : ""]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), indexingAt)));
+    const healthEnv = createHealthScanEnv(env);
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
     const totalCandidates = Number(countRow?.n || 0);
     const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
@@ -815,7 +853,7 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
     const roundRobinBatchSize = Math.max(1, batchSize - priorityAddresses.length);
     const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize: roundRobinBatchSize });
     const health = window.limit > 0 || priorityAddresses.length > 0
-      ? await scanCandidateHealth(env, window.limit, window.offset, priorityAddresses)
+      ? await scanCandidateHealth(healthEnv, window.limit, window.offset, priorityAddresses)
       : { status: "no_candidates", chainId: 56, candidates: 0, requested: 0, priorityRequested: 0, scanned: 0, shortfallAccounts: 0 };
     const healthRpcErrors = Number(health.rpcErrors || 0);
     const nextHealthScanOffset = getNextHealthScanOffset({ window, rpcErrors: healthRpcErrors });
@@ -840,7 +878,7 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
     const opportunities = healthRpcErrors > 0
       ? { status: "deferred_health_scan_incomplete", checked: 0, rpcErrors: healthRpcErrors, execution: "disabled" }
       : Number.isSafeInteger(health.evaluatedAtBlock)
-        ? await runOpportunityScan(env, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+        ? await runOpportunityScan(healthEnv, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
         : { status: "no_health_block", checked: 0, execution: "disabled" };
     const opportunityScanAt = new Date().toISOString();
     await env.DB.batch([
@@ -888,6 +926,8 @@ export default {
       if (url.pathname === "/status") {
         const cursor = await getState(env.DB, "cursor_block");
         const lastRun = await getState(env.DB, "last_run_at");
+        const lastIndexingStatus = await getState(env.DB, "last_indexing_status");
+        const lastIndexingError = await getState(env.DB, "last_indexing_error");
         const startBlock = await getState(env.DB, "start_block");
         const manifestBlock = await getState(env.DB, "market_boundary_manifest_block");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
@@ -896,6 +936,8 @@ export default {
           ok: true,
           cursorBlock: cursor === null ? null : Number(cursor),
           lastRunAt: lastRun,
+          lastIndexingStatus,
+          lastIndexingError,
           startBlock: startBlock === null ? null : Number(startBlock),
           marketBoundaryManifestBlock: manifestBlock === null ? null : Number(manifestBlock),
           eventParticipants: count?.n || 0,
