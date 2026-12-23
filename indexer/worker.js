@@ -99,7 +99,8 @@ export async function rpc(env, method, params, {
   const endpoints = [...new Set([
     String(env.SOLIDRPC_BSC_RPC_URL || "").trim(),
     String(env.BSC_RPC_URL || "").trim(),
-    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean))
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
+    String(env.TRIPORT_BSC_RPC_URL || "").trim()
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
 
@@ -152,7 +153,7 @@ export async function rpc(env, method, params, {
         if (payload.error) {
           const message = String(payload.error.message || "RPC error").slice(0, 240);
           failures.push("RPC error: " + message);
-          if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message)) {
+          if (/rate.?limit|too many requests|quota|daily limit|timeout|temporar|overload/i.test(message)) {
             if (endpoints.length > 1) {
               unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
               break;
@@ -165,14 +166,18 @@ export async function rpc(env, method, params, {
             break;
           }
           const error = new Error(message);
-          error.nonRetryable = true;
+          if (/missing trie node|header not found|historical state unavailable|pruned state|state is not available/i.test(message)) {
+            error.providerSpecific = true;
+          } else {
+            error.nonRetryable = true;
+          }
           throw error;
         }
         if (payload.result === undefined) throw new Error("RPC response has no result");
         return payload.result;
       } catch (error) {
         failures.push(String(error?.message || error).slice(0, 240));
-        if (error?.nonRetryable === true || endpoints.length === 1) throw error;
+        if ((error?.nonRetryable === true && error?.providerSpecific !== true) || endpoints.length === 1) throw error;
         break;
       }
     }
@@ -1171,6 +1176,11 @@ export default {
         const manifestBlock = await getState(env.DB, "market_boundary_manifest_block");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
         const markets = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first();
+        const events = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_events").first();
+        const pendingFrom = await getState(env.DB, "pending_from_block");
+        const pendingTo = await getState(env.DB, "pending_to_block");
+        const marketOffset = await getState(env.DB, "market_offset");
+        const lastIndexingDuration = await getState(env.DB, "last_indexing_duration_ms");
         return json({
           ok: true,
           cursorBlock: cursor === null ? null : Number(cursor),
@@ -1184,7 +1194,12 @@ export default {
           startBlock: startBlock === null ? null : Number(startBlock),
           marketBoundaryManifestBlock: manifestBlock === null ? null : Number(manifestBlock),
           eventParticipants: count?.n || 0,
-          coreMarkets: markets?.n || 0
+          coreMarkets: markets?.n || 0,
+          indexedEvents: events?.n || 0,
+          pendingFromBlock: pendingFrom === null || pendingFrom === "" ? null : Number(pendingFrom),
+          pendingToBlock: pendingTo === null || pendingTo === "" ? null : Number(pendingTo),
+          marketOffset: Number(marketOffset || 0),
+          lastIndexingDurationMs: Number(lastIndexingDuration || 0)
         });
       }
       if (url.pathname === "/coverage") {

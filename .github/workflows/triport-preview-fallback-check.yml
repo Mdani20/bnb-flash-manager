@@ -1,0 +1,23 @@
+name: Triport Preview fallback tests
+
+on:
+  push:
+    branches:
+      - engine/triport-preview-fallback
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker module syntax
+        run: node --input-type=module --check < indexer/worker.js
+      - name: Run RPC fallback tests
+        run: node --test indexer/worker-rpc.test.mjs
