@@ -56,10 +56,23 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
       }
       return logs;
     } catch (error) {
-      // HTTP 413 can be caused by either a wide block range or a dense event topic.
-      // Split blocks, then addresses, then OR-topics; every leaf request stays bounded.
-      // Any irreducible failure aborts the whole chunk; the cursor is never advanced.
-      if (!String(error?.message || error).includes("RPC HTTP 413")) throw error;
+      // Providers report deterministic eth_getLogs work limits inconsistently:
+      // some use HTTP 413, others JSON-RPC -32602 with a scan-work or address-count message.
+      // Never split rate limits, auth errors, missing-trie errors or generic invalid params.
+      const message = String(error?.message || error);
+      const isHttpPayloadLimit = message.includes("RPC HTTP 413");
+      const isAddressCountLimit = /address filter exceeds (?:the )?maximum of \d+ addresses|maximum of \d+ addresses per request/i.test(message);
+      const isScanWorkLimit = /getLogs scan work too large|scan work too large|addresses x blocks exceeds/i.test(message);
+      if (!isHttpPayloadLimit && !isAddressCountLimit && !isScanWorkLimit) throw error;
+
+      // If the provider explicitly rejected the number of addresses, split those first.
+      if (isAddressCountLimit && marketBatch.length > 1) {
+        const midpoint = Math.floor(marketBatch.length / 2);
+        const left = await requestRange(marketBatch.slice(0, midpoint), rangeStart, rangeEnd, topicBatch);
+        const right = await requestRange(marketBatch.slice(midpoint), rangeStart, rangeEnd, topicBatch);
+        return [...left, ...right];
+      }
+      // Scan-work/HTTP payload limits can be relieved by narrowing the block range.
       if (rangeStart < rangeEnd) {
         const midpoint = Math.floor((rangeStart + rangeEnd) / 2);
         const left = await requestRange(marketBatch, rangeStart, midpoint, topicBatch);
