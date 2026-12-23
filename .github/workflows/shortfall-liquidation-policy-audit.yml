@@ -1,0 +1,41 @@
+name: Read-only shortfall liquidation policy audit
+
+on:
+  push:
+    branches:
+      - "diagnostic/shortfall-liquidation-policy-audit"
+    paths:
+      - "indexer/shortfall-liquidation-policy-audit.mjs"
+      - ".github/workflows/shortfall-liquidation-policy-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shortfall-liquidation-policy-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run pinned-block read-only candidate policy audit
+        env:
+          SOLIDRPC_BSC_RPC_URL: ${{ secrets.SOLIDRPC_BSC_RPC_URL }}
+          PREVIEW_HEALTH_CANDIDATES_URL: https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/health-candidates?limit=100
+          MAX_CANDIDATES: "15"
+          MAX_PAIRS: "80"
+        run: node --experimental-default-type=module indexer/shortfall-liquidation-policy-audit.mjs
+      - name: Upload sanitized audit report
+        if: always() && hashFiles('shortfall-policy-audit.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: shortfall-liquidation-policy-audit
+          path: shortfall-policy-audit.json
+          if-no-files-found: error
+          retention-days: 7
