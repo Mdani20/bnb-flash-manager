@@ -143,8 +143,8 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
       }
       health = { candidates: scanned, errors };
       return {
-        status: "success",
-        verified: true,
+        status: errors.length ? "not_verified" : "success",
+        verified: errors.length === 0,
         chainId: 56,
         blockTag: snapshot.blockTag,
         requested: candidates.length,
@@ -237,7 +237,11 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
     net_profit_gate: async () => {
       const positive = (screening?.results || []).filter(item =>
         item.status === "screened_profitable" && BigIntSafe(item.netProfitUsdWad) > 0n
-      ).sort((a, b) => BigIntSafe(b.netProfitUsdWad) > BigIntSafe(a.netProfitUsdWad) ? 1 : -1);
+      ).sort((a, b) => {
+          const left = BigIntSafe(a.netProfitUsdWad);
+          const right = BigIntSafe(b.netProfitUsdWad);
+          return left === right ? 0 : left > right ? -1 : 1;
+        });
       const best = positive[0];
       return {
         status: "success",
