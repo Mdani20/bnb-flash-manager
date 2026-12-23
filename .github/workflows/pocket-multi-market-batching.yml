@@ -3,7 +3,7 @@ name: Pocket multi-market BNB RPC batching diagnostic
 on:
   push:
     branches:
-      - "diagnostic/pocket-20-market-batch-validation"
+      - "diagnostic/pocket-full-55-market-repeatability"
     paths:
       - "indexer/pocket-multi-market-batching.mjs"
       - ".github/workflows/pocket-multi-market-batching.yml"
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate 20-address batches for complete Venus Core coverage
+      - name: Repeat full 55-market filters to validate Pocket RPC reliability
         run: node --experimental-default-type=module indexer/pocket-multi-market-batching.mjs
       - name: Upload sanitized batching report
         if: always() && hashFiles('pocket-multi-market-batching.json') != ''
