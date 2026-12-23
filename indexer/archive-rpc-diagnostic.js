@@ -21,7 +21,10 @@ function configuredEndpoints(env) {
       ? [{ url: String(env.BSC_RPC_URL).trim(), source: "BSC_RPC_URL", sourceIndex: 0 }]
       : []),
     ...String(env.BSC_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean)
-      .map((url, index) => ({ url, source: "BSC_RPC_URLS", sourceIndex: index }))
+      .map((url, index) => ({ url, source: "BSC_RPC_URLS", sourceIndex: index })),
+    ...(String(env.TRIPORT_BSC_RPC_URL || "").trim()
+      ? [{ url: String(env.TRIPORT_BSC_RPC_URL).trim(), source: "TRIPORT_BSC_RPC_URL", sourceIndex: 0 }]
+      : [])
   ];
   const seen = new Set();
   return values.filter(item => {

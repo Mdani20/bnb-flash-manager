@@ -5,6 +5,8 @@ on:
     paths:
       - "cloudflare-worker.js"
       - "indexer/worker.js"
+      - "indexer/worker-rpc.test.mjs"
+      - "indexer/wrangler.preview.jsonc"
       - ".github/workflows/worker-check.yml"
   push:
     branches:
@@ -25,3 +27,5 @@ jobs:
         run: node --input-type=module --check < cloudflare-worker.js
       - name: Check Venus indexer Worker module syntax
         run: node --input-type=module --check < indexer/worker.js
+      - name: Run Venus indexer RPC failover tests
+        run: node --test indexer/worker-rpc.test.mjs
