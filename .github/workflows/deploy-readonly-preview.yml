@@ -143,7 +143,7 @@ jobs:
             throw new Error("Preview health or 55-market checkpoint verification failed");
           }
           NODE
-      - name: Complete one bounded Preview indexing canary (read-only execution)
+      - name: Complete one bounded Preview indexing canary (Preview D1 only; no transactions)
         env:
           INDEXER_ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
