@@ -54,6 +54,8 @@ contract VenusCurrentShortfallForkTest {
 
     address private constant VXVS = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
     address private constant XVS = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
+    address private constant CAKE = 0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82;
+    address private constant USDC = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
 
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
