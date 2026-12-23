@@ -21,6 +21,16 @@ interface IV2QuoteFork {
         external view returns (uint256[] memory amounts);
 }
 
+interface IComptrollerSeizeFork {
+    function liquidateCalculateSeizeTokens(address vTokenBorrowed, address vTokenCollateral, uint256 actualRepayAmount)
+        external view returns (uint256 errorCode, uint256 seizeTokens);
+}
+
+interface IVTokenCollateralFork {
+    function exchangeRateStored() external view returns (uint256);
+    function borrowBalanceCurrent(address borrower) external returns (uint256);
+}
+
 contract VenusCoreFlashExecutorForkTest {
     VmFork private constant vm = VmFork(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -36,9 +46,7 @@ contract VenusCoreFlashExecutorForkTest {
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
     uint256 private constant PINNED_BLOCK = 139717023;
-    uint256 private constant REPAY_AMOUNT = 205286587948994209;
-    uint256 private constant MIN_OUTPUT = 249559808546598499;
-    uint256 private constant MIN_PROFIT = 44273220597604290;
+    uint256 private constant REPAY_AMOUNT_CAP = 205286587948994209;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
     uint256 private constant FLASH_PAUSED_SLOT = 57;
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
@@ -78,7 +86,14 @@ contract VenusCoreFlashExecutorForkTest {
         executor.setTokenAllowed(WBNB, true);
 
         require(IVTokenCoreExecutor(VUSDT).isFlashLoanEnabled(), "vUSDT flash loan disabled");
-        require(IERC20Fork(USDT).balanceOf(VUSDT) >= REPAY_AMOUNT, "vUSDT cash below repay");
+
+        // Bound repay by the borrower's actual collateral using Venus' own same-block
+        // seize calculation. This prevents LIQUIDATE_SEIZE_TOO_MUCH before execution.
+        uint256 borrowerDebt = IVTokenCollateralFork(VUSDT).borrowBalanceCurrent(BORROWER);
+        uint256 upper = borrowerDebt < REPAY_AMOUNT_CAP ? borrowerDebt : REPAY_AMOUNT_CAP;
+        uint256 repayAmount = _maxCollateralBackedRepay(upper);
+        require(repayAmount > 0, "no collateral-backed repay amount");
+        require(IERC20Fork(USDT).balanceOf(VUSDT) >= repayAmount, "vUSDT cash below collateral-backed repay");
 
         address[] memory bnbToUsdt = new address[](2);
         bnbToUsdt[0] = WBNB;
@@ -91,16 +106,26 @@ contract VenusCoreFlashExecutorForkTest {
         path[1] = WBNB;
         path[2] = USDT;
 
+        (uint256 seizeError, uint256 seizeTokens) =
+            IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(VUSDT, VCOLLATERAL, repayAmount);
+        require(seizeError == 0 && seizeTokens > 0, "Venus seize calculation failed");
+        uint256 estimatedCollateralOut =
+            seizeTokens * IVTokenCollateralFork(VCOLLATERAL).exchangeRateStored() / WAD;
+        require(estimatedCollateralOut > 0, "estimated collateral output is zero");
+        uint256[] memory collateralQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(estimatedCollateralOut, path);
+        require(collateralQuote.length == 3 && collateralQuote[2] > repayAmount, "no gross-positive same-block quote");
+        uint256 amountOutMin = collateralQuote[2] * 9_900 / 10_000;
+
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: BORROWER,
             debtMarket: IVTokenCoreExecutor(VUSDT),
             flashLoanMarket: IVTokenCoreExecutor(VUSDT),
             collateralMarket: IVTokenCoreExecutor(VCOLLATERAL),
-            repayAmount: REPAY_AMOUNT,
+            repayAmount: repayAmount,
             router: PANCAKE_V2_ROUTER,
             path: path,
-            amountOutMin: MIN_OUTPUT,
-            minProfit: MIN_PROFIT,
+            amountOutMin: amountOutMin,
+            minProfit: 1,
             deadline: block.timestamp + 60
         });
 
@@ -110,13 +135,14 @@ contract VenusCoreFlashExecutorForkTest {
         uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
 
         uint256 realizedProfit = IERC20Fork(USDT).balanceOf(address(executor));
-        require(realizedProfit >= MIN_PROFIT, "executor did not preserve required debt-token profit");
+        require(realizedProfit > 0, "executor produced no debt-token profit");
 
         uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
         uint256 gasCostRaw = _ceilDiv(gasCostWei * bnbQuote[1], WAD);
         uint256 gasReserveRaw = _ceilDiv(gasCostRaw * 12_000, 10_000);
         uint256 netProfitRaw = realizedProfit > gasReserveRaw ? realizedProfit - gasReserveRaw : 0;
         uint256 breakEvenGasPriceWei = realizedProfit * WAD / (gasUsedUpperBound * bnbQuote[1]);
+        require(netProfitRaw > 0, "net profit is not positive after gas reserve");
         emit ForkSimulationResult(
             block.number,
             gasUsedUpperBound,
@@ -128,6 +154,23 @@ contract VenusCoreFlashExecutorForkTest {
             netProfitRaw,
             breakEvenGasPriceWei
         );
+    }
+
+    function _maxCollateralBackedRepay(uint256 upperBound) private view returns (uint256) {
+        uint256 borrowerCollateral = IVTokenCoreExecutor(VCOLLATERAL).balanceOf(BORROWER);
+        uint256 low;
+        uint256 high = upperBound;
+        while (low < high) {
+            uint256 mid = low + (high - low + 1) / 2;
+            (uint256 errorCode, uint256 seizeTokens) =
+                IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(VUSDT, VCOLLATERAL, mid);
+            if (errorCode == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return low;
     }
 
     function _ceilDiv(uint256 numerator, uint256 denominator) private pure returns (uint256) {
