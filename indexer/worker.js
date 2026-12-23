@@ -949,6 +949,14 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
 }
 
 
+export function normalizeHealthScanBatchSize(value, fallback = 5) {
+  const parsed = Number(value);
+  const fallbackValue = Number.isFinite(Number(fallback)) ? Math.floor(Number(fallback)) : 5;
+  const normalizedFallback = Math.max(1, Math.min(20, fallbackValue));
+  if (!Number.isFinite(parsed)) return normalizedFallback;
+  return Math.max(1, Math.min(20, Math.floor(parsed)));
+}
+
 export function getScheduledTaskForCron(cron) {
   return cron === "1-59/5 * * * *" ? "health" : "indexing";
 }
