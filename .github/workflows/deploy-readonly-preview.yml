@@ -132,6 +132,17 @@ jobs:
           console.log(JSON.stringify(payload, null, 2));
           if (!response.ok) console.log("Read-only RPC diagnostic returned HTTP " + response.status + "; Preview deployment remains isolated.");
           NODE
+      - name: Verify Preview health and indexer checkpoint (read-only)
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev";
+          const response = await fetch(base + "/status", { headers: { accept: "application/json" } });
+          const payload = await response.json().catch(() => ({}));
+          console.log(JSON.stringify({ httpStatus: response.status, payload }, null, 2));
+          if (!response.ok || payload.ok !== true || payload.coreMarkets !== 55) {
+            throw new Error("Preview health or 55-market checkpoint verification failed");
+          }
+          NODE
       - name: Save verified historical manifest
         if: steps.reuse_start.outputs.start_block == ''
         uses: actions/upload-artifact@v4
