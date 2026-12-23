@@ -259,6 +259,117 @@ export default {
       return Boolean(env.INGEST_TOKEN && auth === `Bearer ${env.INGEST_TOKEN}`);
     };
 
+    // Temporary read-only market reference feed.
+    // Binance is primary (USDT-quoted); CoinGecko is a USD-quoted fallback.
+    // These indicative prices are NOT execution quotes or Venus oracle prices.
+    if (url.pathname === "/market-prices" && request.method === "GET") {
+      const assetIds = {
+        BNB: "binancecoin", BTC: "bitcoin", ETH: "ethereum",
+        XRP: "ripple", ADA: "cardano", DOGE: "dogecoin",
+        LTC: "litecoin", BCH: "bitcoin-cash", LINK: "chainlink",
+        DOT: "polkadot", UNI: "uniswap", XVS: "venus",
+        USDT: "tether", USDC: "usd-coin"
+      };
+      const requested = (url.searchParams.get("assets") || Object.keys(assetIds).join(","))
+        .split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+      const assets = [...new Set(requested)];
+      if (!assets.length || assets.length > 14 || assets.some(x => !Object.hasOwn(assetIds, x))) {
+        return json({ success: false, error: "Unsupported asset list", supported_assets: Object.keys(assetIds) }, 400, {
+          "Cache-Control": "no-store"
+        });
+      }
+
+      const retrievedAt = new Date().toISOString();
+      const prices = {};
+      let primaryError = null;
+      try {
+        // USDT is the quote currency itself, so USDTUSDT is not a valid Binance symbol.
+        const symbols = assets.filter(x => x !== "USDT").map(x => x + "USDT");
+        if (symbols.length) {
+          const query = encodeURIComponent(JSON.stringify(symbols));
+          const response = await fetch("https://api.binance.com/api/v3/ticker/price?symbols=" + query, {
+            method: "GET",
+            headers: { "accept": "application/json" },
+            redirect: "follow"
+          });
+          if (!response.ok) throw new Error("Binance HTTP " + response.status);
+          const rows = await response.json();
+          if (!Array.isArray(rows)) throw new Error("Invalid Binance ticker response");
+          for (const row of rows) {
+            const symbol = String(row.symbol || "");
+            const asset = symbol.endsWith("USDT") ? symbol.slice(0, -4) : "";
+            const value = Number(row.price);
+            if (assets.includes(asset) && Number.isFinite(value) && value > 0 && value <= 1e12) {
+              prices[asset] = { price: value, quote: "USDT", source: "Binance Spot ticker" };
+            }
+          }
+        }
+      } catch (error) {
+        primaryError = String(error?.message || error).slice(0, 180);
+      }
+
+      const missing = assets.filter(x => !prices[x]);
+      let fallbackError = null;
+      if (missing.length) {
+        try {
+          const ids = missing.map(x => assetIds[x]).join(",");
+          const response = await fetch(
+            "https://api.coingecko.com/api/v3/simple/price?ids=" + encodeURIComponent(ids) + "&vs_currencies=usd",
+            { method: "GET", headers: { "accept": "application/json" }, redirect: "follow" }
+          );
+          if (!response.ok) throw new Error("CoinGecko HTTP " + response.status);
+          const data = await response.json();
+          for (const asset of missing) {
+            const value = Number(data?.[assetIds[asset]]?.usd);
+            if (Number.isFinite(value) && value > 0 && value <= 1e12) {
+              prices[asset] = { price: value, quote: "USD", source: "CoinGecko simple price" };
+            }
+          }
+        } catch (error) {
+          fallbackError = String(error?.message || error).slice(0, 180);
+        }
+      }
+
+      let tertiaryError = null;
+      let stillMissing = assets.filter(x => !prices[x]);
+      if (stillMissing.length) {
+        try {
+          // DefiLlama provides a no-key reference-price fallback using CoinGecko asset IDs.
+          const coins = stillMissing.map(x => "coingecko:" + assetIds[x]).join(",");
+          const response = await fetch(
+            "https://coins.llama.fi/prices/current/" + encodeURIComponent(coins) + "?searchWidth=4h",
+            { method: "GET", headers: { "accept": "application/json" }, redirect: "follow" }
+          );
+          if (!response.ok) throw new Error("DefiLlama HTTP " + response.status);
+          const data = await response.json();
+          for (const asset of stillMissing) {
+            const value = Number(data?.coins?.["coingecko:" + assetIds[asset]]?.price);
+            if (Number.isFinite(value) && value > 0 && value <= 1e12) {
+              prices[asset] = { price: value, quote: "USD", source: "DefiLlama reference price" };
+            }
+          }
+        } catch (error) {
+          tertiaryError = String(error?.message || error).slice(0, 180);
+        }
+      }
+
+      const unavailable = assets.filter(x => !prices[x]);
+      return json({
+        success: unavailable.length === 0,
+        mode: "indicative_reference_only",
+        retrieved_at: retrievedAt,
+        prices,
+        unavailable,
+        warnings: [
+          "Indicative spot/reference prices only; not executable DEX quotes.",
+          "Do not use as Venus oracle prices or for liquidation/profit decisions."
+        ],
+        ...(primaryError ? { primary_error: primaryError } : {}),
+        ...(fallbackError ? { fallback_error: fallbackError } : {}),
+        ...(tertiaryError ? { tertiary_error: tertiaryError } : {})
+      }, unavailable.length === assets.length ? 502 : 200, { "Cache-Control": "no-store" });
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({
         status: "ok",

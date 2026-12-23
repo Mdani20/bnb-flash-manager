@@ -7,5 +7,9 @@ binding = "DB"
 database_name = "bnb-venus-index"
 database_id = "a6f475c8-e1c3-41db-883c-acfbb02fe4f3"
 
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "a6f475c8-e1c3-41db-883c-acfbb02fe4f3"
+
 [assets]
 directory = "./public"
