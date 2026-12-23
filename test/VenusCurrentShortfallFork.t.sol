@@ -47,9 +47,9 @@ contract VenusCurrentShortfallForkTest {
 
     address private constant UNITROLLER = 0xfD36E2c2a6789Db23113685031d7F16329158384;
     address private constant LIQUIDATOR = 0x0870793286aaDA55D39CE7f82fb2766e8004cF43;
-    address private constant BORROWER = 0x5d1124fb77c539ec92e3ef853053bbce1e98271b;
+    address private constant BORROWER = 0x5D1124FB77c539eC92E3ef853053bBcE1E98271b;
 
-    address private constant VTUSDOLD = 0x08ceb3f4a7ed3500ca0982bcd0fc7816688084c3;
+    address private constant VTUSDOLD = 0x08CEB3F4a7ed3500cA0982bcd0FC7816688084c3;
     address private constant TUSDOLD = 0x14016E85a25aeb13065688cAFB43044C2ef86784;
 
     address private constant VXVS = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
