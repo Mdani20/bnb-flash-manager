@@ -112,13 +112,13 @@ async function main() {
     minimumHealthyProviders: Number(process.env.MIN_HEALTHY_RPC_PROVIDERS || 1),
     maxBlockLag: Number(process.env.MAX_RPC_BLOCK_LAG || 30)
   });
-  process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+  process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   if (report.status === "failed") process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
   main().catch(error => {
-    process.stderr.write("monitor_failed: " + String(error?.message || error) + "\\n");
+    process.stderr.write("monitor_failed: " + String(error?.message || error) + "\n");
     process.exitCode = 1;
   });
 }
