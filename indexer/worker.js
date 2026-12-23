@@ -337,6 +337,8 @@ export async function scanCandidateHealth(env, limit, offset, priorityAddresses 
   let accountsWithDebt = 0;
   let accountsWithCollateral = 0;
   let positionDetailsScanned = 0;
+  let positionRefreshErrors = 0;
+  const positionRefreshErrorSamples = [];
   let shortfallAccountsWithDebtAndCollateral = 0;
   const now = new Date().toISOString();
   const nativeMarkets = nativeMarketsFromEnv(env);
@@ -365,25 +367,28 @@ export async function scanCandidateHealth(env, limit, offset, priorityAddresses 
     // A healthy account cannot be a liquidation candidate at this pinned block.
     // Avoid expanding all supplied/borrowed markets unless Comptroller reports shortfall.
     let positionSnapshot = null;
+    let positionRefreshError = "";
     let summary = {
       debtMarketCount: 0, collateralMarketCount: 0,
       hasDebt: false, hasCollateral: false, hasDebtAndCollateral: false
     };
     if (accountShortfall > 0n) {
       const accountRpc = (method, params) => rpc(env, method, params);
-      positionSnapshot = await readAccruedAccountPositions({
+      const positionResult = await readPositionsSafely(() => readAccruedAccountPositions({
         rpc: accountRpc,
         multicall: (calls, pinnedBlockTag) => multicall3(accountRpc, calls, pinnedBlockTag),
         comptroller: CORE_COMPTROLLER,
         account: address,
         blockTag,
         nativeMarkets
-      });
-      summary = summarizeAccruedPositions(positionSnapshot.positions);
+      }));
+      positionSnapshot = positionResult.snapshot;
+      positionRefreshError = positionResult.error;
+      if (positionSnapshot) summary = summarizeAccruedPositions(positionSnapshot.positions);
     }
     return {
       address, errorCode, liquidity, accountShortfall,
-      positionSnapshot, summary,
+      positionSnapshot, positionRefreshError, summary,
       status: accountShortfall > 0n ? "shortfall" : "healthy"
     };
   }, concurrency);
@@ -403,8 +408,14 @@ export async function scanCandidateHealth(env, limit, offset, priorityAddresses 
       continue;
     }
     const item = outcome.value;
-    const { address, errorCode, liquidity, accountShortfall, positionSnapshot, summary, status } = item;
+    const { address, errorCode, liquidity, accountShortfall, positionSnapshot, positionRefreshError, summary, status } = item;
     const { debtMarketCount, collateralMarketCount, hasDebt, hasCollateral, hasDebtAndCollateral } = summary;
+    if (positionRefreshError) {
+      positionRefreshErrors++;
+      if (positionRefreshErrorSamples.length < 3) {
+        positionRefreshErrorSamples.push({ address, message: positionRefreshError });
+      }
+    }
     if (positionSnapshot) {
       await env.DB.prepare(
         "INSERT INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
@@ -454,6 +465,8 @@ export async function scanCandidateHealth(env, limit, offset, priorityAddresses 
     readMode: "bounded_parallel",
     persistenceMode: "serialized",
     positionDetailsScanned,
+    positionRefreshErrors,
+    positionRefreshErrorSamples,
     scanned,
     rpcErrors: errors,
     rpcErrorSummary: errorSummary,
@@ -795,6 +808,20 @@ export function createHealthScanEnv(env) {
   };
 }
 
+export async function readPositionsSafely(readPositions) {
+  try {
+    return { snapshot: await readPositions(), error: "" };
+  } catch (error) {
+    return {
+      snapshot: null,
+      error: String(error?.message || error)
+        .replace(/https?:\/\/[^\s]+/gi, "[rpc-endpoint-redacted]")
+        .replace(/[?&](?:key|token|apikey|api_key)=[^&\s]+/gi, "[credential-redacted]")
+        .slice(0, 320)
+    };
+  }
+}
+
 export async function runIndexingSafely(runIndexing) {
   try {
     return { status: "completed", result: await runIndexing(), error: "" };
@@ -868,6 +895,8 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
       ["last_health_scan_rpc_errors", healthRpcErrors],
       ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],
       ["last_health_scan_error_samples", JSON.stringify(health.rpcErrorSamples || [])],
+      ["last_health_scan_position_refresh_errors", health.positionRefreshErrors || 0],
+      ["last_health_scan_position_refresh_samples", JSON.stringify(health.positionRefreshErrorSamples || [])],
       ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
       ["last_health_scan_at", new Date().toISOString()]
     ].map(([key, value]) => env.DB.prepare(
@@ -877,9 +906,11 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
     const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
     const opportunities = healthRpcErrors > 0
       ? { status: "deferred_health_scan_incomplete", checked: 0, rpcErrors: healthRpcErrors, execution: "disabled" }
-      : Number.isSafeInteger(health.evaluatedAtBlock)
-        ? await runOpportunityScan(healthEnv, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
-        : { status: "no_health_block", checked: 0, execution: "disabled" };
+      : (health.positionRefreshErrors || 0) > 0
+        ? { status: "deferred_position_refresh_errors", checked: 0, execution: "disabled" }
+        : Number.isSafeInteger(health.evaluatedAtBlock)
+          ? await runOpportunityScan(healthEnv, health.evaluatedAtBlock, Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3)
+          : { status: "no_health_block", checked: 0, execution: "disabled" };
     const opportunityScanAt = new Date().toISOString();
     await env.DB.batch([
       ["last_opportunity_scan_at", opportunityScanAt],
@@ -928,6 +959,7 @@ export default {
         const lastRun = await getState(env.DB, "last_run_at");
         const lastIndexingStatus = await getState(env.DB, "last_indexing_status");
         const lastIndexingError = await getState(env.DB, "last_indexing_error");
+        const lastHealthPositionErrors = await getState(env.DB, "last_health_scan_position_refresh_errors");
         const startBlock = await getState(env.DB, "start_block");
         const manifestBlock = await getState(env.DB, "market_boundary_manifest_block");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
@@ -938,6 +970,7 @@ export default {
           lastRunAt: lastRun,
           lastIndexingStatus,
           lastIndexingError,
+          lastHealthScanPositionRefreshErrors: Number(lastHealthPositionErrors || 0),
           startBlock: startBlock === null ? null : Number(startBlock),
           marketBoundaryManifestBlock: manifestBlock === null ? null : Number(manifestBlock),
           eventParticipants: count?.n || 0,
