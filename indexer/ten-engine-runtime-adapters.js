@@ -172,7 +172,7 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
         fundingMode: String(env.OPPORTUNITY_FUNDING_MODE || "venus_flashloan"),
         pancakeFactory: env.PANCAKE_V2_FACTORY,
         pancakePairToken: env.PANCAKE_PAIR_TOKEN,
-        nativeMarkets: { "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18 },
+        nativeMarkets: nativeMarketsFromEnv(env),
         minimumProfitUsdWad: env.MINIMUM_PROFIT_USD_WAD,
         maxGasLimit: env.MAX_GAS_LIMIT,
         maxRepayUsdWad: env.MAX_REPAY_USD_WAD,
