@@ -26,4 +26,4 @@ jobs:
         with:
           version: stable
       - name: Compile and run mock-based executor tests
-        run: forge test --no-match-path '.*Fork\.t\.sol$' --no-match-test 'testCurrentShortfallTUSDOLDAgainst' -vvv
+        run: forge test --no-match-path '.*Fork\.t\.sol$' --no-match-test 'testCurrentShortfallTUSDOLDAgainst|testHistoricalBestCandidateOnPinnedBnbFork|testPancakeV2FactoryAndCakeWbnbPairOnPinnedBnbFork' -vvv
