@@ -145,6 +145,43 @@ async function persistLogs(db, logs, marketMap) {
   return { eventsSaved, accountsTouched };
 }
 
+// Keep each eth_getLogs address filter within conservative provider limits.
+// All batches must succeed before the caller persists logs or advances the cursor.
+export async function fetchVTokenLogsInBatches({
+  rpcCall, markets, fromBlock, toBlock, topics, batchSize = 10
+}) {
+  if (typeof rpcCall !== "function") throw new Error("rpcCall must be a function");
+  if (!Array.isArray(markets) || markets.length === 0) throw new Error("A non-empty market list is required");
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 10) {
+    throw new Error("market batchSize must be between 1 and 10");
+  }
+  if (typeof fromBlock !== "string" || typeof toBlock !== "string") {
+    throw new Error("fromBlock and toBlock must be hex block tags");
+  }
+  if (!Array.isArray(topics) || topics.length !== 5) throw new Error("Exactly five vToken event topics are required");
+  const addresses = markets.map(m => String(m?.address || "").toLowerCase());
+  if (addresses.some(address => !/^0x[0-9a-f]{40}$/.test(address))) {
+    throw new Error("Market list contains an invalid address");
+  }
+  if (new Set(addresses).size !== addresses.length) throw new Error("Market list contains duplicate addresses");
+  const logs = [];
+  for (let offset = 0; offset < addresses.length; offset += batchSize) {
+    const addressBatch = addresses.slice(offset, offset + batchSize);
+    const batchLogs = await rpcCall("eth_getLogs", [{
+      address: addressBatch,
+      fromBlock,
+      toBlock,
+      topics: [topics]
+    }]);
+    if (!Array.isArray(batchLogs)) {
+      throw new Error("RPC eth_getLogs returned a non-array result for market batch " +
+        (Math.floor(offset / batchSize) + 1) + "; cursor was not advanced");
+    }
+    logs.push(...batchLogs);
+  }
+  return logs;
+}
+
 async function getSafeBlock(env) {
   const chainIdHex = await rpc(env, "eth_chainId", []);
   if (BigInt(chainIdHex) !== 56n) {
@@ -299,9 +336,9 @@ async function runOneChunk(env) {
   if (!Number.isSafeInteger(cursor) || cursor < -1) {
     throw new Error("Stored cursor_block is invalid; refusing to advance the index");
   }
-  const configuredChunk = Number(env.CHUNK_BLOCKS || 100);
+  const configuredChunk = Number(env.CHUNK_BLOCKS || 500);
   const chunk = Number.isInteger(configuredChunk)
-    ? Math.max(10, Math.min(500, configuredChunk)) : 100;
+    ? Math.max(10, Math.min(500, configuredChunk)) : 500;
   const fromBlock = cursor + 1;
   if (fromBlock > safeLatest) {
     return { status: "caught_up", latest, safeLatest, cursor, markets: markets.length, events: 0, accounts: 0 };
@@ -316,15 +353,14 @@ async function runOneChunk(env) {
   if (topics.length !== 5) {
     throw new Error("Event topic constants are not configured; refusing to advance the index cursor");
   }
-  const logs = await rpc(env, "eth_getLogs", [{
-    address: markets.map(m => m.address),
+  const logs = await fetchVTokenLogsInBatches({
+    rpcCall: (method, params) => rpc(env, method, params),
+    markets,
     fromBlock: "0x" + fromBlock.toString(16),
     toBlock: "0x" + toBlock.toString(16),
-    topics: [topics]
-  }]);
-  if (!Array.isArray(logs)) {
-    throw new Error("RPC eth_getLogs returned a non-array result; cursor was not advanced");
-  }
+    topics,
+    batchSize: 10
+  });
   const canonicalLogs = logs.filter(log => log?.removed !== true);
   // A matching but malformed log is a hard failure. Never advance the cursor
   // after silently dropping a candidate-address event.
