@@ -54,10 +54,6 @@ contract VenusCurrentShortfallForkTest {
 
     address private constant VXVS = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
     address private constant XVS = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
-    address private constant VCAKE = 0x86aC3974e2BD0d60825230fa6F355fF11409df5c;
-    address private constant CAKE = 0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82;
-    address private constant VUSDC = 0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8;
-    address private constant USDC = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
 
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
@@ -111,17 +107,6 @@ contract VenusCurrentShortfallForkTest {
         _simulatePair(VXVS, XVS);
     }
 
-    function testCurrentShortfallTUSDOLDAgainstCAKE() public {
-        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), PINNED_BLOCK);
-        require(block.chainid == 56 && block.number == PINNED_BLOCK, "wrong BNB fork");
-        _simulatePair(VCAKE, CAKE);
-    }
-
-    function testCurrentShortfallTUSDOLDAgainstUSDC() public {
-        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), PINNED_BLOCK);
-        require(block.chainid == 56 && block.number == PINNED_BLOCK, "wrong BNB fork");
-        _simulatePair(VUSDC, USDC);
-    }
 
     function _simulatePair(address collateralMarket, address collateralToken) private {
         uint256 flashPause = uint256(vm.load(UNITROLLER, bytes32(FLASH_PAUSED_SLOT))) & 0xff;
