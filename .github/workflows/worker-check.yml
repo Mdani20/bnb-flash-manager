@@ -1,3 +1,4 @@
+# The PR-only RPC matrix step is intentionally read-only and never deploys.
 name: Worker syntax check
 
 on:
