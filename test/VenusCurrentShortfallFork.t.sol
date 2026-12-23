@@ -50,12 +50,12 @@ contract VenusCurrentShortfallForkTest {
     address private constant BORROWER = 0x5d1124fb77c539ec92e3ef853053bbce1e98271b;
 
     address private constant VTUSDOLD = 0x08ceb3f4a7ed3500ca0982bcd0fc7816688084c3;
-    address private constant TUSDOLD = 0x14016e85a25aeb13065688cafb43044c2ef86784;
+    address private constant TUSDOLD = 0x14016E85a25aeb13065688cAFB43044C2ef86784;
 
-    address private constant VXVS = 0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d;
-    address private constant XVS = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
-    address private constant VCAKE = 0x86ac3974e2bd0d60825230fa6f355ff11409df5c;
-    address private constant CAKE = 0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82;
+    address private constant VXVS = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
+    address private constant XVS = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
+    address private constant VCAKE = 0x86aC3974e2BD0d60825230fa6F355fF11409df5c;
+    address private constant CAKE = 0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82;
     address private constant VUSDC = 0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8;
     address private constant USDC = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
 
