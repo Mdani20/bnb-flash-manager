@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
+import { runTenEngineRuntime, createTenEngineRuntimeAdapters } from "./ten-engine-runtime-adapters.js";
 
 function fakeDb() {
   const calls = [];
@@ -52,4 +52,35 @@ test("runtime connects read-only history, RPC and health adapters; later stages 
 test("runtime rejects missing DB or RPC rather than fabricating a result", async () => {
   await assert.rejects(() => runTenEngineRuntime({ env: {}, rpc: async () => "0x38" }), /D1 binding and RPC adapter are required/);
   await assert.rejects(() => runTenEngineRuntime({ env: { DB: fakeDb() } }), /D1 binding and RPC adapter are required/);
+});
+
+
+test("partial account-health RPC failures are never marked verified", async () => {
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() { return null; },
+        async all() {
+          if (sql.includes("FROM indexed_accounts")) {
+            return { results: [{ address: "0x1111111111111111111111111111111111111111" }] };
+          }
+          return { results: [] };
+        }
+      };
+    }
+  };
+  const rpc = async (method) => {
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_blockNumber") return "0x64";
+    if (method === "eth_getBlockByNumber") return { number: "0x60" };
+    throw new Error("simulated RPC read failure");
+  };
+  const adapters = createTenEngineRuntimeAdapters({ env: { DB }, rpc });
+  await adapters.live_rpc_monitor();
+  const result = await adapters.account_health();
+  assert.equal(result.status, "not_verified");
+  assert.equal(result.verified, false);
+  assert.equal(result.rpcErrors, 1);
+  assert.equal(result.shortfallAccountsWithAccruedDebtAndCollateral, 0);
 });
