@@ -24,19 +24,24 @@ test("does not rotate RPC endpoints for deterministic JSON-RPC errors", async ()
   }
 });
 
-test("does not rotate providers for unavailable historical state", async () => {
+test("rotates providers when one endpoint lacks the requested historical trie state", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
     calls++;
-    return new Response(JSON.stringify({
-      jsonrpc: "2.0", id: 1,
-      error: { code: -32000, message: "missing trie node" }
-    }), { status: 200, headers: { "content-type": "application/json" } });
+    if (calls === 1) {
+      return new Response(JSON.stringify({
+        jsonrpc: "2.0", id: 1,
+        error: { code: -32000, message: "missing trie node" }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x1234" }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
   };
   try {
-    await assert.rejects(() => rpc(env, "eth_call", [{}, "0x1234"]), /missing trie node/);
-    assert.equal(calls, 1, "pruned historical state must not be disguised by provider rotation");
+    assert.equal(await rpc(env, "eth_call", [{}, "0x1234"]), "0x1234");
+    assert.equal(calls, 2, "the same pinned-block request should try the next provider");
   } finally {
     globalThis.fetch = originalFetch;
   }
