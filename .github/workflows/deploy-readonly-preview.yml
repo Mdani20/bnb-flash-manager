@@ -105,6 +105,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "7127dcd3ab1a13cb32debee5c85d0f16"
           BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           SOLIDRPC_BSC_RPC_URL: ${{ secrets.SOLIDRPC_BSC_RPC_URL }}
+          BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           ADMIN_TOKEN: ${{ secrets.INDEXER_ADMIN_TOKEN }}
         run: |
           if [ -n "$BSC_RPC_URL" ]; then
@@ -112,6 +113,9 @@ jobs:
           fi
           if [ -n "$SOLIDRPC_BSC_RPC_URL" ]; then
             printf '%s' "$SOLIDRPC_BSC_RPC_URL" | wrangler secret put SOLIDRPC_BSC_RPC_URL --config indexer/wrangler.preview.jsonc
+          fi
+          if [ -n "$BSC_ARCHIVE_RPC_URLS" ]; then
+            printf '%s' "$BSC_ARCHIVE_RPC_URLS" | wrangler secret put BSC_ARCHIVE_RPC_URLS --config indexer/wrangler.preview.jsonc
           fi
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put ADMIN_TOKEN --config indexer/wrangler.preview.jsonc
       - name: Probe configured historical RPC endpoints (read-only)
