@@ -56,7 +56,7 @@ console.log(JSON.stringify({
   liquidityRaw: liquidity.toString(),
   shortfallRaw: shortfall.toString(),
   multicall3Success: multicallSuccess,
-  multicall3Error,
+  multicall3Error: multicallError,
   multicall3ReturnBytes: batch?.[0]?.returnData ? (batch[0].returnData.length - 2) / 2 : 0,
   unitrollerStorageReadable: typeof storage === "string" && storage.length === 66,
   execution: "disabled"
