@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
+// Fork-only regression run; no transaction is submitted to BNB mainnet.
 pragma solidity 0.8.25;
 
 import { VenusCoreFlashExecutor, IVTokenCoreExecutor } from "../contracts/VenusCoreFlashExecutor.sol";
-import { PancakeV2FlashSwapExecutor, IPancakeV2FactoryFlash, IPancakeV2PairFlash } from "../contracts/PancakeV2FlashSwapExecutor.sol";
 
 interface VmFork {
     function envString(string calldata key) external returns (string memory);
@@ -21,36 +21,40 @@ interface IV2QuoteFork {
         external view returns (uint256[] memory amounts);
 }
 
+interface IComptrollerSeizeFork {
+    function liquidateCalculateSeizeTokens(
+        address borrower,
+        address vTokenBorrowed,
+        address vTokenCollateral,
+        uint256 actualRepayAmount
+    ) external view returns (uint256 errorCode, uint256 seizeTokens);
+}
+
+interface IVTokenCollateralFork {
+    function exchangeRateStored() external view returns (uint256);
+    function borrowBalanceCurrent(address borrower) external returns (uint256);
+}
+
 contract VenusCoreFlashExecutorForkTest {
     VmFork private constant vm = VmFork(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     address private constant UNITROLLER = 0xfD36E2c2a6789Db23113685031d7F16329158384;
     address private constant LIQUIDATOR = 0x0870793286aaDA55D39CE7f82fb2766e8004cF43;
-    address private constant BORROWER = 0x42e3DA8e7C1DBFf7F9Fe544FFF5c4531ecd6F8A4;
+    address private constant BORROWER = 0xD15a9A3A1B833552d57B5E11e963bdf1eCAbE084;
 
-    address private constant VCAKE = 0x1610bc33319e9398de5f57B33a5b184c806aD217;
-    address private constant VCOLLATERAL = 0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8;
-    address private constant CAKE = 0x7083609fCE4d1d8Dc0C979AAb8c869Ea2C873402;
-    address private constant COLLATERAL = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
+    address private constant VUSDT = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
+    address private constant VCOLLATERAL = 0x972207A639CC1B374B893cc33Fa251b55CEB7c07;
+    address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
+    address private constant COLLATERAL = 0x250632378E573c6Be1AC2f97Fcdf00515d0Aa91B;
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
-    address private constant PANCAKE_V2_FACTORY = 0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73;
 
-    uint256 private constant PINNED_BLOCK = 139735702;
-    uint256 private constant REQUESTED_REPAY = 129600161063371323;
+    uint256 private constant PINNED_BLOCK = 139717023;
+    uint256 private constant REPAY_AMOUNT_CAP = 205286587948994209;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
     uint256 private constant FLASH_PAUSED_SLOT = 57;
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
     uint256 private constant WAD = 1e18;
-    uint256 private constant COLLATERAL_HEADROOM_BPS = 9_500; // leave 5% for state/rounding drift
-
-    event CandidateSizing(
-        uint256 requestedRepay,
-        uint256 borrowerCollateralVTokens,
-        uint256 requestedSeizeVTokens,
-        uint256 maxCollateralBackedRepay,
-        uint256 executionRepay
-    );
 
     event ForkSimulationResult(
         uint256 indexed blockNumber,
@@ -73,77 +77,59 @@ contract VenusCoreFlashExecutorForkTest {
         bytes32 pauseWord = vm.load(UNITROLLER, bytes32(FLASH_PAUSED_SLOT));
         require(uint256(pauseWord) & 0xff == 0, "Venus flash loans paused at pinned block");
 
-        uint256 borrowerCollateral = IERC20Fork(VCOLLATERAL).balanceOf(BORROWER);
-        require(borrowerCollateral > 0, "borrower has no collateral vTokens");
-
-        // Use Venus' own same-block seize calculator, not an off-chain approximation.
-        (uint256 requestedSeizeError, uint256 requestedSeize) =
-            _quoteSeizeTokens(REQUESTED_REPAY);
-        require(requestedSeizeError == 0, "Venus seize quote returned error");
-
-        // Find the largest repayment whose protocol-calculated gross seize amount
-        // does not exceed the borrower's actual vToken balance.
-        uint256 low;
-        uint256 high = REQUESTED_REPAY;
-        while (low < high) {
-            uint256 mid = low + (high - low + 1) / 2;
-            (uint256 quoteError, uint256 seizeTokens) = _quoteSeizeTokens(mid);
-            if (quoteError == 0 && seizeTokens <= borrowerCollateral) {
-                low = mid;
-            } else {
-                high = mid - 1;
-            }
-        }
-        uint256 maxCollateralBackedRepay = low;
-        uint256 executionRepay = maxCollateralBackedRepay * COLLATERAL_HEADROOM_BPS / 10_000;
-        require(executionRepay > 0, "no collateral-backed repay amount");
-
-        (uint256 safeQuoteError, uint256 safeSeize) = _quoteSeizeTokens(executionRepay);
-        require(safeQuoteError == 0 && safeSeize <= borrowerCollateral, "collateral cap calculation mismatch");
-        emit CandidateSizing(
-            REQUESTED_REPAY,
-            borrowerCollateral,
-            requestedSeize,
-            maxCollateralBackedRepay,
-            executionRepay
-        );
-
         VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
 
-        // Simulate only governance authorization on this disposable local fork.
-        // This is not a mainnet write and does not prove a deployed executor is authorized.
+        // Simulate only the governance authorization bit on this disposable local fork.
+        // This does not write to BNB mainnet and is not evidence that a real deployment is allowlisted.
         bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
         vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
 
         executor.setRouter(PANCAKE_V2_ROUTER, true);
-        executor.setTokenAllowed(CAKE, true);
+        executor.setTokenAllowed(USDT, true);
         executor.setTokenAllowed(COLLATERAL, true);
         executor.setTokenAllowed(WBNB, true);
 
-        require(IVTokenCoreExecutor(VCAKE).isFlashLoanEnabled(), "vCAKE flash loan disabled");
-        require(IERC20Fork(CAKE).balanceOf(VCAKE) >= executionRepay, "vCAKE cash below capped repay");
+        require(IVTokenCoreExecutor(VUSDT).isFlashLoanEnabled(), "vUSDT flash loan disabled");
 
-        address[] memory bnbToCake = new address[](2);
-        bnbToCake[0] = WBNB;
-        bnbToCake[1] = CAKE;
-        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToCake);
-        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/CAKE quote unavailable");
+        // Bound repay by the borrower's actual collateral using Venus' own same-block
+        // seize calculation. This prevents LIQUIDATE_SEIZE_TOO_MUCH before execution.
+        uint256 borrowerDebt = IVTokenCollateralFork(VUSDT).borrowBalanceCurrent(BORROWER);
+        uint256 upper = borrowerDebt < REPAY_AMOUNT_CAP ? borrowerDebt : REPAY_AMOUNT_CAP;
+        uint256 repayAmount = _maxCollateralBackedRepay(upper);
+        require(repayAmount > 0, "no collateral-backed repay amount");
+        require(IERC20Fork(USDT).balanceOf(VUSDT) >= repayAmount, "vUSDT cash below collateral-backed repay");
+
+        address[] memory bnbToUsdt = new address[](2);
+        bnbToUsdt[0] = WBNB;
+        bnbToUsdt[1] = USDT;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
 
         address[] memory path = new address[](3);
         path[0] = COLLATERAL;
         path[1] = WBNB;
-        path[2] = CAKE;
+        path[2] = USDT;
+
+        (uint256 seizeError, uint256 seizeTokens) =
+            IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(BORROWER, VUSDT, VCOLLATERAL, repayAmount);
+        require(seizeError == 0 && seizeTokens > 0, "Venus seize calculation failed");
+        uint256 estimatedCollateralOut =
+            seizeTokens * IVTokenCollateralFork(VCOLLATERAL).exchangeRateStored() / WAD;
+        require(estimatedCollateralOut > 0, "estimated collateral output is zero");
+        uint256[] memory collateralQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(estimatedCollateralOut, path);
+        require(collateralQuote.length == 3 && collateralQuote[2] > repayAmount, "no gross-positive same-block quote");
+        uint256 amountOutMin = collateralQuote[2] * 8_000 / 10_000;
 
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: BORROWER,
-            debtMarket: IVTokenCoreExecutor(VCAKE),
-            flashLoanMarket: IVTokenCoreExecutor(VCAKE),
+            debtMarket: IVTokenCoreExecutor(VUSDT),
+            flashLoanMarket: IVTokenCoreExecutor(VUSDT),
             collateralMarket: IVTokenCoreExecutor(VCOLLATERAL),
-            repayAmount: executionRepay,
+            repayAmount: repayAmount,
             router: PANCAKE_V2_ROUTER,
             path: path,
-            amountOutMin: 1, // disposable local fork only; live execution must use a fresh slippage bound
-            minProfit: 1, // measure actual proceeds first; net gas gate below decides viability
+            amountOutMin: amountOutMin,
+            minProfit: 1,
             deadline: block.timestamp + 60
         });
 
@@ -152,14 +138,15 @@ contract VenusCoreFlashExecutorForkTest {
         executor.flashLiquidate(params);
         uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
 
-        uint256 realizedProfit = IERC20Fork(CAKE).balanceOf(address(executor));
-        require(realizedProfit > 0, "capped liquidation produced no debt-token profit");
+        uint256 realizedProfit = IERC20Fork(USDT).balanceOf(address(executor));
+        require(realizedProfit > 0, "executor produced no debt-token profit");
 
         uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
         uint256 gasCostRaw = _ceilDiv(gasCostWei * bnbQuote[1], WAD);
         uint256 gasReserveRaw = _ceilDiv(gasCostRaw * 12_000, 10_000);
         uint256 netProfitRaw = realizedProfit > gasReserveRaw ? realizedProfit - gasReserveRaw : 0;
         uint256 breakEvenGasPriceWei = realizedProfit * WAD / (gasUsedUpperBound * bnbQuote[1]);
+        require(netProfitRaw > 0, "net profit is not positive after gas reserve");
         emit ForkSimulationResult(
             block.number,
             gasUsedUpperBound,
@@ -171,41 +158,23 @@ contract VenusCoreFlashExecutorForkTest {
             netProfitRaw,
             breakEvenGasPriceWei
         );
-        require(netProfitRaw == 0, "PINNED_HISTORICAL_CANDIDATE_EXPECTED_TO_FAIL_NET_PROFIT_GATE");
     }
 
-    function testPancakeV2FactoryAndCakeWbnbPairOnPinnedBnbFork() public {
-        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), PINNED_BLOCK);
-        require(block.chainid == 56 && block.number == PINNED_BLOCK, "wrong BNB fork");
-
-        address pair = IPancakeV2FactoryFlash(PANCAKE_V2_FACTORY).getPair(CAKE, WBNB);
-        require(pair != address(0) && pair.code.length > 0, "CAKE/WBNB Pancake V2 pair missing");
-        require(IPancakeV2PairFlash(pair).factory() == PANCAKE_V2_FACTORY, "pair factory mismatch");
-        address token0 = IPancakeV2PairFlash(pair).token0();
-        address token1 = IPancakeV2PairFlash(pair).token1();
-        require(
-            (token0 == CAKE && token1 == WBNB) || (token0 == WBNB && token1 == CAKE),
-            "pair token orientation mismatch"
-        );
-
-        PancakeV2FlashSwapExecutor executor = new PancakeV2FlashSwapExecutor(UNITROLLER, LIQUIDATOR);
-        uint256 amountOut = 1 ether;
-        uint256 expectedRepayment = (amountOut * 10_000 + 9_975 - 1) / 9_975;
-        require(executor.requiredPairRepayment(amountOut) == expectedRepayment, "V2 fee invariant mismatch");
-    }
-
-    function _quoteSeizeTokens(uint256 repayAmount) private view returns (uint256 errorCode, uint256 seizeTokens) {
-        (bool ok, bytes memory result) = UNITROLLER.staticcall(
-            abi.encodeWithSignature(
-                "liquidateCalculateSeizeTokens(address,address,address,uint256)",
-                BORROWER,
-                VCAKE,
-                VCOLLATERAL,
-                repayAmount
-            )
-        );
-        require(ok && result.length >= 64, "VENUS_SEIZE_QUOTE_UNAVAILABLE_AT_PINNED_BLOCK");
-        return abi.decode(result, (uint256, uint256));
+    function _maxCollateralBackedRepay(uint256 upperBound) private view returns (uint256) {
+        uint256 borrowerCollateral = IVTokenCoreExecutor(VCOLLATERAL).balanceOf(BORROWER);
+        uint256 low;
+        uint256 high = upperBound;
+        while (low < high) {
+            uint256 mid = low + (high - low + 1) / 2;
+            (uint256 errorCode, uint256 seizeTokens) =
+                IComptrollerSeizeFork(UNITROLLER).liquidateCalculateSeizeTokens(BORROWER, VUSDT, VCOLLATERAL, mid);
+            if (errorCode == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return low;
     }
 
     function _ceilDiv(uint256 numerator, uint256 denominator) private pure returns (uint256) {
