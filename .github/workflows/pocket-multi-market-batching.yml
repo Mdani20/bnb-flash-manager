@@ -3,7 +3,7 @@ name: Pocket multi-market BNB RPC batching diagnostic
 on:
   push:
     branches:
-      - "diagnostic/pocket-full-55-market-repeatability"
+      - "diagnostic/pocket-10-market-repeatability"
     paths:
       - "indexer/pocket-multi-market-batching.mjs"
       - ".github/workflows/pocket-multi-market-batching.yml"
