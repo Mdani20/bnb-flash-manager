@@ -65,7 +65,7 @@ contract VenusCurrentShortfallForkTest {
     address private constant DAI = 0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
-    uint256 private constant PINNED_BLOCK = 140926380;
+    uint256 private constant PINNED_BLOCK = 140929718;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
     uint256 private constant FLASH_PAUSED_SLOT = 57;
     uint256 private constant PROTOCOL_STORAGE_SLOT = 24;
