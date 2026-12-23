@@ -1,6 +1,5 @@
 import { readAccruedAccountPositions, summarizeAccruedPositions } from "./liquidation-engine.js";
 import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, validateVTokenEventLog } from "./vtoken-events.js";
-import { getNextHealthScanWindow } from "./autonomous-scan.js";
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
@@ -173,11 +172,11 @@ async function getSafeBlock(env) {
   return { latest, safeBlock, blockTag: "0x" + safeBlock.toString(16) };
 }
 
-async function scanCandidateHealth(env, limit, offset) {
+async function scanCandidateHealth(env, limit, offset, suppliedRows = null) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
   const { latest, safeBlock, blockTag } = await getSafeBlock(env);
-  const rows = await env.DB.prepare(
-    "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ? OFFSET ?"
+  const rows = suppliedRows || await env.DB.prepare(
+    "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC, address ASC LIMIT ? OFFSET ?"
   ).bind(limit, offset).all();
   const candidates = rows.results || [];
   const nativeMarkets = nativeMarketsFromEnv(env);
@@ -404,25 +403,23 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const bridges = parseAddressListJson(env.DEX_BRIDGE_TOKENS_JSON || "[]", "DEX_BRIDGE_TOKENS_JSON");
   if (!routers.length) return { status: "not_configured", missing: ["at least one reviewed DEX router"], execution: "disabled", checked: 0 };
   const blockTag = "0x" + Number(blockNumber).toString(16);
-  const totalRow = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM indexed_account_health h " +
-    "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
-    "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0"
-  ).bind(blockNumber).first();
-  const total = Number(totalRow?.n || 0);
-  if (!total) {
-    await setState(env.DB, "opportunity_scan_offset", 0);
-    return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
-  }
-  const storedOffset = Number(await getState(env.DB, "opportunity_scan_offset") || 0);
-  const window = getNextHealthScanWindow({ total, offset: storedOffset, batchSize: candidateLimit });
-  const rows = await env.DB.prepare(
+  const storedOffset = Math.max(0, Number(await getState(env.DB, "opportunity_scan_offset") || 0));
+  const readCandidates = offset => env.DB.prepare(
     "SELECT h.address FROM indexed_account_health h " +
     "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
     "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
     "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
-  ).bind(blockNumber, window.limit, window.offset).all();
+  ).bind(blockNumber, candidateLimit, offset).all();
+  let offset = storedOffset;
+  let rows = await readCandidates(offset);
+  if (!(rows.results || []).length && offset > 0) { offset = 0; rows = await readCandidates(offset); }
   const candidates = (rows.results || []).map(row => row.address);
+  if (!candidates.length) {
+    await setState(env.DB, "opportunity_scan_offset", 0);
+    return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
+  }
+  const window = { offset, limit: candidates.length,
+    nextOffset: candidates.length < candidateLimit ? 0 : offset + candidates.length };
   const maxChecksValue = Number(env.MAX_OPPORTUNITY_CHECKS || 10);
   const maxChecks = Number.isInteger(maxChecksValue) ? Math.max(1, Math.min(100, maxChecksValue)) : 10;
   const slippageValue = Number(env.SLIPPAGE_BPS || 100);
@@ -509,14 +506,19 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
   if (!leaseUntil) return { status: "already_running", execution: "disabled" };
   try {
     const indexing = await runOneChunk(env);
-    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
-    const totalCandidates = Number(countRow?.n || 0);
-    const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
-    const window = getNextHealthScanWindow({ total: totalCandidates, offset: storedOffset, batchSize });
-    const health = window.limit > 0
-      ? await scanCandidateHealth(env, window.limit, window.offset)
+    const storedOffset = Math.max(0, Number(await getState(env.DB, "health_scan_offset") || 0));
+    const readHealthPage = offset => env.DB.prepare(
+      "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC, address ASC LIMIT ? OFFSET ?"
+    ).bind(batchSize, offset).all();
+    let healthOffset = storedOffset;
+    let healthRows = await readHealthPage(healthOffset);
+    if (!(healthRows.results || []).length && healthOffset > 0) { healthOffset = 0; healthRows = await readHealthPage(0); }
+    const healthCandidates = healthRows.results || [];
+    const health = healthCandidates.length
+      ? await scanCandidateHealth(env, healthCandidates.length, healthOffset, healthRows)
       : { status: "no_candidates", chainId: 56, candidates: 0, scanned: 0, shortfallAccounts: 0 };
-    await setState(env.DB, "health_scan_offset", window.nextOffset);
+    const nextHealthOffset = healthCandidates.length < batchSize ? 0 : healthOffset + healthCandidates.length;
+    await setState(env.DB, "health_scan_offset", nextHealthOffset);
     await setState(env.DB, "last_health_scan_at", new Date().toISOString());
     const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
     const opportunities = Number.isSafeInteger(health.evaluatedAtBlock)
@@ -527,8 +529,8 @@ export async function runScheduledScanCycle(env, batchSize = 25) {
       indexing,
       health,
       opportunities,
-      candidateTotal: totalCandidates,
-      nextHealthScanOffset: window.nextOffset,
+      candidateBatchSize: healthCandidates.length,
+      nextHealthScanOffset: nextHealthOffset,
       execution: "disabled"
     };
   } finally {
