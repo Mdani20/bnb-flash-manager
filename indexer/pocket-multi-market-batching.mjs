@@ -7,6 +7,7 @@ const ENDPOINT = "https://bsc.api.pocket.network";
 const TARGET_BLOCK = 2_944_324; // 500-block probe immediately after the known Preview cursor 2,943,824
 const SPANS = [500];
 const COVERAGE_PASSES = 2;
+const FULL_MARKET_PASSES = 5;
 const BATCH_SIZES = [1, 2, 5, 10, 20, 40, 55];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function safeMessage(value) {
@@ -58,6 +59,11 @@ async function main() {
     blockTag: hex(headBlock)
   });
   const results = [];
+  const fullMarketCoverage = [];
+  for (let pass = 1; pass <= FULL_MARKET_PASSES; pass++) {
+    fullMarketCoverage.push({ pass, ...(await getLogs(addresses, 500)) });
+    await sleep(1000);
+  }
   for (const size of BATCH_SIZES) {
     const batch = addresses.slice(0, Math.min(size, addresses.length));
     for (const span of SPANS) {
@@ -115,6 +121,13 @@ async function main() {
     groupSize: 20,
     multiAddressResults: results,
     partitionedFullCoverage,
+    fullMarketCoverage,
+    fullMarketCoverageSummary: {
+      passes: fullMarketCoverage.length,
+      successful: fullMarketCoverage.filter(item => item.status === "success").length,
+      failed: fullMarketCoverage.filter(item => item.status !== "success").length,
+      allSucceeded: fullMarketCoverage.length === FULL_MARKET_PASSES && fullMarketCoverage.every(item => item.status === "success")
+    },
     partitionPasses,
     individualAddressControl: individual,
     bestSuccessfulMultiAddressBatch: successes.reduce((best, item) =>
@@ -122,7 +135,7 @@ async function main() {
     execution: "disabled",
     persistence: "none",
     d1Access: "none",
-    note: "Addresses are fetched from the live Venus Core Comptroller at one pinned head block; the historical eth_getLogs probes do not write data or advance any indexer cursor. A valid response establishes RPC filter capability only, not complete historical coverage."
+    note: "Five repeated single-request filters test all 55 markets together at 500 blocks. Addresses are fetched from the live Venus Core Comptroller at one pinned head block; the historical eth_getLogs probes do not write data or advance any indexer cursor. A valid response establishes RPC filter capability only, not complete historical coverage."
   };
   writeFileSync("pocket-multi-market-batching.json", JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary, null, 2));
