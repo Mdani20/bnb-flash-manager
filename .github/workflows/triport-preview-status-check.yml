@@ -13,14 +13,55 @@ jobs:
   status:
     runs-on: ubuntu-latest
     steps:
-      - name: Read Preview health and indexer status
+      - name: Read Preview health, indexing, coverage and opportunity aggregates (read-only)
         run: |
           node --input-type=module <<'NODE'
           const base = "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev";
-          for (const route of ["/health", "/status"]) {
+          const get = async (route) => {
             const response = await fetch(base + route, { headers: { accept: "application/json" } });
-            const payload = await response.json().catch(() => ({ error: "invalid JSON", status: response.status }));
-            console.log(JSON.stringify({ route, httpStatus: response.status, payload }, null, 2));
-            if (!response.ok || payload.ok !== true) process.exitCode = 1;
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload.ok !== true) {
+              throw new Error(route + " returned HTTP " + response.status);
+            }
+            return payload;
+          };
+
+          const [health, status, coverage, candidates, opportunities] = await Promise.all([
+            get("/health"),
+            get("/status"),
+            get("/coverage"),
+            get("/health-candidates?limit=500"),
+            get("/opportunities?limit=100")
+          ]);
+
+          const candidateRows = Array.isArray(candidates.debtCandidates) ? candidates.debtCandidates : [];
+          const opportunityRows = Array.isArray(opportunities.opportunities) ? opportunities.opportunities : [];
+          const opportunityStatuses = {};
+          for (const row of opportunityRows) {
+            const key = String(row.status || "unknown");
+            opportunityStatuses[key] = (opportunityStatuses[key] || 0) + 1;
           }
+
+          // Emit aggregate metrics only; never print borrower/account addresses or position payloads.
+          console.log(JSON.stringify({
+            health: { ok: health.ok, chainId: health.chainId },
+            indexer: {
+              cursorBlock: status.cursorBlock,
+              indexedEvents: status.indexedEvents,
+              eventParticipants: status.eventParticipants,
+              coreMarkets: status.coreMarkets,
+              pendingFromBlock: status.pendingFromBlock,
+              pendingToBlock: status.pendingToBlock,
+              marketOffset: status.marketOffset,
+              lastIndexingStatus: status.lastIndexingStatus,
+              lastIndexingError: status.lastIndexingError,
+              lastHealthScanPositionRefreshErrors: status.lastHealthScanPositionRefreshErrors,
+              lastHealthScanCycleError: status.lastHealthScanCycleError,
+              lastIndexingDurationMs: status.lastIndexingDurationMs
+            },
+            accountCoverage: coverage.accountCoverage,
+            currentShortfallCandidateRows: candidateRows.length,
+            storedOpportunityRows: opportunityRows.length,
+            opportunityStatuses
+          }, null, 2));
           NODE
