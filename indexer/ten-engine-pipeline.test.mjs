@@ -36,3 +36,20 @@ test("adapters receive context and prior outputs", async () => {
   assert.equal(observed.context.network, "bsc");
   assert.equal(observed.previous.historical_discovery.status, "success");
 });
+
+test("positive net-profit and fork stages require explicit verified evidence", async () => {
+  const adapters = { ...allSuccess,
+    net_profit_gate: async () => ({ status: "success", netProfitUsdWad: "99" })
+  };
+  const result = await runTenEnginePipeline({ adapters });
+  assert.equal(result.stages[6].status, "not_verified");
+  assert.equal(result.stages[7].status, "blocked");
+});
+test("ranking requires fork_positive evidence and alerts require deduplication", async () => {
+  const adapters = { ...allSuccess,
+    opportunity_ranking: async () => ({ status: "success", verified: true, classification: "fork_simulation_required" })
+  };
+  const result = await runTenEnginePipeline({ adapters });
+  assert.equal(result.stages[8].status, "not_verified");
+  assert.equal(result.stages[9].status, "blocked");
+});
