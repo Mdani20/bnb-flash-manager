@@ -13,7 +13,7 @@ const markets = [
   "0x3e281461efb3d53ec20db207674373ed8ef3bba9"
 ];
 const historicalToBlock = 2763647;
-const spans = [2000];
+const spans = [2000, 500, 100];
 const topics = [Object.values(EVENT_TOPICS).filter(x => x !== "0")];
 const providers = [
   ["Pocket", "https://bsc.api.pocket.network"]
@@ -29,7 +29,7 @@ async function rpc(url, method, params) {
   const body = await response.text();
   let payload;
   try { payload = JSON.parse(body); } catch { throw new Error(method + " HTTP " + response.status + " non-JSON response"); }
-  if (!response.ok) throw new Error(method + " HTTP " + response.status);
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + body.slice(0, 300));
   if (payload.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload.result;
 }
@@ -41,25 +41,36 @@ for (const [name, url] of providers) {
     if (item.chainId !== 56) throw new Error("wrong chainId " + item.chainId);
     const latestBlock = await rpc(url, "eth_blockNumber", []);
     item.latestBlock = Number(BigInt(latestBlock));
-    const latestBlockData = await rpc(url, "eth_getBlockByNumber", [latestBlock, false]);
-    item.latestBlockTimestamp = latestBlockData?.timestamp || null;
-    const accountLiquidity = await rpc(url, "eth_call", [
-      { to: "0xfd36e2c2a6789db23113685031d7f16329158384", data: "0x5ec88c79" + "2f96a643d7fd98d2664364454b3f74ace529b93a".padStart(64, "0") },
-      "latest"
-    ]);
-    item.accountLiquidityCallBytes = Math.max(0, (accountLiquidity.length - 2) / 2);
+    const code = await rpc(url, "eth_getCode", [markets[0], latestBlock]);
+    if (typeof code !== "string" || !/^0x[0-9a-f]+$/i.test(code) || /^0x0*$/i.test(code)) {
+      throw new Error("eth_getCode did not confirm runtime code at the reference Venus market");
+    }
+    item.referenceMarketCodeBytes = (code.length - 2) / 2;
     for (const span of spans) {
       const started = Date.now();
       try {
         const logs = await rpc(url, "eth_getLogs", [{
-          address: markets, fromBlock: hex(historicalToBlock - span + 1),
+          address: markets[0], fromBlock: hex(historicalToBlock - span + 1),
           toBlock: hex(historicalToBlock), topics
         }]);
         if (!Array.isArray(logs)) throw new Error("non-array eth_getLogs result");
-        item.probes.push({ span, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
+        item.probes.push({ span, addressCount: 1, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
       } catch (error) {
-        item.probes.push({ span, status: "error", detail: String(error?.message || error).slice(0, 220), elapsedMs: Date.now() - started });
+        item.probes.push({ span, addressCount: 1, status: "error", detail: String(error?.message || error).slice(0, 300), elapsedMs: Date.now() - started });
         break;
+      }
+    }
+    if (item.probes.length === spans.length && item.probes.every(x => x.status === "success")) {
+      const started = Date.now();
+      try {
+        const logs = await rpc(url, "eth_getLogs", [{
+          address: markets, fromBlock: hex(historicalToBlock - 99),
+          toBlock: hex(historicalToBlock), topics
+        }]);
+        if (!Array.isArray(logs)) throw new Error("non-array eth_getLogs result");
+        item.probes.push({ span: 100, addressCount: markets.length, status: "success", logCount: logs.length, elapsedMs: Date.now() - started });
+      } catch (error) {
+        item.probes.push({ span: 100, addressCount: markets.length, status: "error", detail: String(error?.message || error).slice(0, 300), elapsedMs: Date.now() - started });
       }
     }
   } catch (error) {
@@ -69,8 +80,8 @@ for (const [name, url] of providers) {
   results.push(item);
 }
 console.log(JSON.stringify({
-  mode: "bounded-read-only-pocket-and-blast-bnb-log-range-diagnostic",
+  mode: "bounded-read-only-pocket-bnb-archive-log-range-diagnostic-v2",
   chainId: 56, marketsTested: markets.length, historicalToBlock, spans, providersTested: providers.length,
   results, execution: "disabled", persistence: "none",
-  note: "At most six sequential read-only JSON-RPC requests. No D1 writes, deployment, secrets, or transactions."
+  note: "At most eight sequential read-only JSON-RPC requests. Verifies a market contract with eth_getCode, then probes eth_getLogs without relying on a potentially incompatible Unitroller selector. No D1 writes, deployment, secrets, or transactions."
 }, null, 2));
