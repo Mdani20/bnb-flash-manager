@@ -42,7 +42,7 @@ Required:
 - `BSC_RPC_URL`: secret containing a BNB Chain RPC endpoint that supports `eth_getLogs`.
 - `START_BLOCK`: verified historical start block. This must be selected from the earliest relevant market deployment block, or another explicitly chosen coverage boundary. Do not set it to zero without first estimating historical log volume and RPC limits.
 - `ADMIN_TOKEN`: secret for the manual `POST /run-once` endpoint.
-- Optional `CHUNK_BLOCKS`: default 100, clamped to 10–500.
+- Optional `CHUNK_BLOCKS`: default 500, clamped to 10–500. Each block chunk queries the 55 Core markets in sequential groups of at most 10 addresses; the cursor advances only after every group succeeds and all returned logs validate.
 
 After a successful manual test and review of RPC quota usage, enable the configured Cron Trigger. Each run indexes one bounded chunk, rotates through candidate health checks, then evaluates a bounded batch of liquidation pairs and approved DEX routes. A D1 lease prevents overlapping scheduled cycles.
 
@@ -74,7 +74,7 @@ Do not enable the Cron Trigger until all of the following are complete:
 5. Determine and document a historical `START_BLOCK` coverage boundary.
 6. Run one small manual chunk and verify the event/account records before enabling Cron.
 
-Start with `CHUNK_BLOCKS=10` and a verified start block. A full historical backfill may take many scheduled runs and depends on the RPC provider's log-query limits.
+Start with a bounded `CHUNK_BLOCKS=100` for the first manual validation, then raise toward 500 only after the configured RPC provider passes the 10-market range probes. A full historical backfill may take many scheduled runs and depends on the RPC provider's log-query limits.
 
 
 ## Position and liquidation analysis engine (read-only)
