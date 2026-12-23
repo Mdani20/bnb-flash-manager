@@ -5,7 +5,8 @@ import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const ENDPOINT = "https://bsc.api.pocket.network";
 const TARGET_BLOCK = 2_944_324; // 500-block probe immediately after the known Preview cursor 2,943,824
-const SPANS = [100, 250, 500];
+const SPANS = [500, 1000, 2000, 5000];
+const COVERAGE_PASSES = 2;
 const BATCH_SIZES = [1, 2, 5, 10, 20, 40, 55];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function safeMessage(value) {
@@ -64,19 +65,22 @@ async function main() {
       await sleep(350);
     }
   }
-  // Exercise the complete market manifest using conservative 10-address groups
-  // at the actual pending historical window, repeated to expose intermittent RPC failures.
+  // Probe full 55-market coverage in groups of at most 10 across progressively
+  // larger historical windows. Two passes expose intermittent provider failures.
   const partitionedFullCoverage = [];
-  for (let pass = 1; pass <= 3; pass++) {
-    for (let offset = 0; offset < addresses.length; offset += 10) {
-      const batch = addresses.slice(offset, offset + 10);
-      partitionedFullCoverage.push({
-        pass,
-        firstMarketIndex: offset + 1,
-        lastMarketIndex: offset + batch.length,
-        ...(await getLogs(batch, 500))
-      });
-      await sleep(350);
+  for (const span of SPANS) {
+    for (let pass = 1; pass <= COVERAGE_PASSES; pass++) {
+      for (let offset = 0; offset < addresses.length; offset += 10) {
+        const batch = addresses.slice(offset, offset + 10);
+        partitionedFullCoverage.push({
+          span,
+          pass,
+          firstMarketIndex: offset + 1,
+          lastMarketIndex: offset + batch.length,
+          ...(await getLogs(batch, span))
+        });
+        await sleep(500);
+      }
     }
   }
   const individual = [];
@@ -84,17 +88,20 @@ async function main() {
     individual.push({ marketIndex: i + 1, ...(await getLogs([addresses[i]], 500)) });
     await sleep(350);
   }
-  const partitionPasses = [1, 2, 3].map(pass => {
-    const rows = partitionedFullCoverage.filter(item => item.pass === pass);
+  const partitionPasses = SPANS.flatMap(span => Array.from({ length: COVERAGE_PASSES }, (_, index) => {
+    const pass = index + 1;
+    const rows = partitionedFullCoverage.filter(item => item.span === span && item.pass === pass);
+    const expectedGroups = Math.ceil(addresses.length / 10);
     return {
+      span,
       pass,
       groups: rows.length,
+      expectedGroups,
       successfulGroups: rows.filter(item => item.status === "success").length,
       failedGroups: rows.filter(item => item.status !== "success").length,
-      allGroupsSucceeded: rows.length === Math.ceil(addresses.length / 10) &&
-        rows.every(item => item.status === "success")
+      allGroupsSucceeded: rows.length === expectedGroups && rows.every(item => item.status === "success")
     };
-  });
+  }));
   const successes = results.filter(x => x.status === "success");
   const summary = {
     mode: "read-only-pocket-multi-market-eth_getLogs-batching",
@@ -104,6 +111,8 @@ async function main() {
     discoveredMarketCount: addresses.length,
     testedBatchSizes: BATCH_SIZES.map(size => Math.min(size, addresses.length)),
     testedSpans: SPANS,
+    coveragePassesPerSpan: COVERAGE_PASSES,
+    groupSize: 10,
     multiAddressResults: results,
     partitionedFullCoverage,
     partitionPasses,
