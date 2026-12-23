@@ -56,13 +56,13 @@ contract VenusCurrentShortfallForkTest {
     address private constant XVS = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
     address private constant VCAKE = 0x86ac3974e2bd0d60825230fa6f355ff11409df5c;
     address private constant CAKE = 0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82;
-    address private constant VUSDC = 0xeca88125a5adbe82614ffc12d0db554e2e2867c8;
-    address private constant USDC = 0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d;
+    address private constant VUSDC = 0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8;
+    address private constant USDC = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
 
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
-    address private constant USDT = 0x55d398326f99059ff775485246999027b3197955;
-    address private constant BUSD = 0xe9e7cea3dedca5984780bafc599bd69add087d56;
-    address private constant DAI = 0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3;
+    address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
+    address private constant BUSD = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
+    address private constant DAI = 0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3;
     address private constant PANCAKE_V2_ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
     uint256 private constant PINNED_BLOCK = 140926380;
