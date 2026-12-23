@@ -37,10 +37,9 @@ test("reports healthy when independent RPCs agree on chain, block and Core marke
 });
 
 test("degrades when providers disagree on market discovery", async () => {
-  let count = 0;
-  const fetchImpl = async (...args) => {
-    count++;
-    return mockFetch({ marketList: count < 4 ? markets : [markets[0]] })(...args);
+  const fetchImpl = async (url, options) => {
+    const marketList = url.includes("rpc-a") ? markets : [markets[0]];
+    return mockFetch({ marketList })(url, options);
   };
   const report = await runMultiSourceVenusMonitor({
     endpoints: ["https://rpc-a.invalid", "https://rpc-b.invalid"],
