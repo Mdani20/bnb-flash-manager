@@ -253,8 +253,10 @@ async function main() {
           });
           const vaiPass = !vaiFirstRequired;
           const repayPass = pair.eligibleForFurtherChecks === true && BigInt(pair.executableRepayRaw) > 0n;
+          const positiveSeizePass = BigInt(pair.liquidatorSeizeTokensRaw || "0") > 0n;
           let status = "policy_precheck_passed_pending_fresh_state_and_dex_gas";
           if (!repayPass) status = "no_positive_repay_after_close_factor_and_collateral";
+          else if (!positiveSeizePass) status = "no_positive_liquidator_collateral_after_protocol_seize";
           else if (!policyPass) status = "comptroller_liquidation_policy_denied";
           else if (!vaiPass) status = "vai_repayment_required_first";
           else if (!callerPass) status = "caller_allowlist_unresolved";
@@ -319,6 +321,7 @@ async function main() {
     vaiFirstRequiredPairs: pairResults.filter(x => x.status === "vai_repayment_required_first").length,
     marketGateFailures: pairResults.filter(x => x.status === "market_pause_or_listing_gate_failed").length,
     noRepayPairs: pairResults.filter(x => x.status === "no_positive_repay_after_close_factor_and_collateral").length,
+    noPositiveLiquidatorCollateralPairs: pairResults.filter(x => x.status === "no_positive_liquidator_collateral_after_protocol_seize").length,
     protocolActionPausedCandidates: results.filter(x => x.status === "protocol_action_paused").length,
     auditErrors: results.filter(x => x.status === "audit_error").length,
     truncatedPairs,
