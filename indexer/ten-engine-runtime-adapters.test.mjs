@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
+
+function fakeDb() {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          calls.push(["first", sql]);
+          if (sql.includes("key='cursor_block'")) return { value: "100" };
+          if (sql.includes("key='start_block'")) return { value: "50" };
+          if (sql.includes("COUNT(*) AS n FROM indexed_accounts")) return { n: 0 };
+          if (sql.includes("COUNT(*) AS n FROM indexed_markets")) return { n: 55 };
+          return null;
+        },
+        async all() { calls.push(["all", sql]); return { results: [] }; }
+      };
+    }
+  };
+}
+
+test("runtime connects read-only history, RPC and health adapters; later stages fail closed", async () => {
+  const DB = fakeDb();
+  const rpcCalls = [];
+  const rpc = async (method, params) => {
+    rpcCalls.push([method, params]);
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_blockNumber") return "0x64";
+    if (method === "eth_getBlockByNumber") return { number: "0x60" };
+    throw new Error("Unexpected RPC method " + method);
+  };
+  const result = await runTenEngineRuntime({ env: { DB }, rpc });
+  assert.equal(result.status, "incomplete");
+  assert.equal(result.stages[0].status, "success");
+  assert.equal(result.stages[0].output.indexedMarkets, 55);
+  assert.equal(result.stages[1].status, "success");
+  assert.equal(result.stages[1].output.blockTag, "0x60");
+  assert.equal(result.stages[2].status, "success");
+  assert.equal(result.stages[2].output.shortfallAccountsWithAccruedDebtAndCollateral, 0);
+  assert.equal(result.stages[3].status, "not_configured");
+  assert.equal(result.stages[6].status, "blocked");
+  assert.equal(result.execution, "disabled");
+  assert.equal(result.transactionSubmitted, false);
+  assert.ok(rpcCalls.some(([method]) => method === "eth_chainId"));
+  assert.ok(DB.calls.every(([kind]) => kind !== "run" && kind !== "batch"));
+});
+
+test("runtime rejects missing DB or RPC rather than fabricating a result", async () => {
+  await assert.rejects(() => runTenEngineRuntime({ env: {}, rpc: async () => "0x38" }), /D1 binding and RPC adapter are required/);
+  await assert.rejects(() => runTenEngineRuntime({ env: { DB: fakeDb() } }), /D1 binding and RPC adapter are required/);
+});
