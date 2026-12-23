@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - engine/triport-preview-fallback
+  pull_request:
+    branches:
+      - fix/separate-indexer-and-health-cron
+    paths:
+      - ".github/workflows/triport-preview-status-check.yml"
   workflow_dispatch:
 
 permissions:
