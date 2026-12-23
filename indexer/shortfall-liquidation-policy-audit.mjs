@@ -16,7 +16,31 @@ const env = {
   BSC_RPC_URL: process.env.BSC_RPC_URL || "",
   BSC_RPC_URLS: process.env.BSC_RPC_URLS || ""
 };
-const rpcCall = (method, params) => rpc(env, method, params);
+let rpcQueue = Promise.resolve();
+let nextRpcAt = 0;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function rpcCall(method, params) {
+  const job = rpcQueue.then(async () => {
+    const wait = Math.max(0, nextRpcAt - Date.now());
+    if (wait) await sleep(wait);
+    nextRpcAt = Date.now() + 200;
+    let lastError;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await rpc(env, method, params);
+      } catch (error) {
+        lastError = error;
+        const message = String(error?.message || error);
+        if (!/HTTP 429|rate.?limit|too many requests/i.test(message) || attempt === 3) throw error;
+        await sleep(500 * (attempt + 1));
+        nextRpcAt = Math.max(nextRpcAt, Date.now() + 200);
+      }
+    }
+    throw lastError;
+  });
+  rpcQueue = job.catch(() => {});
+  return job;
+}
 const addressWord = address => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address || "")) throw new Error("Invalid address argument");
   return address.slice(2).toLowerCase().padStart(64, "0");
@@ -240,10 +264,12 @@ async function main() {
       item.status = passing > 0 ? "protocol_candidate_pending_dex_and_gas" : "no_protocol_eligible_pair";
       if (item.liquidationRestricted) item.status = passing > 0 ? "caller_allowlist_unresolved" : item.status;
       results.push(item);
+      console.log(JSON.stringify({ candidate: item.candidate, status: item.status, pairCount: item.pairs.length, shortfallRaw: item.shortfallRaw || null }));
     } catch (error) {
       item.status = "audit_error";
       item.reason = safeError(error);
       results.push(item);
+      console.log(JSON.stringify({ candidate: item.candidate, status: item.status, reason: item.reason }));
     }
   }
 
