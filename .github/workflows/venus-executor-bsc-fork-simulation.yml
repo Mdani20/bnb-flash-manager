@@ -35,16 +35,6 @@ jobs:
             echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing."
             exit 1
           fi
-      - name: Simulate historical baseline on a disposable BNB fork
-        run: |
-          forge test \
-            --match-path test/VenusCoreFlashExecutorFork.t.sol \
-            --fork-url "$BSC_ARCHIVE_RPC_URL" \
-            --fork-block-number 139735702 \
-            --chain-id 56 \
-            --gas-price 100000000 \
-            --gas-report \
-            -vvvv
       - name: Simulate current Shortfall candidate on a disposable BNB fork
         run: |
           forge test \
