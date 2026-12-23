@@ -34,11 +34,11 @@ export function classifyOpportunityEvidence(candidate, {
     reasons.push("candidate_block_stale");
   }
 
-  const net = candidate.netProfitUsdWad ?? candidate.net_profit_usd_wad ??
+  const net = candidate.netProfitUsdWad ?? candidate.net_profit_usd_wad;
+  const forkPassed = candidate.forkSimulation?.status === "passed" ||
+    candidate.forkSimulationStatus === "passed";
+  const forkNet = candidate.forkSimulation?.netProfitUsdWad ??
     candidate.forkNetProfitUsdWad;
-  const hasPositiveNet = positiveInteger(net);
-  const hasMinimumNet = hasPositiveNet &&
-    BigInt(net) >= BigInt(minimumNetProfitUsdWad);
 
   if (candidate.status === "rejected" || candidate.status === "screened_not_profitable" ||
       candidate.status === "policy_denied") {
@@ -47,7 +47,29 @@ export function classifyOpportunityEvidence(candidate, {
   if (reasons.length) {
     return { classification: "recheck_required", rank: 1, blockAge: age, reasons };
   }
-  if (!hasPositiveNet) {
+
+  // Fork evidence is authoritative for the fork-positive classification;
+  // it must not depend on a separate screening estimate being present.
+  if (forkPassed && positiveInteger(forkNet)) {
+    if (BigInt(forkNet) >= BigInt(minimumNetProfitUsdWad)) {
+      return {
+        classification: "fork_positive",
+        rank: 3,
+        blockAge: age,
+        netProfitUsdWad: String(forkNet),
+        reasons: ["positive_net_profit_confirmed_by_fork_simulation"],
+        execution: "disabled"
+      };
+    }
+    return {
+      classification: "below_minimum_profit",
+      rank: 1,
+      blockAge: age,
+      reasons: ["fork_net_profit_below_configured_minimum"]
+    };
+  }
+
+  if (!positiveInteger(net)) {
     return {
       classification: "insufficient_evidence",
       rank: 1,
@@ -55,28 +77,12 @@ export function classifyOpportunityEvidence(candidate, {
       reasons: ["positive_net_profit_not_proven"]
     };
   }
-  if (!hasMinimumNet) {
+  if (BigInt(net) < BigInt(minimumNetProfitUsdWad)) {
     return {
       classification: "below_minimum_profit",
       rank: 1,
       blockAge: age,
       reasons: ["net_profit_below_configured_minimum"]
-    };
-  }
-
-  const forkPassed = candidate.forkSimulation?.status === "passed" ||
-    candidate.forkSimulationStatus === "passed";
-  const forkNet = candidate.forkSimulation?.netProfitUsdWad ??
-    candidate.forkNetProfitUsdWad;
-  if (forkPassed && positiveInteger(forkNet) &&
-      BigInt(forkNet) >= BigInt(minimumNetProfitUsdWad)) {
-    return {
-      classification: "fork_positive",
-      rank: 3,
-      blockAge: age,
-      netProfitUsdWad: String(forkNet),
-      reasons: ["positive_net_profit_confirmed_by_fork_simulation"],
-      execution: "disabled"
     };
   }
 
