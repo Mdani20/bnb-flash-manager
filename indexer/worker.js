@@ -61,7 +61,7 @@ export async function fetchMarketLogs({ rpc, markets, fromBlock, toBlock, topics
       // Never split rate limits, auth errors, missing-trie errors or generic invalid params.
       const message = String(error?.message || error);
       const isHttpPayloadLimit = message.includes("RPC HTTP 413");
-      const isAddressCountLimit = /address filter exceeds (?:the )?maximum of \\d+ addresses|maximum of \\d+ addresses per request/i.test(message);
+      const isAddressCountLimit = /address filter exceeds (?:the )?maximum of \d+ addresses|maximum of \d+ addresses per request/i.test(message);
       const isScanWorkLimit = /getLogs scan work too large|scan work too large|addresses x blocks exceeds/i.test(message);
       if (!isHttpPayloadLimit && !isAddressCountLimit && !isScanWorkLimit) throw error;
 
