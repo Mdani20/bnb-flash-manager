@@ -1,0 +1,30 @@
+name: Triport historical range scaling
+
+on:
+  push:
+    branches:
+      - diagnostic/triport-historical-range-scaling
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe Triport historical log ranges (read-only)
+        run: node indexer/triport-historical-range-scaling.mjs
+      - name: Upload sanitized report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: triport-historical-range-scaling
+          path: triport-historical-range-scaling.json
+          if-no-files-found: warn
+          retention-days: 7
