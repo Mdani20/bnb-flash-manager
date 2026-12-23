@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics, readCoreMarketPrices, summarizeAccruedPositions } from "./liquidation-engine.js";
+import { calculateLiquidationPair, calculateCoreLiquidationPair, readAccruedAccountPositions, simulateNetProfit, calculateOpportunityEconomics, readCoreMarketPrices, summarizeAccruedPositions, readAccountPositions } from "./liquidation-engine.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
 
 test("simulation computes gas and net profit using integer arithmetic", () => {
@@ -245,4 +245,22 @@ test("classifies actual accrued debt and collateral separately from event partic
  assert.equal(result.hasDebtAndCollateral,true);
  assert.equal(summarizeAccruedPositions([{borrowBalanceRaw:"0",underlyingBalanceRaw:"100"}]).hasDebt,false);
  assert.throws(()=>summarizeAccruedPositions([{borrowBalanceRaw:null,underlyingBalanceRaw:"1"}]),/missing or invalid/);
+});
+
+
+test("account asset decoding rejects ABI address words with nonzero upper 96 bits", async () => {
+  const account = "0x1111111111111111111111111111111111111111";
+  const comptroller = "0x4444444444444444444444444444444444444444";
+  const blockTag = "0x123";
+  const offset = (32n).toString(16).padStart(64, "0");
+  const length = (1n).toString(16).padStart(64, "0");
+  const malformedAddress = ((1n << 160n) + 2n).toString(16).padStart(64, "0");
+  const rpc = async (_method, params) => {
+    assert.equal(params[1], blockTag);
+    return "0x" + offset + length + malformedAddress;
+  };
+  await assert.rejects(
+    readAccountPositions({ rpc, comptroller, account, blockTag }),
+    /ABI address word exceeds 160 bits/
+  );
 });

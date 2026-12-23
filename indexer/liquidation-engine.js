@@ -21,7 +21,9 @@ function word(hex, index) {
   return BigInt("0x" + value);
 }
 function addressWord(hex, index) {
-  return "0x" + word(hex, index).toString(16).padStart(40, "0").slice(-40);
+  const value = word(hex, index);
+  if (value >= (1n << 160n)) throw new Error("ABI address word exceeds 160 bits");
+  return "0x" + value.toString(16).padStart(40, "0");
 }
 function encodeAddress(address) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("Invalid address");
