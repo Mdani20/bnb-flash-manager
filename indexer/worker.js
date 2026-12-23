@@ -948,6 +948,210 @@ async function runScheduledScanCycle(env, batchSize = Number(env.HEALTH_SCAN_BAT
   }
 }
 
+
+export function normalizeHealthScanBatchSize(value, fallback = 5) {
+  const parsed = Number(value);
+  const fallbackValue = Number.isFinite(Number(fallback)) ? Math.floor(Number(fallback)) : 5;
+  const normalizedFallback = Math.max(1, Math.min(20, fallbackValue));
+  if (!Number.isFinite(parsed)) return normalizedFallback;
+  return Math.max(1, Math.min(20, Math.floor(parsed)));
+}
+
+export function getScheduledTaskForCron(cron) {
+  return cron === "1-59/5 * * * *" ? "health" : "indexing";
+}
+
+export function createArchiveIndexingEnv(env) {
+  const archivePrimary = String(
+    env.BSC_ARCHIVE_RPC_URL || env.SOLIDRPC_BSC_RPC_URL || env.BSC_RPC_URL || ""
+  ).trim();
+  return {
+    ...env,
+    SOLIDRPC_BSC_RPC_URL: "",
+    BSC_RPC_URL: archivePrimary,
+    BSC_RPC_URLS: String(env.BSC_ARCHIVE_RPC_URLS || "").trim()
+  };
+}
+
+async function acquireScheduledTaskLock(db, key) {
+  const now = Date.now();
+  const leaseUntil = String(now + 10 * 60 * 1000);
+  const result = await db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at " +
+    "WHERE CAST(indexer_state.value AS INTEGER) < ?"
+  ).bind(key, leaseUntil, new Date(now).toISOString(), now).run();
+  return Number(result?.meta?.changes || 0) > 0 ? leaseUntil : null;
+}
+
+async function releaseScheduledTaskLock(db, key, leaseUntil) {
+  await db.prepare(
+    "UPDATE indexer_state SET value='0',updated_at=? WHERE key=? AND value=?"
+  ).bind(new Date().toISOString(), key, leaseUntil).run();
+}
+
+async function runScheduledIndexingCycle(env) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const lockKey = "scheduled_indexing_lock";
+  const leaseUntil = await acquireScheduledTaskLock(env.DB, lockKey);
+  if (!leaseUntil) {
+    await setState(env.DB, "last_indexing_skip_at", new Date().toISOString());
+    return { status: "already_running", task: "indexing", execution: "disabled" };
+  }
+  const startedAt = new Date().toISOString();
+  const startedMs = Date.now();
+  try {
+    await setState(env.DB, "last_indexing_attempt_at", startedAt);
+    await setState(env.DB, "last_scheduled_attempt_at", startedAt);
+    const archiveEnv = createArchiveIndexingEnv(env);
+    const outcome = await runIndexingSafely(() => runOneChunk(archiveEnv));
+    const completedAt = new Date().toISOString();
+    const indexing = outcome.result || {
+      status: "deferred",
+      error: outcome.error,
+      execution: "disabled"
+    };
+    await env.DB.batch([
+      ["last_indexing_status", outcome.status],
+      ["last_indexing_error", outcome.error],
+      ["last_indexing_error_at", outcome.error ? completedAt : ""],
+      ["last_indexing_duration_ms", Date.now() - startedMs],
+      ["last_scheduled_duration_ms", Date.now() - startedMs]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), completedAt)));
+    if (outcome.status === "completed") {
+      await setState(env.DB, "last_cycle_error", "");
+      await setState(env.DB, "last_cycle_error_at", "");
+      await setState(env.DB, "last_cycle_success_at", completedAt);
+    } else {
+      await setState(env.DB, "last_cycle_error", outcome.error);
+      await setState(env.DB, "last_cycle_error_at", completedAt);
+    }
+    return {
+      status: "scheduled_indexing_cycle",
+      indexing,
+      indexingStatus: outcome.status,
+      execution: "disabled"
+    };
+  } catch (error) {
+    const failedAt = new Date().toISOString();
+    const message = String(error?.message || error).slice(0, 1000);
+    await setState(env.DB, "last_indexing_status", "deferred");
+    await setState(env.DB, "last_indexing_error", message);
+    await setState(env.DB, "last_indexing_error_at", failedAt);
+    await setState(env.DB, "last_cycle_error", message);
+    await setState(env.DB, "last_cycle_error_at", failedAt);
+    await setState(env.DB, "last_indexing_duration_ms", Date.now() - startedMs);
+    await setState(env.DB, "last_scheduled_duration_ms", Date.now() - startedMs);
+    throw error;
+  } finally {
+    await releaseScheduledTaskLock(env.DB, lockKey, leaseUntil);
+  }
+}
+
+async function runScheduledHealthCycle(env, batchSize = Number(env.HEALTH_SCAN_BATCH_SIZE || 5)) {
+  if (!env.DB) throw new Error("D1 binding DB is missing");
+  const lockKey = "scheduled_health_lock";
+  const leaseUntil = await acquireScheduledTaskLock(env.DB, lockKey);
+  if (!leaseUntil) {
+    await setState(env.DB, "last_health_scan_skip_at", new Date().toISOString());
+    return { status: "already_running", task: "health", execution: "disabled" };
+  }
+  const startedAt = new Date().toISOString();
+  const startedMs = Date.now();
+  try {
+    await setState(env.DB, "last_health_scan_attempt_at", startedAt);
+    const healthEnv = createHealthScanEnv(env);
+    const countRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
+    const totalCandidates = Number(countRow?.n || 0);
+    const storedOffset = Number(await getState(env.DB, "health_scan_offset") || 0);
+    const normalizedBatchSize = normalizeHealthScanBatchSize(batchSize);
+    const priorityLimit = Math.min(2, normalizedBatchSize);
+    const priorityRows = priorityLimit > 0 ? await env.DB.prepare(
+      buildShortfallPriorityQuery()
+    ).bind(priorityLimit).all() : { results: [] };
+    const priorityAddresses = (priorityRows.results || []).map(row => row.address);
+    const roundRobinBatchSize = Math.max(1, normalizedBatchSize - priorityAddresses.length);
+    const window = getNextHealthScanWindow({
+      total: totalCandidates,
+      offset: storedOffset,
+      batchSize: roundRobinBatchSize
+    });
+    const health = window.limit > 0 || priorityAddresses.length > 0
+      ? await scanCandidateHealth(healthEnv, window.limit, window.offset, priorityAddresses)
+      : {
+          status: "no_candidates", chainId: 56, candidates: 0, requested: 0,
+          priorityRequested: 0, scanned: 0, shortfallAccounts: 0,
+          rpcErrors: 0, positionRefreshErrors: 0
+        };
+    const healthRpcErrors = Number(health.rpcErrors || 0);
+    const nextHealthScanOffset = getNextHealthScanOffset({ window, rpcErrors: healthRpcErrors });
+    const healthAt = new Date().toISOString();
+    await env.DB.batch([
+      ["health_scan_offset", nextHealthScanOffset],
+      ["last_health_scan_batch_offset", window.offset],
+      ["last_health_scan_requested", health.requested || 0],
+      ["last_health_scan_priority_requested", health.priorityRequested || 0],
+      ["last_health_scan_scanned", health.scanned || 0],
+      ["last_health_scan_rpc_errors", healthRpcErrors],
+      ["last_health_scan_error_summary", JSON.stringify(health.rpcErrorSummary || {})],
+      ["last_health_scan_error_samples", JSON.stringify(health.rpcErrorSamples || [])],
+      ["last_health_scan_position_refresh_errors", health.positionRefreshErrors || 0],
+      ["last_health_scan_position_refresh_samples", JSON.stringify(health.positionRefreshErrorSamples || [])],
+      ["last_health_scan_checkpoint_status", healthRpcErrors > 0 ? "retry_pending" : "advanced"],
+      ["last_health_scan_at", healthAt]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), healthAt)));
+    const opportunityLimit = Number(env.OPPORTUNITY_CANDIDATE_LIMIT || 3);
+    const opportunities = healthRpcErrors > 0
+      ? { status: "deferred_health_scan_incomplete", checked: 0, rpcErrors: healthRpcErrors, execution: "disabled" }
+      : (health.positionRefreshErrors || 0) > 0
+        ? { status: "deferred_position_refresh_errors", checked: 0, execution: "disabled" }
+        : Number.isSafeInteger(health.evaluatedAtBlock)
+          ? await runOpportunityScan(
+              healthEnv,
+              health.evaluatedAtBlock,
+              Number.isInteger(opportunityLimit) ? Math.max(1, Math.min(20, opportunityLimit)) : 3
+            )
+          : { status: "no_health_block", checked: 0, execution: "disabled" };
+    await env.DB.batch([
+      ["last_opportunity_scan_at", healthAt],
+      ["last_opportunity_scan_status", opportunities.status || "unknown"],
+      ["last_opportunity_scan_checked", opportunities.checked || 0],
+      ["last_opportunity_scan_missing_config", JSON.stringify(opportunities.missing || [])],
+      ["last_opportunity_scan_execution", opportunities.execution || "disabled"],
+      ["last_health_scan_cycle_error", ""],
+      ["last_health_scan_cycle_error_at", ""],
+      ["last_health_scan_cycle_success_at", healthAt],
+      ["last_health_scan_duration_ms", Date.now() - startedMs]
+    ].map(([key, value]) => env.DB.prepare(
+      "INSERT INTO indexer_state(key,value,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+    ).bind(key, String(value), healthAt)));
+    return {
+      status: "scheduled_health_cycle",
+      health,
+      opportunities,
+      candidateTotal: totalCandidates,
+      nextHealthScanOffset,
+      execution: "disabled"
+    };
+  } catch (error) {
+    const failedAt = new Date().toISOString();
+    const message = String(error?.message || error).slice(0, 1000);
+    await setState(env.DB, "last_health_scan_cycle_error", message);
+    await setState(env.DB, "last_health_scan_cycle_error_at", failedAt);
+    await setState(env.DB, "last_health_scan_duration_ms", Date.now() - startedMs);
+    throw error;
+  } finally {
+    await releaseScheduledTaskLock(env.DB, lockKey, leaseUntil);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -960,6 +1164,9 @@ export default {
         const lastIndexingStatus = await getState(env.DB, "last_indexing_status");
         const lastIndexingError = await getState(env.DB, "last_indexing_error");
         const lastHealthPositionErrors = await getState(env.DB, "last_health_scan_position_refresh_errors");
+        const lastHealthScanAt = await getState(env.DB, "last_health_scan_at");
+        const lastHealthCycleError = await getState(env.DB, "last_health_scan_cycle_error");
+        const lastIndexingAttemptAt = await getState(env.DB, "last_indexing_attempt_at");
         const startBlock = await getState(env.DB, "start_block");
         const manifestBlock = await getState(env.DB, "market_boundary_manifest_block");
         const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first();
@@ -971,6 +1178,9 @@ export default {
           lastIndexingStatus,
           lastIndexingError,
           lastHealthScanPositionRefreshErrors: Number(lastHealthPositionErrors || 0),
+          lastHealthScanAt,
+          lastHealthScanCycleError: lastHealthCycleError,
+          lastIndexingAttemptAt,
           startBlock: startBlock === null ? null : Number(startBlock),
           marketBoundaryManifestBlock: manifestBlock === null ? null : Number(manifestBlock),
           eventParticipants: count?.n || 0,
@@ -1096,6 +1306,7 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    await runScheduledScanCycle(env);
+    const task = getScheduledTaskForCron(controller.cron || "");
+    ctx.waitUntil(task === "health" ? runScheduledHealthCycle(env) : runScheduledIndexingCycle(env));
   }
 };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildShortfallPriorityQuery, createHealthScanEnv, readPositionsSafely, runIndexingSafely, scanCandidateHealth } from "./worker.js";
+import { buildShortfallPriorityQuery, createArchiveIndexingEnv, createHealthScanEnv, getScheduledTaskForCron, normalizeHealthScanBatchSize, readPositionsSafely, runIndexingSafely, scanCandidateHealth } from "./worker.js";
 
 const account = "0x1111111111111111111111111111111111111111";
 const word = value => BigInt(value).toString(16).padStart(64, "0");
@@ -52,6 +52,36 @@ function mockEnv({ shortfall, positionRefreshFails = false }) {
     restore() { globalThis.fetch = originalFetch; }
   };
 }
+
+test("health scan batch size is finite, bounded, and defaults safely", () => {
+  assert.equal(normalizeHealthScanBatchSize("1"), 1);
+  assert.equal(normalizeHealthScanBatchSize("5"), 5);
+  assert.equal(normalizeHealthScanBatchSize("0"), 1);
+  assert.equal(normalizeHealthScanBatchSize("99"), 20);
+  assert.equal(normalizeHealthScanBatchSize("invalid"), 5);
+  assert.equal(normalizeHealthScanBatchSize("invalid", 3), 3);
+});
+
+test("scheduled cron expressions dispatch indexing and health to separate invocations", () => {
+  assert.equal(getScheduledTaskForCron("*/5 * * * *"), "indexing");
+  assert.equal(getScheduledTaskForCron("1-59/5 * * * *"), "health");
+  assert.equal(getScheduledTaskForCron(""), "indexing");
+});
+
+test("archive indexing uses only archive endpoints and excludes public health fallbacks", () => {
+  const env = {
+    SOLIDRPC_BSC_RPC_URL: "https://archive.solidrpc.example",
+    BSC_ARCHIVE_RPC_URL: "https://allnodes-archive-primary.example",
+    BSC_RPC_URL: "https://quicknode-general.example",
+    BSC_RPC_URLS: "https://publicnode.example",
+    BSC_ARCHIVE_RPC_URLS: "https://archive-fallback.example"
+  };
+  const archiveEnv = createArchiveIndexingEnv(env);
+  assert.equal(archiveEnv.SOLIDRPC_BSC_RPC_URL, "");
+  assert.equal(archiveEnv.BSC_RPC_URL, "https://allnodes-archive-primary.example");
+  assert.equal(archiveEnv.BSC_RPC_URLS, "https://archive-fallback.example");
+  assert.equal(env.BSC_RPC_URLS, "https://publicnode.example");
+});
 
 test("health scans use a separate latest-state RPC pool, not the archive endpoint", () => {
   const env = {
