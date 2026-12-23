@@ -26,7 +26,7 @@ jobs:
           node-version: 22
       - name: Run pinned-block read-only candidate policy audit
         env:
-          BSC_RPC_URLS: https://bsc.api.pocket.network
+          BSC_RPC_URLS: https://bsc-dataseed.binance.org,https://bsc-dataseed1.binance.org,https://bsc-rpc.publicnode.com,https://bsc.api.pocket.network
           PREVIEW_HEALTH_CANDIDATES_URL: https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/health-candidates?limit=100
           MAX_CANDIDATES: "6"
           MAX_PAIRS: "24"
