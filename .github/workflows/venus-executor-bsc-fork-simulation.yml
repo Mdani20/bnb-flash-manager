@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      BSC_ARCHIVE_RPC_URL: ""
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
       BSC_FORK_RPC_URLS: https://bsc.api.pocket.network,https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org,https://bsc-dataseed1.binance.org,https://bsc-dataseed2.binance.org
     steps:
       - uses: actions/checkout@v4
