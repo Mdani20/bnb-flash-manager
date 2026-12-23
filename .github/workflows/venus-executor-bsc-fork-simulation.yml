@@ -84,15 +84,8 @@ jobs:
             console.error(JSON.stringify({ failures }));
             throw new Error("No public BNB RPC returned pinned-block Unitroller state");
           }
-          appendFileSync(process.env.GITHUB_ENV, `BSC_ARCHIVE_RPC_URL=${selected}\\n`);
+          appendFileSync(process.env.GITHUB_ENV, `BSC_ARCHIVE_RPC_URL=${selected}\n`);
           NODE
       - name: Simulate current Shortfall candidate on a disposable BNB fork
         run: |
-          forge test \\
-            --match-path test/VenusCurrentShortfallFork.t.sol \\
-            --fork-url "$BSC_ARCHIVE_RPC_URL" \\
-            --fork-block-number 140929718 \\
-            --chain-id 56 \\
-            --gas-price 100000000 \\
-            --gas-report \\
-            -vvvv
+          forge test --match-path test/VenusCurrentShortfallFork.t.sol --fork-url "$BSC_ARCHIVE_RPC_URL" --fork-block-number 140929718 --chain-id 56 --gas-price 100000000 --gas-report -vvvv
