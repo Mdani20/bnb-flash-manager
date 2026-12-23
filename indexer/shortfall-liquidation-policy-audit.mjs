@@ -99,9 +99,10 @@ async function main() {
   const chainHex = await rpcCall("eth_chainId", []);
   if (BigInt(chainHex) !== 56n) throw new Error("Configured RPC is not BNB Chain 56");
   const latest = Number(BigInt(await rpcCall("eth_blockNumber", [])));
-  let finalized = null;
-  try { finalized = await rpcCall("eth_getBlockByNumber", ["finalized", false]); } catch {}
-  const safeBlock = selectSafeBlock({ latest, finalized, finalityBlocks: 15 });
+  // This audit evaluates current Shortfall candidates. Pin one block behind the
+  // observed head instead of requesting older finalized state from public RPCs,
+  // which may prune historical trie nodes. All subsequent reads use this exact block.
+  const safeBlock = selectSafeBlock({ latest, finalized: null, finalityBlocks: 1 });
   const blockTag = "0x" + safeBlock.toString(16);
   const comptroller = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
   const liquidatorBase = await verifyVenusLiquidator({ rpc: rpcCall, blockTag });
