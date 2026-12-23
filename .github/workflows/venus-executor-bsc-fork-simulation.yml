@@ -48,7 +48,7 @@ jobs:
             if (payload.error) throw new Error(payload.error.message || "JSON-RPC error");
             return payload.result;
           }
-          const blockTag = "0x" + (140926380).toString(16);
+          const blockTag = "0x" + (140929718).toString(16);
           const chainId = await rpc("eth_chainId", []);
           const block = await rpc("eth_getBlockByNumber", [blockTag, false]);
           const storage = await rpc("eth_getStorageAt", [
@@ -69,7 +69,7 @@ jobs:
           forge test \
             --match-path test/VenusCurrentShortfallFork.t.sol \
             --fork-url "$BSC_ARCHIVE_RPC_URL" \
-            --fork-block-number 140926380 \
+            --fork-block-number 140929718 \
             --chain-id 56 \
             --gas-price 100000000 \
             --gas-report \
