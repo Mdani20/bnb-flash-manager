@@ -1,0 +1,26 @@
+name: AWS public BNB dataset inventory
+on:
+  push:
+    branches:
+      - diagnostic/aws-bnb-dataset-inspection
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: List public BNB dataset prefixes
+        run: python indexer/aws-bnb-dataset-inventory.py
+      - name: Upload sanitized inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-bnb-dataset-inventory
+          path: aws-bnb-dataset-inventory.json
+          if-no-files-found: error
+          retention-days: 7
