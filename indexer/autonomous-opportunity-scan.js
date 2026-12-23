@@ -149,6 +149,18 @@ export async function scanAutonomousOpportunityBatch({
   const bridges = normalizeAddressList(bridgeTokens, "bridgeTokens");
   if (!routers.length) return { status: "not_configured", reason: "DEX router allowlist is empty", results: [] };
   if (!maxFeePerGasWei) return { status: "not_configured", reason: "MAX_FEE_PER_GAS_WEI is missing", results: [] };
+  for (const [label, value] of [
+    ["MINIMUM_PROFIT_USD_WAD", minimumProfitUsdWad],
+    ["MAX_GAS_LIMIT", maxGasLimit],
+    ["MAX_REPAY_USD_WAD", maxRepayUsdWad]
+  ]) {
+    let parsed;
+    try { parsed = BigInt(value); } catch { parsed = 0n; }
+    if (parsed <= 0n) return {
+      status: "not_configured", reason: label + " must be a positive integer",
+      results: [], execution: "disabled"
+    };
+  }
   if (!Number.isSafeInteger(maxChecks) || maxChecks < 1 || maxChecks > 100) {
     throw new Error("maxChecks must be between 1 and 100");
   }
