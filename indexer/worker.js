@@ -99,7 +99,8 @@ export async function rpc(env, method, params, {
   const endpoints = [...new Set([
     String(env.SOLIDRPC_BSC_RPC_URL || "").trim(),
     String(env.BSC_RPC_URL || "").trim(),
-    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean))
+    ...(String(env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).filter(Boolean)),
+    String(env.TRIPORT_BSC_RPC_URL || "").trim()
   ].filter(Boolean))];
   if (!endpoints.length) throw new Error("BSC_RPC_URL or BSC_RPC_URLS secret is not configured");
 
@@ -152,7 +153,7 @@ export async function rpc(env, method, params, {
         if (payload.error) {
           const message = String(payload.error.message || "RPC error").slice(0, 240);
           failures.push("RPC error: " + message);
-          if (/rate.?limit|too many requests|timeout|temporar|overload/i.test(message)) {
+          if (/rate.?limit|too many requests|quota|daily limit|timeout|temporar|overload/i.test(message)) {
             if (endpoints.length > 1) {
               unavailableRpcEndpoints.set(endpoint, now() + 30 * 1000);
               break;
