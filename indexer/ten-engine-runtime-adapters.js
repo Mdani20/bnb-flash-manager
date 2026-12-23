@@ -47,6 +47,22 @@ function requiredOpportunityConfig(env) {
 function BigIntSafe(value) {
   try { return BigInt(value); } catch { return 0n; }
 }
+function nativeMarketsFromEnv(env) {
+  const markets = { "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18 };
+  if (!env.NATIVE_MARKETS_JSON) return markets;
+  const parsed = JSON.parse(env.NATIVE_MARKETS_JSON);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("NATIVE_MARKETS_JSON must be an address-to-decimals object");
+  }
+  for (const [address, decimals] of Object.entries(parsed)) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address) ||
+        !Number.isInteger(Number(decimals)) || Number(decimals) < 0 || Number(decimals) > 36) {
+      throw new Error("NATIVE_MARKETS_JSON contains an invalid market or decimals value");
+    }
+    markets[address.toLowerCase()] = Number(decimals);
+  }
+  return markets;
+}
 
 /**
  * Builds read-only adapters over the existing indexer, accrued-position reader and
@@ -112,7 +128,7 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
           if (shortfall === 0n) continue;
           const positions = await readAccruedAccountPositions({
             rpc, comptroller: COMPTROLLER, account, blockTag: snapshot.blockTag,
-            nativeMarkets: { "0xa07c5b74c9b40447a954e1466938b865b6bbea36": 18 }
+            nativeMarkets: nativeMarketsFromEnv(env)
           });
           const summary = summarizeAccruedPositions(positions.positions);
           if (!summary.hasDebtAndCollateral) continue;
@@ -166,6 +182,14 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
         gasBufferBps: Number(env.GAS_BUFFER_BPS || 12000),
         maxChecks: Math.max(1, Math.min(100, Number(env.MAX_OPPORTUNITY_CHECKS || 10)))
       });
+      if (screening.status === "not_configured") {
+        return {
+          status: "not_configured",
+          missing: screening.missing || [],
+          reason: screening.reason || "Autonomous opportunity scanner is not configured",
+          execution: "disabled"
+        };
+      }
       const evaluated = (screening.results || []).filter(item =>
         item.status === "screened_profitable" || item.status === "screened_not_profitable"
       );
