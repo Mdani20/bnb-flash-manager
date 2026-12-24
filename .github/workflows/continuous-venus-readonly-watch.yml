@@ -7,6 +7,7 @@ on:
       - feature/unified-venus-master-control
       - feature/venus-execution-readiness-pipeline
       - feature/cloud-device-contributor-network
+      - security/device-identity-and-settlement-gates
   pull_request:
     paths:
       - "indexer/continuous-venus-watcher.js"

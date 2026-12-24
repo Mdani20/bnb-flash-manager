@@ -39,3 +39,18 @@ This phase supplies deterministic validation and accounting primitives only. It 
 6. Independent review of payout accounting and security.
 
 The existing cloud watcher remains read-only. No Production Worker/D1 changes, deployments, transaction signing, approvals, or broadcasts are included.
+
+## Receipt-backed settlement gate
+
+The coordinator's service-only `/settle` endpoint now accepts only an opportunity key and transaction hash. It independently reads the BNB Chain receipt and transaction, requires chain ID 56, a successful receipt, the configured executor and caller, a pinned executor runtime code hash, at least 12 confirmations, matching `FlashLiquidationCompleted` borrower/debt-market/collateral-market fields, matching `ProfitTransferred` and ERC-20 `Transfer` logs, and a debt-market `underlying()` result matching the paid token at the receipt block.
+
+Actual gas is computed from `gasUsed × effectiveGasPrice`. For WBNB proceeds, wei-to-WBNB conversion is 1:1. For other tokens, gas is converted using trusted Chainlink-style `latestRoundData()` USD feeds read at the receipt block, with stale/non-positive/future prices rejected. The converted gas amount is deducted before contributor share calculation. Settlement is idempotent by transaction hash and opportunity key and creates a ledger entry only; no payout is sent.
+
+Required isolated Preview configuration before settlement can verify:
+- `BSC_RPC_URL` or `BSC_RPC_URLS`
+- `EXECUTOR_ADDRESS`, `EXECUTOR_CALLER_ADDRESS`, `EXECUTOR_RUNTIME_CODE_HASH`
+- `PROFIT_RECIPIENT_ADDRESS`, `CONTRIBUTOR_COORDINATOR_TOKEN`
+- `CONTRIBUTOR_SHARE_BPS` (1–5000)
+- For non-WBNB proceeds: `BSC_BNB_USD_FEED` and `PROFIT_TOKEN_USD_FEEDS_JSON` (lowercase token address to trusted USD-feed address)
+
+Missing configuration, unrecognized tokens, missing logs, unpinned executor code, insufficient confirmations, stale prices, or non-positive net profit all fail closed. No Production secret or deployment is changed by this PR.
