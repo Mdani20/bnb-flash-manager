@@ -81,8 +81,9 @@ export function decodeAccountLiquidity(data) {
   };
 }
 
-export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
+export function decodeBorrowerEvents(logs, fromBlock, toBlock, marketAddresses = []) {
   if (!Array.isArray(logs)) throw new Error("eth_getLogs did not return an array");
+  const marketSet = new Set(marketAddresses.map(address => String(address).toLowerCase()));
   const found = new Map();
   for (const log of logs) {
     if (log?.removed === true) continue;
@@ -96,7 +97,7 @@ export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
     }
     const accounts = decodeVTokenEventAccounts(log, eventName);
     for (const account of accounts) {
-      if (!account || account === ZERO) continue;
+      if (!account || account === ZERO || marketSet.has(account)) continue;
       const previous = found.get(account);
       if (!previous || block >= previous.lastEventBlock) {
         found.set(account, {
@@ -140,14 +141,21 @@ function normalizeState(value, safeBlock) {
   };
 }
 
+function eventPriority(name) {
+  return ({ Borrow: 5, RepayBorrow: 4, Redeem: 3, Mint: 2, Transfer: 1 })[name] || 0;
+}
+
 function mergePending(existing, discovered) {
   const map = new Map(existing.map(item => [String(item.address).toLowerCase(), item]));
   for (const item of discovered) {
     const key = item.address.toLowerCase();
     const previous = map.get(key);
-    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+    if (!previous || eventPriority(item.lastEventName) > eventPriority(previous.lastEventName) ||
+        (eventPriority(item.lastEventName) === eventPriority(previous.lastEventName) && item.lastEventBlock >= previous.lastEventBlock)) {
+      map.set(key, item);
+    }
   }
-  return [...map.values()].sort((a, b) => b.lastEventBlock - a.lastEventBlock);
+  return [...map.values()].sort((a, b) => eventPriority(b.lastEventName) - eventPriority(a.lastEventName) || b.lastEventBlock - a.lastEventBlock);
 }
 
 function mergeTracked(existing, discovered) {
@@ -231,7 +239,7 @@ export async function runWatchCycle(env) {
       toBlock: "0x" + toBlock.toString(16),
       topics
     }]);
-    discovered = decodeBorrowerEvents(logs, fromBlock, toBlock);
+    discovered = decodeBorrowerEvents(logs, fromBlock, toBlock, markets);
     logsReturned = logs.length;
     state.pending = mergePending(state.pending, discovered);
     state.tracked = mergeTracked(state.tracked, discovered);
