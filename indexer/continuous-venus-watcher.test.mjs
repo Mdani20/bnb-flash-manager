@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, rpc } from "./continuous-venus-watcher.js";
+import { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -65,12 +65,12 @@ test("tracks Mint, Redeem and both sides of VToken transfers", () => {
   const logs = [
     {
       address: market, topics: [EVENT_TOPICS.Mint],
-      data: "0x" + addressWord(from) + word(10) + word(20),
+      data: "0x" + addressWord(from) + word(10) + word(20) + word(30),
       blockNumber: "0x64", transactionHash: "0x" + "4".repeat(64), logIndex: "0x0"
     },
     {
       address: market, topics: [EVENT_TOPICS.Redeem],
-      data: "0x" + addressWord(to) + word(10) + word(20),
+      data: "0x" + addressWord(to) + word(10) + word(20) + word(30),
       blockNumber: "0x65", transactionHash: "0x" + "5".repeat(64), logIndex: "0x0"
     },
     {
@@ -132,4 +132,55 @@ test("fails over to the next public RPC endpoint after an endpoint-specific HTTP
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("watcher scan window covers 360 blocks and never passes the safe block", () => {
+  assert.deepEqual(getScanRange(1000, 2000), { fromBlock: 1001, toBlock: 1500 });
+  assert.deepEqual(getScanRange(1000, 1100), { fromBlock: 1001, toBlock: 1100 });
+  assert.throws(() => getScanRange(1000, 1100, 0), /invalid/i);
+});
+
+test("fails over after an endpoint-specific HTTP 400 response", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (String(url).includes("bad-request.example")) return new Response("Bad Request", { status: 400 });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: "0x38" });
+  };
+  try {
+    const result = await rpc(
+      { BSC_RPC_URLS: "https://bad-request.example,https://healthy.example" },
+      "eth_chainId",
+      []
+    );
+    assert.equal(result, "0x38");
+    assert.deepEqual(calls, ["https://bad-request.example", "https://healthy.example"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("does not enqueue vToken market contracts as borrower accounts", () => {
+  const market = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const user = "0x1111111111111111111111111111111111111111";
+  const log = {
+    address: market,
+    topics: [EVENT_TOPICS.Transfer, "0x" + addressWord(market), "0x" + addressWord(user)],
+    data: "0x" + word(1),
+    blockNumber: "0x64",
+    transactionHash: "0x" + "8".repeat(64),
+    logIndex: "0x0"
+  };
+  assert.deepEqual(decodeBorrowerEvents([log], 100, 100, [market]), [
+    { address: user, lastEventBlock: 100, lastEventName: "Transfer" }
+  ]);
+});
+
+test("chunks all 55 Core markets into bounded batches of at most 10", () => {
+  const markets = Array.from({length:55}, (_, i) => "0x" + String(i + 1).padStart(40, "0"));
+  const chunks = chunkAddresses(markets, 10);
+  assert.deepEqual(chunks.map(chunk => chunk.length), [10, 10, 10, 10, 10, 5]);
+  assert.deepEqual(chunks.flat(), markets);
+  assert.throws(() => chunkAddresses(markets, 0), /invalid/i);
 });

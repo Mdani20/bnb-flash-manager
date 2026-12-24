@@ -5,12 +5,28 @@ const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
+const MAX_BLOCK_RANGE = 500;
+
+export function getScanRange(cursorBlock, safeBlock, maxRange = MAX_BLOCK_RANGE) {
+  if (!Number.isSafeInteger(cursorBlock) || !Number.isSafeInteger(safeBlock) ||
+      !Number.isSafeInteger(maxRange) || maxRange < 1) throw new Error("Invalid watcher scan range");
+  const fromBlock = cursorBlock + 1;
+  return { fromBlock, toBlock: Math.min(safeBlock, fromBlock + maxRange - 1) };
+}
+
+export function chunkAddresses(addresses, size = 10) {
+  if (!Array.isArray(addresses) || !Number.isSafeInteger(size) || size < 1) throw new Error("Invalid address chunk input");
+  const chunks = [];
+  for (let i = 0; i < addresses.length; i += size) chunks.push(addresses.slice(i, i + size));
+  return chunks;
+}
 const DEFAULT_RPCS = [
-  // Public endpoints with documented BNB support and event/log RPC coverage.
-  // Official BNB public dataseeds are excluded because eth_getLogs is disabled there.
-  "https://public.1rpc.io/bnb",
+  // 1RPC public quota was exhausted in live runs. Pocket is primary and accepts
+  // bounded address batches; OnFinality is an archive-capable fallback; PublicNode
+  // is a recent-log fallback. Official BNB dataseeds have eth_getLogs disabled.
   "https://bsc.api.pocket.network",
-  "https://bsc-rpc.blockreq.com/v1/rpc/public"
+  "https://bnb.api.onfinality.io/public",
+  "https://bsc-rpc.publicnode.com"
 ];
 const TOPIC_TO_EVENT = new Map([
   [EVENT_TOPICS.Mint.toLowerCase(), "Mint"],
@@ -73,8 +89,9 @@ export function decodeAccountLiquidity(data) {
   };
 }
 
-export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
+export function decodeBorrowerEvents(logs, fromBlock, toBlock, marketAddresses = []) {
   if (!Array.isArray(logs)) throw new Error("eth_getLogs did not return an array");
+  const marketSet = new Set(marketAddresses.map(address => String(address).toLowerCase()));
   const found = new Map();
   for (const log of logs) {
     if (log?.removed === true) continue;
@@ -88,7 +105,7 @@ export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
     }
     const accounts = decodeVTokenEventAccounts(log, eventName);
     for (const account of accounts) {
-      if (!account || account === ZERO) continue;
+      if (!account || account === ZERO || marketSet.has(account)) continue;
       const previous = found.get(account);
       if (!previous || block >= previous.lastEventBlock) {
         found.set(account, {
@@ -132,14 +149,21 @@ function normalizeState(value, safeBlock) {
   };
 }
 
+function eventPriority(name) {
+  return ({ Borrow: 5, RepayBorrow: 4, Redeem: 3, Mint: 2, Transfer: 1 })[name] || 0;
+}
+
 function mergePending(existing, discovered) {
   const map = new Map(existing.map(item => [String(item.address).toLowerCase(), item]));
   for (const item of discovered) {
     const key = item.address.toLowerCase();
     const previous = map.get(key);
-    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+    if (!previous || eventPriority(item.lastEventName) > eventPriority(previous.lastEventName) ||
+        (eventPriority(item.lastEventName) === eventPriority(previous.lastEventName) && item.lastEventBlock >= previous.lastEventBlock)) {
+      map.set(key, item);
+    }
   }
-  return [...map.values()].sort((a, b) => b.lastEventBlock - a.lastEventBlock);
+  return [...map.values()].sort((a, b) => eventPriority(b.lastEventName) - eventPriority(a.lastEventName) || b.lastEventBlock - a.lastEventBlock);
 }
 
 function mergeTracked(existing, discovered) {
@@ -147,10 +171,16 @@ function mergeTracked(existing, discovered) {
   for (const item of discovered) {
     const key = item.address.toLowerCase();
     const previous = map.get(key);
-    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+    if (!previous) {
+      map.set(key, item);
+    } else if (item.lastEventBlock >= previous.lastEventBlock) {
+      const lastEventName = eventPriority(item.lastEventName) > eventPriority(previous.lastEventName)
+        ? item.lastEventName : previous.lastEventName;
+      map.set(key, { ...item, lastEventName });
+    }
   }
   return [...map.values()]
-    .sort((a, b) => b.lastEventBlock - a.lastEventBlock)
+    .sort((a, b) => eventPriority(b.lastEventName) - eventPriority(a.lastEventName) || b.lastEventBlock - a.lastEventBlock)
     .slice(0, 1000);
 }
 
@@ -169,7 +199,7 @@ export async function rpc(env, method, params) {
         failures.push("HTTP " + response.status);
         // 401/403 can be endpoint-specific (egress policy or provider ACL).
         // Fail over to the next public endpoint instead of aborting the whole cycle.
-        if ([401, 403, 408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
+        if ([400, 401, 403, 408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
         throw new Error("RPC HTTP " + response.status);
       }
       const payload = await response.json();
@@ -183,7 +213,7 @@ export async function rpc(env, method, params) {
       return payload.result;
     } catch (error) {
       failures.push(String(error?.message || error).slice(0, 200));
-      if (/^RPC HTTP 4(?!08|25|29)/.test(String(error?.message || ""))) throw error;
+      if (/^RPC HTTP 4(?!00|08|25|29)/.test(String(error?.message || ""))) throw error;
     }
   }
   throw new Error("All public BNB RPC endpoints failed: " + failures.join(" | "));
@@ -210,23 +240,37 @@ export async function runWatchCycle(env) {
   if (!Array.isArray(markets) || markets.length < 1 || markets.length > 100) {
     throw new Error("Comptroller returned an invalid Core market set; cursor was not advanced.");
   }
+  const marketSet = new Set(markets);
+  // Remove legacy queue/track entries that are market contracts, not borrower accounts.
+  state.pending = state.pending.filter(item =>
+    !marketSet.has(String(item.address).toLowerCase()) &&
+    ["Borrow", "RepayBorrow"].includes(item.lastEventName)
+  );
+  state.tracked = state.tracked.filter(item => !marketSet.has(String(item.address).toLowerCase()));
+  state.candidates = state.candidates.filter(item => !marketSet.has(String(item.address).toLowerCase()));
 
-  const fromBlock = state.cursorBlock + 1;
-  const toBlock = Math.min(safeBlock, fromBlock + 119);
+  const { fromBlock, toBlock } = getScanRange(state.cursorBlock, safeBlock);
   let discovered = [];
   let logsReturned = 0;
   let nextCursor = state.cursorBlock;
   if (fromBlock <= toBlock) {
-    const topics = [[EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]];
-    const logs = await rpc(env, "eth_getLogs", [{
-      address: markets,
-      fromBlock: "0x" + fromBlock.toString(16),
-      toBlock: "0x" + toBlock.toString(16),
-      topics
-    }]);
-    discovered = decodeBorrowerEvents(logs, fromBlock, toBlock);
-    logsReturned = logs.length;
-    state.pending = mergePending(state.pending, discovered);
+    const topics = [[EVENT_TOPICS.Mint, EVENT_TOPICS.Redeem, EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow, EVENT_TOPICS.Transfer]];
+    const allLogs = [];
+    // Pocket's public gateway rejects address arrays larger than 10. Keep each
+    // request bounded and sequential to stay within the Worker subrequest budget.
+    for (const addressBatch of chunkAddresses(markets, 10)) {
+      const logs = await rpc(env, "eth_getLogs", [{
+        address: addressBatch,
+        fromBlock: "0x" + fromBlock.toString(16),
+        toBlock: "0x" + toBlock.toString(16),
+        topics
+      }]);
+      if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
+      allLogs.push(...logs);
+    }
+    discovered = decodeBorrowerEvents(allLogs, fromBlock, toBlock, markets);
+    logsReturned = allLogs.length;
+    state.pending = mergePending(state.pending, discovered.filter(item => ["Borrow", "RepayBorrow"].includes(item.lastEventName)));
     state.tracked = mergeTracked(state.tracked, discovered);
     nextCursor = toBlock;
   }
@@ -241,9 +285,9 @@ export async function runWatchCycle(env) {
   let shortfallChecks = 0;
   let rpcErrors = 0;
 
-  // New event participants are checked first; no more than four per cycle.
+  // New debt-event participants are checked first; no more than two per cycle.
   for (const item of state.pending) {
-    if (checked.size >= 4) {
+    if (checked.size >= 2) {
       nextPending.push(item);
       continue;
     }
@@ -268,10 +312,11 @@ export async function runWatchCycle(env) {
   }
 
   // Prioritize known shortfall accounts, then rotate through the wider active-borrower
-  // set so price-driven shortfalls can be detected even when an account emits no new event.
+  // set. The combined cap is seven health checks per cycle to reserve room for six
+  // market-log batches plus provider failover under the Free subrequest ceiling.
   let candidateRechecks = 0;
   for (const [address, item] of candidates) {
-    if (candidateRechecks >= 4) break;
+    if (candidateRechecks >= 2) break;
     if (checked.has(address)) continue;
     candidateRechecks++;
     checked.add(address);
@@ -292,7 +337,7 @@ export async function runWatchCycle(env) {
   if (state.tracked.length) {
     let cursor = state.recheckCursor % state.tracked.length;
     let visited = 0;
-    while (trackedRechecks < 4 && visited < state.tracked.length) {
+    while (trackedRechecks < 3 && visited < state.tracked.length) {
       const item = state.tracked[cursor];
       const address = item.address.toLowerCase();
       cursor = (cursor + 1) % state.tracked.length;
