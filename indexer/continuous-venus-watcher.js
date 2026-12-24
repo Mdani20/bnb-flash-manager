@@ -1,4 +1,4 @@
-import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
+import { EVENT_TOPICS, decodeVTokenEventAccounts, validateVTokenEventLog } from "./vtoken-events.js";
 
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
@@ -13,8 +13,11 @@ const DEFAULT_RPCS = [
   "https://bsc-rpc.blockreq.com/v1/rpc/public"
 ];
 const TOPIC_TO_EVENT = new Map([
+  [EVENT_TOPICS.Mint.toLowerCase(), "Mint"],
+  [EVENT_TOPICS.Redeem.toLowerCase(), "Redeem"],
   [EVENT_TOPICS.Borrow.toLowerCase(), "Borrow"],
-  [EVENT_TOPICS.RepayBorrow.toLowerCase(), "RepayBorrow"]
+  [EVENT_TOPICS.RepayBorrow.toLowerCase(), "RepayBorrow"],
+  [EVENT_TOPICS.Transfer.toLowerCase(), "Transfer"]
 ]);
 
 function encodeAddress(address) {
@@ -83,15 +86,17 @@ export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
     if (!Number.isSafeInteger(block) || block < fromBlock || block > toBlock) {
       throw new Error("RPC returned an event outside the requested block range");
     }
-    const account = decodeVTokenEventAccount(log, eventName);
-    if (!account || account === ZERO) continue;
-    const previous = found.get(account);
-    if (!previous || block >= previous.lastEventBlock) {
-      found.set(account, {
-        address: account,
-        lastEventBlock: block,
-        lastEventName: eventName
-      });
+    const accounts = decodeVTokenEventAccounts(log, eventName);
+    for (const account of accounts) {
+      if (!account || account === ZERO) continue;
+      const previous = found.get(account);
+      if (!previous || block >= previous.lastEventBlock) {
+        found.set(account, {
+          address: account,
+          lastEventBlock: block,
+          lastEventName: eventName
+        });
+      }
     }
   }
   return [...found.values()];
@@ -102,6 +107,8 @@ function initialState(safeBlock) {
     version: 1,
     cursorBlock: Math.max(0, safeBlock - 40),
     pending: [],
+    tracked: [],
+    recheckCursor: 0,
     candidates: [],
     runs: 0,
     totalLogs: 0,
@@ -119,6 +126,8 @@ function normalizeState(value, safeBlock) {
     ...initialState(safeBlock),
     ...value,
     pending: value.pending.slice(0, 500),
+    tracked: Array.isArray(value.tracked) ? value.tracked.slice(0, 1000) : [],
+    recheckCursor: Number.isSafeInteger(value.recheckCursor) && value.recheckCursor >= 0 ? value.recheckCursor : 0,
     candidates: value.candidates.slice(0, 100)
   };
 }
@@ -131,6 +140,18 @@ function mergePending(existing, discovered) {
     if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
   }
   return [...map.values()].sort((a, b) => b.lastEventBlock - a.lastEventBlock);
+}
+
+function mergeTracked(existing, discovered) {
+  const map = new Map(existing.map(item => [String(item.address).toLowerCase(), item]));
+  for (const item of discovered) {
+    const key = item.address.toLowerCase();
+    const previous = map.get(key);
+    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+  }
+  return [...map.values()]
+    .sort((a, b) => b.lastEventBlock - a.lastEventBlock)
+    .slice(0, 1000);
 }
 
 export async function rpc(env, method, params) {
@@ -206,6 +227,7 @@ export async function runWatchCycle(env) {
     discovered = decodeBorrowerEvents(logs, fromBlock, toBlock);
     logsReturned = logs.length;
     state.pending = mergePending(state.pending, discovered);
+    state.tracked = mergeTracked(state.tracked, discovered);
     nextCursor = toBlock;
   }
 
@@ -245,12 +267,14 @@ export async function runWatchCycle(env) {
     }
   }
 
-  // Recheck up to four known shortfall candidates each cycle; remove recovered accounts.
-  let rechecked = 0;
+  // Prioritize known shortfall accounts, then rotate through the wider active-borrower
+  // set so price-driven shortfalls can be detected even when an account emits no new event.
+  let candidateRechecks = 0;
   for (const [address, item] of candidates) {
-    if (rechecked >= 4) break;
+    if (candidateRechecks >= 4) break;
     if (checked.has(address)) continue;
-    rechecked++;
+    candidateRechecks++;
+    checked.add(address);
     try {
       const health = await checkAccount(env, address, blockTag);
       shortfallChecks++;
@@ -262,6 +286,33 @@ export async function runWatchCycle(env) {
     } catch {
       rpcErrors++;
     }
+  }
+
+  let trackedRechecks = 0;
+  if (state.tracked.length) {
+    let cursor = state.recheckCursor % state.tracked.length;
+    let visited = 0;
+    while (trackedRechecks < 4 && visited < state.tracked.length) {
+      const item = state.tracked[cursor];
+      const address = item.address.toLowerCase();
+      cursor = (cursor + 1) % state.tracked.length;
+      visited++;
+      if (checked.has(address)) continue;
+      trackedRechecks++;
+      checked.add(address);
+      try {
+        const health = await checkAccount(env, address, blockTag);
+        shortfallChecks++;
+        if (health.shortfall) {
+          candidates.set(address, { ...item, ...health, checkedAtBlock: safeBlock, source: "rotating active-borrower health recheck" });
+        } else {
+          candidates.delete(address);
+        }
+      } catch {
+        rpcErrors++;
+      }
+    }
+    state.recheckCursor = cursor;
   }
 
   const rankedCandidates = [...candidates.values()]
@@ -293,6 +344,7 @@ export async function runWatchCycle(env) {
     logsReturned,
     newBorrowers: discovered.length,
     pendingBorrowers: state.pending.length,
+    trackedBorrowers: state.tracked.length,
     shortfallCandidates: state.candidates.length,
     shortfallChecks,
     deferredRpcErrors: rpcErrors,
@@ -333,6 +385,7 @@ export default {
         totalBorrowersSeen: state.totalBorrowersSeen,
         totalShortfallChecks: state.totalShortfallChecks,
         pendingBorrowers: state.pending.length,
+        trackedBorrowers: state.tracked.length,
         shortfallCandidates: candidates.length,
         candidates: url.pathname === "/candidates" ? candidates : candidates.slice(0, 10),
         lastError: state.lastError,
