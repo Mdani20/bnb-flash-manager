@@ -50,6 +50,12 @@ async function readAddress(rpc, target, signature, blockTag) {
     { to: target, data: selector(signature) }, blockTag
   ]));
 }
+async function readAddressWithArg(rpc, target, signature, account, blockTag) {
+  const data = selector(signature) + addressArg(account);
+  return decodeAddress(await rpcCall(rpc, "eth_call", [
+    { to: target, data }, blockTag
+  ]));
+}
 async function readBool(rpc, target, signature, account, blockTag) {
   const data = selector(signature) + addressArg(account);
   const value = decodeWord(await rpcCall(rpc, "eth_call", [
@@ -126,7 +132,7 @@ export async function inspectBStockLiquidator({
     if (allowed) {
       const code = await getCode(rpc, router.toLowerCase(), blockTag);
       codePresent = code.length > 2;
-      spender = await readAddress(rpc, normalizedProxy, "routerSpender(address)", blockTag);
+      spender = await readAddressWithArg(rpc, normalizedProxy, "routerSpender(address)", router, blockTag);
       const effectiveSpender = spender === ZERO ? router.toLowerCase() : spender;
       const spenderCode = await getCode(rpc, effectiveSpender, blockTag);
       spenderCodePresent = spenderCode.length > 2;
