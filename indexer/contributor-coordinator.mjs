@@ -16,7 +16,7 @@ function constantTimeEqual(a, b) {
 }
 function authorizedService(request, env) {
   const expected = String(env.CONTRIBUTOR_COORDINATOR_TOKEN || "");
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   return expected.length >= 32 && constantTimeEqual(supplied, expected);
 }
 function clampTtl(value) {
@@ -50,7 +50,7 @@ export class ContributorCoordinator {
 
   async authenticateDevice(request) {
     const header = String(request.headers.get("authorization") || "");
-    const match = /^Device\\s+([a-f0-9]{64})$/i.exec(header);
+    const match = /^Device\s+([a-f0-9]{64})$/i.exec(header);
     if (!match) return null;
     const tokenHash = await digestToken(match[1].toLowerCase());
     const record = await this.state.storage.get("device-token:" + tokenHash);
