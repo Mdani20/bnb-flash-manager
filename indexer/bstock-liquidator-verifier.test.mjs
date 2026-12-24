@@ -127,3 +127,27 @@ test("does not treat a non-operator or unapproved router as actionable", async (
   assert.equal(report.access.routerReady, false);
   assert.equal(report.access.actionable, false);
 });
+
+
+test("accepts the configured owner as caller even when isOperator is false", async () => {
+  const owner = addr(111);
+  const router = addr(204);
+  const { rpc } = makeRpc({
+    bools: {
+      [venusLiquidatorSelector("isOperator(address)")]: false,
+      [venusLiquidatorSelector("isRouter(address)")]: true
+    }
+  });
+  const report = await inspectBStockLiquidator({
+    rpc, blockTag,
+    authorizeCheck: async () => ({
+      status: "verified", authorized: true, flashLoanPaused: false, actionable: true
+    }),
+    operatorProbeAddress: owner,
+    routerProbeAddresses: [router]
+  });
+  assert.equal(report.access.caller.isOwner, true);
+  assert.equal(report.access.caller.isOperator, false);
+  assert.equal(report.access.caller.allowed, true);
+  assert.equal(report.access.actionable, true);
+});
