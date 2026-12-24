@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses } from "./continuous-venus-watcher.js";
+import { decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, rpc } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -75,4 +75,26 @@ test("decodes the live Core market list and rejects malformed addresses", () => 
   const encoded = "0x" + word(32) + word(1) + addressWord(market);
   assert.deepEqual(decodeMarketAddresses(encoded), [market]);
   assert.throws(() => decodeMarketAddresses("0x1234"), /malformed/i);
+});
+
+
+test("fails over to the next public RPC endpoint after an endpoint-specific HTTP 403", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (String(url).includes("denied.example")) return new Response("Forbidden", { status: 403 });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: "0x38" });
+  };
+  try {
+    const result = await rpc(
+      { BSC_RPC_URLS: "https://denied.example,https://working.example" },
+      "eth_chainId",
+      []
+    );
+    assert.equal(result, "0x38");
+    assert.deepEqual(calls, ["https://denied.example", "https://working.example"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
