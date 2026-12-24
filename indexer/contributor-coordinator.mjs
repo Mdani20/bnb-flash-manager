@@ -173,11 +173,19 @@ export class ContributorCoordinator {
         const caller = String(this.env.EXECUTOR_CALLER_ADDRESS || "");
         const profitRecipient = String(this.env.PROFIT_RECIPIENT_ADDRESS || "");
         const contributorShareBps = Number(this.env.CONTRIBUTOR_SHARE_BPS || 1000);
+        let profitTokenUsdFeeds = {};
+        try {
+          const configuredFeeds = JSON.parse(String(this.env.PROFIT_TOKEN_USD_FEEDS_JSON || "{}"));
+          profitTokenUsdFeeds = Object.fromEntries(Object.entries(configuredFeeds).map(([token, feed]) => [token.toLowerCase(), feed]));
+        } catch { return response({ ok: false, error: "PROFIT_TOKEN_USD_FEEDS_JSON must be valid JSON" }, 503); }
         const verified = await verifyRealizedContributorTrade({
           rpcUrl, txHash, executor, caller,
           expectedRuntimeCodeHash: String(this.env.EXECUTOR_RUNTIME_CODE_HASH || ""),
+          bnbUsdFeed: String(this.env.BSC_BNB_USD_FEED || ""),
+          profitTokenUsdFeeds,
           claim: { ...claim, profitRecipient },
-          minConfirmations: Number(this.env.SETTLEMENT_MIN_CONFIRMATIONS || 12)
+          minConfirmations: Number(this.env.SETTLEMENT_MIN_CONFIRMATIONS || 12),
+          maxOracleAgeSeconds: Number(this.env.SETTLEMENT_MAX_ORACLE_AGE_SECONDS || 3600)
         });
         const settlement = calculateContributorSettlement({
           tradeId: verified.txHash, opportunityKey, deviceId: claim.deviceId,
