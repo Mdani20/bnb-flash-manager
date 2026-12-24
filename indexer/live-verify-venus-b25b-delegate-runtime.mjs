@@ -77,7 +77,7 @@ const input = {
     ...settings,
     outputSelection: {
       [sourcePath]: { [contractName]: ["evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences", "evm.deployedBytecode.linkReferences"] },
-      "": ["ast"]
+      "": { "": ["ast"] }
     }
   }
 };
