@@ -37,7 +37,10 @@ function decodeAddressArray(hex) {
 }
 async function ethCall(rpc, to, data, blockTag) {
   const result = await rpc("eth_call", [{ to, data }, blockTag]);
-  if (typeof result !== "string" || !/^0x[0-9a-fA-F]+$/.test(result)) throw new Error("Malformed eth_call result");
+  if (typeof result !== "string" || !/^0x[0-9a-fA-F]+$/.test(result)) {
+    throw new Error("Malformed eth_call result for target " + to +
+      " selector " + String(data).slice(0, 10) + " at " + blockTag);
+  }
   return result;
 }
 function safeDecimals(raw) {
