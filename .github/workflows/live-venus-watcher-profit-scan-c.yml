@@ -1,0 +1,42 @@
+name: Read-only live Venus watcher candidate profit scan batch 3
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/live-venus-watcher-profit-scan.yml"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
+      - "indexer/venus-market-inspector.js"
+      - "indexer/pinned-dex-gas-adapters.js"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BSC_RPC_URLS: https://bsc.api.pocket.network,https://bnb.api.onfinality.io/public,https://bsc-rpc.publicnode.com
+      VENUS_CANDIDATES_JSON: '["0xfb930334fd7cfa1023b73ac98d78839dc36ce9b4","0x07949422e81266119de93eb5bfceed2496d99784","0x16d963056c9f0cd06e66dece1b1961aabcadd5df","0x43119443edc0cf44958bc98bbd7a80f703a365fc","0x923f2eedfdc7ba8f60083dff1a9413cbd032841d","0xb663f071b76db564ac2e7f12f26fd52d835a4b8c","0x0426c0ddb5ef478f57cb90910d2bd566eb34c3f6","0x25de4aa0e6f03ba24025a863dc7ce696586a2c13","0x67cc415097e7d4fd0d8faea92f64a26d91a784dd","0xa15990d2b57e5540e49ce7155bb19ba208c751b7","0xf19f083bb71447d8249186e16c709c5e38cb45c1","0x36aa3dd22aa038f69b10a260090562b4503891a6","0x308275902a001205863b52b3be7510ba5ba433d6","0x7527c83b7567e5435682ca9054c9c73408aba650","0xf724ecbf1c623691b7926452d452a5cfb5c15752"]'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run pinned-block read-only health, liquidation-pair and DEX quote screen
+        run: node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs > venus-profit-screen.json
+      - name: Publish compact scan summary
+        if: always()
+        run: |
+          if [ -f venus-profit-screen.json ]; then
+            node -e "const r=require('./venus-profit-screen.json'); const d=r.deepCandidateScreen||{}; const pairs=d.pairChecks||[]; const positive=pairs.filter(x=>BigInt(x.preGasAfterFlashFeeRaw||'0')>0n); console.log('evaluatedAtBlock:',r.evaluatedAtBlock); console.log('scanned:',r.scanned,'errors:',r.errors,'shortfall:',r.shortfallCandidates?.length||0,'reconciled:',r.reconciledShortfallAccounts||0); console.log('deepScreen:',d.status,'pairs:',pairs.length,'preGasPositive:',positive.length); console.log('executor:',d.executorAuthorization?.status||'not_checked'); console.log('');" >> "$GITHUB_STEP_SUMMARY"
+            cat venus-profit-screen.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: venus-live-profit-screen-batch-3
+          path: venus-profit-screen.json
+          if-no-files-found: ignore
