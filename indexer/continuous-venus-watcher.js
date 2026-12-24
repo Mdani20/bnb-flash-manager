@@ -437,7 +437,7 @@ export default {
       if (!env.WATCHER_STATE) return jsonResponse({ ok: false, error: "KV binding unavailable" }, 503);
       if (request.method === "GET") {
         const control = await readControl(env);
-        return jsonResponse({ ok: true, ...control, executionEnabled: false });
+        return jsonResponse({ ok: true, ...control, systemEnabled: control.monitoringEnabled, opportunityScreeningEnabled: control.monitoringEnabled, executionEnabled: false });
       }
       if (request.method !== "POST") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
       if (!authorizedControlRequest(request, env)) {
