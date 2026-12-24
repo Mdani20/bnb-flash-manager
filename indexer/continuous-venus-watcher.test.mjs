@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
+import watcher, { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -183,4 +183,33 @@ test("chunks all 55 Core markets into bounded batches of at most 10", () => {
   assert.deepEqual(chunks.map(chunk => chunk.length), [10, 10, 10, 10, 10, 5]);
   assert.deepEqual(chunks.flat(), markets);
   assert.throws(() => chunkAddresses(markets, 0), /invalid/i);
+});
+
+
+test("serves read-only watcher status with permissive CORS for mobile and tablet clients", async () => {
+  const state = {
+    version: 1, cursorBlock: 141203047, pending: [], tracked: [{address:"0x1111111111111111111111111111111111111111"}],
+    recheckCursor: 0, candidates: [], runs: 30, totalLogs: 975, totalBorrowersSeen: 215,
+    totalShortfallChecks: 105, lastRunAt: "2026-12-24T10:46:24.754Z", lastError: null
+  };
+  const env = { WATCHER_STATE: { get: async () => state } };
+  const response = await watcher.fetch(new Request("https://watcher.example/status", {
+    headers: { origin: "https://mdani20.github.io" }
+  }), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal(payload.ok, true);
+  assert.equal(payload.trackedBorrowers, 1);
+  assert.equal(payload.totalShortfallChecks, 105);
+  assert.equal(payload.d1Reads, 0);
+  assert.equal(payload.d1Writes, 0);
+  assert.equal(payload.transactionsSubmitted, 0);
+});
+
+test("supports CORS preflight without exposing write methods", async () => {
+  const response = await watcher.fetch(new Request("https://watcher.example/status", { method: "OPTIONS" }), {});
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal(response.headers.get("access-control-allow-methods"), "GET, OPTIONS");
 });
