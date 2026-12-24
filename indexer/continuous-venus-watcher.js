@@ -420,7 +420,7 @@ function jsonResponse(body, status = 200) {
 
 function authorizedControlRequest(request, env) {
   const expected = String(env.WATCHER_CONTROL_TOKEN || "");
-  const supplied = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   return expected.length >= 32 && supplied.length === expected.length && supplied === expected;
 }
 
