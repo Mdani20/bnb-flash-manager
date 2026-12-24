@@ -85,11 +85,21 @@ export class ContributorCoordinator {
 
       if (path === "/claim") {
         const discovery = validateDeviceDiscovery(body);
+        if (!TASK_KEY.test(String(body.taskKey || "")) ||
+            !Number.isSafeInteger(body.fencingToken) || body.fencingToken < 1) {
+          return response({ ok: false, error: "A current task lease and fencingToken are required" }, 400);
+        }
         const result = await this.state.storage.transaction(async tx => {
+          const lease = await tx.get("lease:" + body.taskKey);
+          if (!lease || lease.expiresAt <= Date.now() || lease.deviceId !== discovery.deviceId ||
+              lease.fencingToken !== body.fencingToken) {
+            throw new Error("Discovery rejected: task lease is missing, expired or fenced out");
+          }
           const key = "claim:" + discovery.opportunityKey;
           const existing = await tx.get(key);
           if (existing) return { accepted: false, duplicate: true, claim: existing };
-          const claim = { ...discovery, submittedAt: new Date().toISOString(), status: "first_device_claim" };
+          const claim = { ...discovery, taskKey: body.taskKey, fencingToken: body.fencingToken,
+            submittedAt: new Date().toISOString(), status: "first_device_claim" };
           await tx.put(key, claim);
           return { accepted: true, duplicate: false, claim };
         });
