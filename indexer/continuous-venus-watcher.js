@@ -13,12 +13,20 @@ export function getScanRange(cursorBlock, safeBlock, maxRange = MAX_BLOCK_RANGE)
   const fromBlock = cursorBlock + 1;
   return { fromBlock, toBlock: Math.min(safeBlock, fromBlock + maxRange - 1) };
 }
+
+export function chunkAddresses(addresses, size = 10) {
+  if (!Array.isArray(addresses) || !Number.isSafeInteger(size) || size < 1) throw new Error("Invalid address chunk input");
+  const chunks = [];
+  for (let i = 0; i < addresses.length; i += size) chunks.push(addresses.slice(i, i + size));
+  return chunks;
+}
 const DEFAULT_RPCS = [
-  // Public endpoints with documented BNB support and event/log RPC coverage.
-  // Official BNB public dataseeds are excluded because eth_getLogs is disabled there.
-  "https://public.1rpc.io/bnb",
+  // 1RPC public quota was exhausted in live runs. Pocket is primary and accepts
+  // bounded address batches; OnFinality is an archive-capable fallback; PublicNode
+  // is a recent-log fallback. Official BNB dataseeds have eth_getLogs disabled.
   "https://bsc.api.pocket.network",
-  "https://bsc-rpc.blockreq.com/v1/rpc/public"
+  "https://bnb.api.onfinality.io/public",
+  "https://bsc-rpc.publicnode.com"
 ];
 const TOPIC_TO_EVENT = new Map([
   [EVENT_TOPICS.Mint.toLowerCase(), "Mint"],
@@ -233,14 +241,21 @@ export async function runWatchCycle(env) {
   let nextCursor = state.cursorBlock;
   if (fromBlock <= toBlock) {
     const topics = [[EVENT_TOPICS.Mint, EVENT_TOPICS.Redeem, EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow, EVENT_TOPICS.Transfer]];
-    const logs = await rpc(env, "eth_getLogs", [{
-      address: markets,
-      fromBlock: "0x" + fromBlock.toString(16),
-      toBlock: "0x" + toBlock.toString(16),
-      topics
-    }]);
-    discovered = decodeBorrowerEvents(logs, fromBlock, toBlock, markets);
-    logsReturned = logs.length;
+    const allLogs = [];
+    // Pocket's public gateway rejects address arrays larger than 10. Keep each
+    // request bounded and sequential to stay within the Worker subrequest budget.
+    for (const addressBatch of chunkAddresses(markets, 10)) {
+      const logs = await rpc(env, "eth_getLogs", [{
+        address: addressBatch,
+        fromBlock: "0x" + fromBlock.toString(16),
+        toBlock: "0x" + toBlock.toString(16),
+        topics
+      }]);
+      if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
+      allLogs.push(...logs);
+    }
+    discovered = decodeBorrowerEvents(allLogs, fromBlock, toBlock, markets);
+    logsReturned = allLogs.length;
     state.pending = mergePending(state.pending, discovered);
     state.tracked = mergeTracked(state.tracked, discovered);
     nextCursor = toBlock;
@@ -256,9 +271,9 @@ export async function runWatchCycle(env) {
   let shortfallChecks = 0;
   let rpcErrors = 0;
 
-  // New event participants are checked first; no more than four per cycle.
+  // New debt-event participants are checked first; no more than two per cycle.
   for (const item of state.pending) {
-    if (checked.size >= 4) {
+    if (checked.size >= 2) {
       nextPending.push(item);
       continue;
     }
@@ -283,10 +298,11 @@ export async function runWatchCycle(env) {
   }
 
   // Prioritize known shortfall accounts, then rotate through the wider active-borrower
-  // set so price-driven shortfalls can be detected even when an account emits no new event.
+  // set. The combined cap is seven health checks per cycle to reserve room for six
+  // market-log batches plus provider failover under the Free subrequest ceiling.
   let candidateRechecks = 0;
   for (const [address, item] of candidates) {
-    if (candidateRechecks >= 4) break;
+    if (candidateRechecks >= 2) break;
     if (checked.has(address)) continue;
     candidateRechecks++;
     checked.add(address);
@@ -307,7 +323,7 @@ export async function runWatchCycle(env) {
   if (state.tracked.length) {
     let cursor = state.recheckCursor % state.tracked.length;
     let visited = 0;
-    while (trackedRechecks < 4 && visited < state.tracked.length) {
+    while (trackedRechecks < 3 && visited < state.tracked.length) {
       const item = state.tracked[cursor];
       const address = item.address.toLowerCase();
       cursor = (cursor + 1) % state.tracked.length;
