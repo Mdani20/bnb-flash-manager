@@ -526,6 +526,25 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
+export function resolveDailyScheduledCycleLimit(env = {}) {
+  const configured = Number(env.DAILY_SCHEDULED_CYCLE_LIMIT ?? 12);
+  return Number.isInteger(configured) ? Math.max(1, Math.min(24, configured)) : 12;
+}
+
+async function reserveDailyScheduledCycleBudget(db, env = {}) {
+  const limit = resolveDailyScheduledCycleLimit(env);
+  const day = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const result = await db.prepare(
+    "INSERT INTO indexer_state(key,value,updated_at) VALUES('scheduled_cycle_budget',?,?) " +
+    "ON CONFLICT(key) DO UPDATE SET value=CASE " +
+    "WHEN substr(indexer_state.value,1,10)=? THEN ? || ':' || (CAST(substr(indexer_state.value,12) AS INTEGER)+1) " +
+    "ELSE ? || ':1' END, updated_at=excluded.updated_at " +
+    "WHERE substr(indexer_state.value,1,10)<>? OR CAST(substr(indexer_state.value,12) AS INTEGER) < ?"
+  ).bind(day + ":1", now, day, day, day, day, limit).run();
+  return Number(result?.meta?.changes || 0) > 0;
+}
+
 export function resolveHealthScanBatchSize(env = {}) {
   const configured = Number(env.HEALTH_SCAN_BATCH_SIZE ?? 10);
   return Number.isInteger(configured) ? Math.max(1, Math.min(25, configured)) : 10;
@@ -538,6 +557,14 @@ export async function runScheduledScanCycle(env, batchSize = null) {
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
   if (!leaseUntil) return { status: "already_running", execution: "disabled" };
   try {
+    const budgetReserved = await reserveDailyScheduledCycleBudget(env.DB, env);
+    if (!budgetReserved) {
+      return {
+        status: "daily_cycle_budget_exhausted",
+        dailyLimit: resolveDailyScheduledCycleLimit(env),
+        execution: "disabled"
+      };
+    }
     const indexing = await runOneChunk(env);
     const storedOffset = Math.max(0, Number(await getState(env.DB, "health_scan_offset") || 0));
     const readHealthPage = offset => env.DB.prepare(
