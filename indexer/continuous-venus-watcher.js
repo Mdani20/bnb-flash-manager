@@ -177,7 +177,7 @@ export async function rpc(env, method, params) {
         failures.push("HTTP " + response.status);
         // 401/403 can be endpoint-specific (egress policy or provider ACL).
         // Fail over to the next public endpoint instead of aborting the whole cycle.
-        if ([401, 403, 408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
+        if ([400, 401, 403, 408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
         throw new Error("RPC HTTP " + response.status);
       }
       const payload = await response.json();
@@ -191,7 +191,7 @@ export async function rpc(env, method, params) {
       return payload.result;
     } catch (error) {
       failures.push(String(error?.message || error).slice(0, 200));
-      if (/^RPC HTTP 4(?!08|25|29)/.test(String(error?.message || ""))) throw error;
+      if (/^RPC HTTP 4(?!00|08|25|29)/.test(String(error?.message || ""))) throw error;
     }
   }
   throw new Error("All public BNB RPC endpoints failed: " + failures.join(" | "));
