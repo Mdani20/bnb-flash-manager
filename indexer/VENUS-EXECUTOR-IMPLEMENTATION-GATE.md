@@ -97,3 +97,33 @@ Official reference: https://docs-v4.venus.io/technical-reference/reference-core-
 ## Current decision
 
 Do not write or deploy the Executor contract yet. First add a live compatibility verifier that records the active facet address/code hash, source verification result, vToken implementation/code hashes, and the 51-versus-50 market discrepancy. Only then implement against the proven ABI. All current screening and Telegram outputs remain non-verified and non-alertable.
+
+
+## 2026-12-24 draft executor implementation and validation update
+
+A draft implementation now exists in:
+- `contracts/VenusCoreFlashExecutor.sol`
+- `contracts/PancakeV2FlashSwapExecutor.sol`
+
+The current draft includes owner-configured profit recipients, incremental realized-profit transfer events, borrower collateral checks, caller/borrower restrictions, exact route endpoints, flash repayment checks, and residual-debt rejection on both the liquidation debt market and a distinct flash-loan source market. These are implementation changes, not deployment approval.
+
+### Automated validation observed on PR #175
+- Foundry executor unit/integration workflow passed: **31 tests passed, 0 failed** (12 Venus executor, 15 Pancake V2 integration, 4 Pancake repayment math).
+- Pinned BNB fork workflow passed: **2 tests passed, 0 failed** at block **139,735,702**.
+- The fork test deliberately writes the executor's `authorizedFlashLoan` mapping slot only inside the disposable local fork. This is a test fixture, **not evidence that a deployed executor is authorized on BNB mainnet**.
+- The historical Venus candidate did execute on the disposable fork and transfer incremental CAKE profit to the test recipient, but failed the net-profit gate:
+  - gross realized profit: **5,361,475,780,018,207 CAKE base units**;
+  - estimated gas cost: **239,747,242,452,845,413 CAKE base units**;
+  - 120% gas reserve: **287,696,690,943,414,496 CAKE base units**;
+  - net profit after reserve: **0**;
+  - simulated gas price: **100,000,000 wei**; calculated break-even gas price: **2,236,303 wei**.
+- The fork test asserts that this candidate remains rejected as not net-profitable. The second fork test verifies the Pancake V2 CAKE/WBNB pair and fee formula; it does not execute a full Pancake flash-swap liquidation on the fork.
+
+### Remaining hard gates
+1. Verify the exact live Venus Unitroller selector route, active FlashLoanFacet runtime/source, vToken implementations, Liquidator implementation, market configuration and treasury split at one common current block.
+2. Deploying a custom executor and verifying its actual on-chain `authorizedFlashLoan` entry (Venus path), or its deployed owner/operator, factory, router and token allowlists (Pancake path), remain uncompleted.
+3. Run a current-block fork simulation of the exact selected opportunity, including fresh slippage bounds, actual gas, pair/flash fees, and a strictly positive net-profit threshold. The historical candidate above is explicitly unprofitable.
+4. The live Preview indexer is not yet running scheduled cycles and lacks executor/caller/router/risk-limit configuration. Its D1 historical cursor is far behind the current watcher block; simply enabling its 10-block Cron would not provide timely coverage.
+5. The contributor settlement component currently writes a verified-profit ledger only; it does not send contributor payouts. The executor's configured profit recipient receives trade profit directly only after a real contract deployment and a successful on-chain trade.
+
+**Decision:** keep both executor paths and all live execution disabled. A passing mock suite and a local-fork simulation do not establish mainnet readiness or a profitable trade. Do not deploy, authorize, wire secrets, enable a signer, or broadcast until all gates above are independently passed and the user explicitly approves the live stage.
