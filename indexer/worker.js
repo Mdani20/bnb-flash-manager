@@ -644,6 +644,56 @@ export async function runScheduledScanCycle(env, batchSize = null) {
   }
 }
 
+export async function runFreshWatcherScreenCycle(env) {
+  const masterControl = await readMasterAutomationControl(env);
+  if (!masterControl.enabled) {
+    return { status: "paused_by_master_control", systemEnabled: false, execution: "disabled" };
+  }
+  if (!env.WATCHER_STATE || typeof env.WATCHER_STATE.get !== "function") {
+    return { status: "watcher_state_unavailable", systemEnabled: true, execution: "disabled" };
+  }
+  const state = await env.WATCHER_STATE.get("venus-readonly-watcher-v1", "json");
+  if (!state || state.version !== 1) {
+    return { status: "watcher_state_uninitialized", systemEnabled: true, execution: "disabled" };
+  }
+  const configuredLimit = Number(env.FRESH_WATCHER_SCAN_LIMIT || 10);
+  const limit = Number.isInteger(configuredLimit) ? Math.max(1, Math.min(20, configuredLimit)) : 10;
+  const { latest, safeBlock } = await getSafeBlock(env);
+  const health = await screenWatcherCandidateBatch({
+    rpc: (method, params) => rpc(env, method, params),
+    state,
+    blockNumber: safeBlock,
+    limit,
+    concurrency: 2,
+    nativeMarkets: nativeMarketsFromEnv(env)
+  });
+  const opportunities = health.shortfallCandidates.length
+    ? await runOpportunityScan(env, safeBlock, Math.min(health.shortfallCandidates.length, 10), health.shortfallCandidates)
+    : { status: "no_fresh_shortfall_candidates", checked: 0, execution: "disabled" };
+  const summary = {
+    status: "scheduled_fresh_watcher_screen",
+    latestBlock: latest,
+    evaluatedAtBlock: safeBlock,
+    health: {
+      candidatesRequested: health.candidatesRequested,
+      shortfallCount: health.shortfallCount,
+      healthyCount: health.healthyCount,
+      protocolErrors: health.protocolErrors,
+      scanErrors: health.scanErrors
+    },
+    opportunities: {
+      status: opportunities.status,
+      checked: opportunities.checked || 0,
+      persisted: opportunities.persisted || 0,
+      missing: opportunities.missing || []
+    },
+    execution: "disabled",
+    scannedAt: new Date().toISOString()
+  };
+  await env.WATCHER_STATE.put("venus-readonly-watcher-v1:screening", JSON.stringify(summary));
+  return summary;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -825,6 +875,6 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    await runScheduledScanCycle(env);
+    await runFreshWatcherScreenCycle(env);
   }
 };
