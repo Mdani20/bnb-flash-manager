@@ -12,6 +12,7 @@ import {
   verifyCoreFlashLoanExecutor
 } from "./venus-market-inspector.js";
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
+import { amountToUsdWad } from "./usd-valuation.mjs";
 
 const NATIVE_MARKETS = {
   [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
@@ -78,9 +79,11 @@ const reconciled = report.results.map(item => {
   if (item.healthStatus !== "shortfall") return item;
   if (!oraclePrices) return { ...item, balanceReconciliation: "unverified_oracle_unavailable" };
   const debtUsdWad = (item.debtPositions || []).reduce((sum, position) =>
-    sum + BigInt(position.borrowBalanceRaw) * BigInt(oraclePrices.prices[position.market.toLowerCase()] || "0") / WAD, 0n);
+    sum + amountToUsdWad(position.borrowBalanceRaw, position.underlyingDecimals,
+      oraclePrices.prices[position.market.toLowerCase()] || "0"), 0n);
   const collateralUsdWad = (item.collateralPositions || []).reduce((sum, position) =>
-    sum + BigInt(position.underlyingBalanceRaw) * BigInt(oraclePrices.prices[position.market.toLowerCase()] || "0") / WAD, 0n);
+    sum + amountToUsdWad(position.underlyingBalanceRaw, position.underlyingDecimals,
+      oraclePrices.prices[position.market.toLowerCase()] || "0"), 0n);
   const shortfall = BigInt(item.shortfallRaw);
   const balanced = debtUsdWad > 0n && collateralUsdWad > 0n && debtUsdWad >= shortfall;
   return {
@@ -116,15 +119,15 @@ if (priority.length) {
     const debts = lead.debtPositions
       .filter(position => BigInt(position.borrowBalanceRaw) > 0n)
       .sort((a, b) => {
-        const av = BigInt(a.borrowBalanceRaw) * priceOf(a.market) / WAD;
-        const bv = BigInt(b.borrowBalanceRaw) * priceOf(b.market) / WAD;
+        const av = amountToUsdWad(a.borrowBalanceRaw, a.underlyingDecimals, priceOf(a.market));
+        const bv = amountToUsdWad(b.borrowBalanceRaw, b.underlyingDecimals, priceOf(b.market));
         return bv > av ? 1 : bv < av ? -1 : 0;
       }).slice(0, 4);
     const collaterals = lead.collateralPositions
       .filter(position => BigInt(position.underlyingBalanceRaw) > 0n)
       .sort((a, b) => {
-        const av = BigInt(a.underlyingBalanceRaw) * priceOf(a.market) / WAD;
-        const bv = BigInt(b.underlyingBalanceRaw) * priceOf(b.market) / WAD;
+        const av = amountToUsdWad(a.underlyingBalanceRaw, a.underlyingDecimals, priceOf(a.market));
+        const bv = amountToUsdWad(b.underlyingBalanceRaw, b.underlyingDecimals, priceOf(b.market));
         return bv > av ? 1 : bv < av ? -1 : 0;
       }).slice(0, 9);
     const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
@@ -197,14 +200,14 @@ if (priority.length) {
           flashLoanLiquiditySufficient: typeof flashCash === "string" && BigInt(flashCash) >= repay,
           preGasAfterFlashFeeRaw: preGasAfterFlashFee?.toString() ?? null,
           preGasAfterFlashFeeUsdWad: preGasAfterFlashFee !== null
-            ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD).toString() : null,
+            ? amountToUsdWad(preGasAfterFlashFee, debt.underlyingDecimals, priceOf(debtMarket)).toString() : null,
           gasPriceWei: gasPriceWei.toString(),
           intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
           afterIntrinsicGasFloorUsdWad: preGasAfterFlashFee !== null
-            ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD - intrinsicGasFloorUsdWad).toString() : null,
+            ? (amountToUsdWad(preGasAfterFlashFee, debt.underlyingDecimals, priceOf(debtMarket)) - intrinsicGasFloorUsdWad).toString() : null,
           maximumAffordableGasUnits: preGasAfterFlashFee !== null && gasPriceWei > 0n && bnbOraclePriceWad > 0n
-            ? ((preGasAfterFlashFee * priceOf(debtMarket) * WAD) /
-              (WAD * gasPriceWei * bnbOraclePriceWad / WAD)).toString() : null,
+            ? ((amountToUsdWad(preGasAfterFlashFee, debt.underlyingDecimals, priceOf(debtMarket)) * WAD) /
+              (gasPriceWei * bnbOraclePriceWad)).toString() : null,
           intrinsicGasFloorOnly: true,
           executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
           executorAuthorization: "not_verified_without_project_executor_address",
