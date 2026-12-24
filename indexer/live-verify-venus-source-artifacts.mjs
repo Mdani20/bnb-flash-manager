@@ -89,8 +89,8 @@ console.log(JSON.stringify({
   artifacts: results,
   limitations: [
     "A matching official deployedBytecode artifact hash is strong runtime-to-artifact evidence, but this script does not independently rebuild Solidity source.",
-    "Liquidator exposes Solidity immutable state; its raw artifact hash is not comparable to deployed runtime until immutable references are linked using compiler reference offsets and verified constructor/getter values.",
-    "The Liquidator immutable-linking status is unresolved, not a runtime match and not proof of a source mismatch.",
+    "This generic comparator deliberately reports the raw Liquidator artifact as requiring immutable linking; the dedicated live-verify-venus-liquidator-immutable-runtime.mjs performs the compiler rebuild, getter reads and byte-for-byte linked runtime comparison.",
+    "Do not interpret the raw-only Liquidator status as unresolved overall when the dedicated immutable-linked verifier has completed successfully for its own pinned block.",
     "MarketFacet runtime now matches the pinned official v10.4.0 deployedBytecode artifact at the captured block.",
     "No result proves project Executor authorization, liquidation eligibility, transaction gas, or net profitability."
   ]
