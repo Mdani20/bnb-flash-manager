@@ -5,7 +5,7 @@ const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
-const MAX_BLOCK_RANGE = 360;
+const MAX_BLOCK_RANGE = 900;
 
 export function getScanRange(cursorBlock, safeBlock, maxRange = MAX_BLOCK_RANGE) {
   if (!Number.isSafeInteger(cursorBlock) || !Number.isSafeInteger(safeBlock) ||
@@ -171,10 +171,16 @@ function mergeTracked(existing, discovered) {
   for (const item of discovered) {
     const key = item.address.toLowerCase();
     const previous = map.get(key);
-    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+    if (!previous) {
+      map.set(key, item);
+    } else if (item.lastEventBlock >= previous.lastEventBlock) {
+      const lastEventName = eventPriority(item.lastEventName) > eventPriority(previous.lastEventName)
+        ? item.lastEventName : previous.lastEventName;
+      map.set(key, { ...item, lastEventName });
+    }
   }
   return [...map.values()]
-    .sort((a, b) => b.lastEventBlock - a.lastEventBlock)
+    .sort((a, b) => eventPriority(b.lastEventName) - eventPriority(a.lastEventName) || b.lastEventBlock - a.lastEventBlock)
     .slice(0, 1000);
 }
 
@@ -234,6 +240,14 @@ export async function runWatchCycle(env) {
   if (!Array.isArray(markets) || markets.length < 1 || markets.length > 100) {
     throw new Error("Comptroller returned an invalid Core market set; cursor was not advanced.");
   }
+  const marketSet = new Set(markets);
+  // Remove legacy queue/track entries that are market contracts, not borrower accounts.
+  state.pending = state.pending.filter(item =>
+    !marketSet.has(String(item.address).toLowerCase()) &&
+    ["Borrow", "RepayBorrow"].includes(item.lastEventName)
+  );
+  state.tracked = state.tracked.filter(item => !marketSet.has(String(item.address).toLowerCase()));
+  state.candidates = state.candidates.filter(item => !marketSet.has(String(item.address).toLowerCase()));
 
   const { fromBlock, toBlock } = getScanRange(state.cursorBlock, safeBlock);
   let discovered = [];
@@ -256,7 +270,7 @@ export async function runWatchCycle(env) {
     }
     discovered = decodeBorrowerEvents(allLogs, fromBlock, toBlock, markets);
     logsReturned = allLogs.length;
-    state.pending = mergePending(state.pending, discovered);
+    state.pending = mergePending(state.pending, discovered.filter(item => ["Borrow", "RepayBorrow"].includes(item.lastEventName)));
     state.tracked = mergeTracked(state.tracked, discovered);
     nextCursor = toBlock;
   }
