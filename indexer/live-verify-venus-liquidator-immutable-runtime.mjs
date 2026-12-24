@@ -68,8 +68,8 @@ const input = {
   settings: {
     ...compilerSettings,
     outputSelection: {
-      "*": {
-        "*": ["evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"],
+      "contracts/Liquidator/Liquidator.sol": {
+        "Liquidator": ["evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"],
         "": ["ast"]
       }
     }
@@ -85,8 +85,16 @@ const compiled = spawnSync("npx", ["--yes", "solc@0.8.25", "--standard-json"], {
 if (compiled.error) throw compiled.error;
 if (compiled.status !== 0) throw new Error("Solidity compiler exited " + compiled.status + ": " + compiled.stderr);
 const jsonStart = compiled.stdout.indexOf("{");
-if (jsonStart < 0) throw new Error("solc did not return standard JSON: " + compiled.stdout.slice(0, 1000));
-const output = JSON.parse(compiled.stdout.slice(jsonStart));
+const jsonEnd = compiled.stdout.lastIndexOf("}");
+if (jsonStart < 0 || jsonEnd < jsonStart) {
+  throw new Error("solc did not return standard JSON. stdout=" + compiled.stdout.slice(0, 500) + " stderr=" + compiled.stderr.slice(0, 500));
+}
+let output;
+try {
+  output = JSON.parse(compiled.stdout.slice(jsonStart, jsonEnd + 1));
+} catch (error) {
+  throw new Error("Could not parse solc standard JSON output: " + String(error) + "; stdout prefix=" + compiled.stdout.slice(0, 300));
+}
 const errors = (output.errors || []).filter(item => item.severity === "error");
 if (errors.length) throw new Error("Solidity compilation failed: " + errors.map(item => item.formattedMessage).join("\n"));
 const sourcePath = metadata.settings.compilationTarget["contracts/Liquidator/Liquidator.sol"];
@@ -97,7 +105,9 @@ if (!contract?.evm?.deployedBytecode?.object || !contract.evm.deployedBytecode.i
 const unlinked = "0x" + contract.evm.deployedBytecode.object;
 const artifactUnlinked = artifact.deployedBytecode.toLowerCase();
 const compilerArtifactMatch = unlinked.toLowerCase() === artifactUnlinked;
-const sourceAsts = Object.values(output.sources || {}).map(source => source.ast).filter(Boolean);
+const targetAst = output.sources?.["contracts/Liquidator/Liquidator.sol"]?.ast;
+if (!targetAst) throw new Error("Compiler output lacks the Liquidator source AST");
+const sourceAsts = [targetAst];
 const linkedRuntime = linkImmutableRuntime({
   bytecode: unlinked,
   immutableReferences: contract.evm.deployedBytecode.immutableReferences,
