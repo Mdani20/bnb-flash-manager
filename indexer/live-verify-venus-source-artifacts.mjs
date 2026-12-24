@@ -52,9 +52,24 @@ const artifacts = [
 
 async function loadArtifact({ sourceCommit, path }) {
   const url = "https://raw.githubusercontent.com/VenusProtocol/venus-protocol/" + sourceCommit + "/" + path;
-  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
-  if (!response.ok) throw new Error("Could not fetch pinned Venus artifact " + path + ": HTTP " + response.status);
-  return JSON.parse(await response.text());
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) {
+        const error = new Error("Could not fetch pinned Venus artifact " + path + ": HTTP " + response.status);
+        if (response.status < 500 && response.status !== 429) throw error;
+        lastError = error;
+      } else {
+        return JSON.parse(await response.text());
+      }
+    } catch (error) {
+      lastError = error;
+      if (!/HTTP (429|500|502|503|504)|timeout|fetch failed/i.test(String(error))) throw error;
+    }
+    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * (2 ** attempt)));
+  }
+  throw lastError || new Error("Could not fetch pinned Venus artifact " + path);
 }
 
 const results = [];
