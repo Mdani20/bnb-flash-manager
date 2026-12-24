@@ -9,7 +9,9 @@ on:
       - "indexer/contributor-attribution.mjs"
       - "indexer/contributor-attribution.test.mjs"
       - "indexer/contributor-coordinator.mjs"
-      - "indexer/contributor-coordinator.test.mjs"
+      - "indexer/contributor-coordinator.test.mjs indexer/contributor-settlement-verifier.test.mjs"
+      - "indexer/contributor-settlement-verifier.mjs"
+      - "indexer/contributor-settlement-verifier.test.mjs"
       - "indexer/worker.js"
       - ".github/workflows/contributor-security-tests.yml"
 
@@ -29,6 +31,7 @@ jobs:
         run: |
           node --check indexer/contributor-attribution.mjs
           node --check indexer/contributor-coordinator.mjs
+          node --check indexer/contributor-settlement-verifier.mjs
           node --experimental-default-type=module --check indexer/worker.js
       - name: Contributor unit tests
         run: node --experimental-default-type=module --test indexer/contributor-attribution.test.mjs indexer/contributor-coordinator.test.mjs
