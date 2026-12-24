@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readMasterAutomationControl } from "./worker.js";
 
-test("master control defaults on only when the shared KV binding is present", async () => {
+test("master control defaults OFF until explicitly enabled in shared KV", async () => {
   const result = await readMasterAutomationControl({
     WATCHER_STATE: { async get() { return null; } }
   });
-  assert.equal(result.enabled, true);
-  assert.equal(result.status, "default-on");
+  assert.equal(result.enabled, false);
+  assert.equal(result.status, "default-off");
 });
 
 test("master control pauses opportunity scans when the mobile switch is off", async () => {
