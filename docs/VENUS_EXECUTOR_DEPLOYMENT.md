@@ -147,7 +147,7 @@ Exact matches:
 - VBep20Delegate artifact Keccak-256 and live Keccak-256: `0x07be7d50696863d816c35478f99af270669c02c9c76be536a19682b4f02d3192`.
 
 Liquidator discrepancy:
-- Official v10.4.0 artifact at the same implementation address and byte length has Keccak-256 `0x938ed8e4f643abb78828ed3387186feab8dd94d16ed1e743016956a5387ae7fa`.
+- Official v10.4.0 artifact at the same implementation address and byte length has Keccak-256 `0x4ba7893bf289cb8406b83d7b0d95352547bc972f98c113144664986ef6902a85`.
 - Live runtime at block 141290840 has Keccak-256 `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`.
 - Matching address and byte length do not override the hash mismatch. The exact deployed Liquidator source/artifact revision must be identified before treating it as source-verified.
 
@@ -164,3 +164,20 @@ The runtime fingerprint script was also extended to resolve and fingerprint the 
 - Project Executor deployment/authorization, exact fork transaction gas and positive net profit remain unverified.
 
 This work is read-only. No deployment, transaction signing/broadcast, Production Worker/D1 mutation, or PR merge occurred.
+
+
+### Delegate implementation compatibility cross-check
+
+The manual per-market audit at block **141291810** can be grouped by the active delegate implementation:
+
+| Active implementation | Markets | Flash-loan getter result | Source/compatibility evidence |
+|---|---:|---|---|
+| `0xcdfea50f7ceccb24fe804657db8e6c93b689941e` | 33 enabled + 9 disabled | Readable | Exact runtime match to official v10.3.0 artifact at block 141290840 |
+| `0xb25b57599ba969c4829699f7e4fc4076d14745e1` | 8 enabled | Readable | BscScan marks source as Exact Match; Solidity 0.8.25, optimizer 200, Cancun. Venus docs caution that this source differs from the v10.3.0 candidate artifact in flash-loan interest-accrual/accounting changes. Use its own verified source, not the generic v10.3.0 artifact. |
+| `0x33d17f1e6107cd4d711b56eb0094bf39a471a8b5` | 1 enabled | Readable | BscScan marks source as Exact Match; Solidity 0.8.25, optimizer 200, Cancun. The historical repository artifact is not a matching runtime artifact, so retain the explorer-verified source as the reference until a matching official Git artifact/rebuild is found. |
+| `0xf9f48874050264664bf3d383c7289a0a5bd98896` | 1 unreadable (vCAN) | Getter read error | BscScan lists verified legacy VBep20Delegate source compiled with Solidity 0.5.17; its published ABI has no flash-loan functions. Do not treat this market as flash-loan compatible. |
+| `0xa43845cc2c0f74dace13f4adebdcc178eba49980` | 2 unreadable (vUST, vLUNA) | Getter read error | Exact source revision/runtime equivalence remains unresolved. |
+
+The per-market report therefore shows that the **42 enabled markets** are on the three delegate implementations with readable flash-loan configuration (33 + 8 + 1). The nine disabled markets are all on `0xcdfea...`; the three unreadable markets remain blocked. This does not imply all 42 markets are suitable for a given trade: cash, fee, global pause, initiator authorization, liquidation constraints, route output and net profit must still be checked for each transaction.
+
+Explorer evidence is supporting source-verification context, not a substitute for the project's own reproducible build and pinned-block checks. In particular, Venus's version map explicitly warns that the `0xb25b...` candidate source differs from the v10.3.0 source in flash-loan accounting. See the official Venus version map and BscScan source records before selecting a market ABI.
