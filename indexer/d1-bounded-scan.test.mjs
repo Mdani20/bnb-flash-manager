@@ -12,6 +12,7 @@ test("scheduled scan paths use bounded candidate pages instead of full-table cou
   assert.doesNotMatch(opportunity, /COUNT\s*\(\s*\*\s*\)/i);
   assert.doesNotMatch(scheduled, /COUNT\s*\(\s*\*\s*\)/i);
   assert.match(opportunity, /LIMIT \? OFFSET \?/);
+  assert.doesNotMatch(opportunity, /candidateWindow:\s*\{\s*total\s*,/);
   assert.match(scheduled, /LIMIT \? OFFSET \?/);
   assert.match(scheduled, /healthCandidates\.length < batchSize \? 0/);
 });
