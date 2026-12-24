@@ -69,6 +69,7 @@ const version = metadata.compiler?.version || "";
 if (!version.startsWith("0.8.25+")) throw new Error("Unexpected pinned compiler version: " + version);
 const settings = { ...metadata.settings };
 delete settings.compilationTarget;
+delete settings.outputSelection;
 const input = {
   language: metadata.language || "Solidity",
   sources,
