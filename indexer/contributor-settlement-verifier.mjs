@@ -53,7 +53,7 @@ async function readUsdFeed(rpcUrl,feed,blockTag,blockTimestamp,maxAge){
   }
   return {answer,decimals,updatedAt};
 }
-async function calculateGasCostInProfitToken({rpcUrl,profitToken,gasCostWei,blockNumber,blockTimestamp,bnbUsdFeed,profitTokenUsdFeeds,maxOracleAgeSeconds=3600}){
+export async function calculateGasCostInProfitToken({rpcUrl,profitToken,gasCostWei,blockNumber,blockTimestamp,bnbUsdFeed,profitTokenUsdFeeds,maxOracleAgeSeconds=3600}){
   const WBNB="0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
   if(profitToken===WBNB)return gasCostWei;
   const tokenFeed=profitTokenUsdFeeds?.[profitToken];
