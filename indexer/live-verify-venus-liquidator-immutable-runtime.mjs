@@ -61,11 +61,12 @@ const sources = Object.fromEntries(Object.entries(metadata.sources).map(([path, 
   if (typeof source.content !== "string") throw new Error("Missing literal source content for " + path);
   return [path, { content: source.content }];
 }));
+const { compilationTarget: _compilationTarget, ...compilerSettings } = metadata.settings;
 const input = {
   language: metadata.language,
   sources,
   settings: {
-    ...metadata.settings,
+    ...compilerSettings,
     outputSelection: {
       "*": {
         "*": ["evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"],
