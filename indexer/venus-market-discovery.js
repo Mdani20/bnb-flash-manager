@@ -89,5 +89,14 @@ export async function getCoreMarketsFromComptroller({ rpc, db, comptroller, bloc
     }
   });
   await Promise.all(workers);
+  const changedMarkets = result.filter(({ address, symbol }) => cache.get(address) !== symbol);
+  // Preserve the public array shape for existing callers/tests while exposing
+  // only rows that actually need an indexed_markets upsert.
+  Object.defineProperty(result, "changedMarkets", {
+    value: changedMarkets,
+    enumerable: false,
+    configurable: false,
+    writable: false
+  });
   return result;
 }
