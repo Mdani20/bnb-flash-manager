@@ -1,4 +1,4 @@
-name: Read-only live Venus watcher candidate profit scan
+name: Read-only live Venus watcher candidate profit scan batch 1
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 20
     env:
       BSC_RPC_URLS: https://bsc.api.pocket.network,https://bnb.api.onfinality.io/public,https://bsc-rpc.publicnode.com
-      VENUS_CANDIDATES_JSON: '["0x4a65994cc5ec2b2c83f05ebbfd452d122b3dfe2c","0x186c39ed0971ceb42d7d352ab36e5490808023d6","0x1ee62a12c5c16ba579783ba428c9170310847469","0xfb0185541e3cde8da1bcfb806d201085933c51e6","0xa91d8eeb96a26d5d61f865656b6bb8518db3381c","0xd94506d02e485b25f59bc4a482054244f5492ddf","0xf182b376d3b44d6b904eddecdd7e019ffbb26b15","0x9400f8ad57e9e0f352345935d6d3175975eb1d9f","0x4b3d64e6a6120cec17a3f3fa112c2c56fe4c2742","0xc9e6ced9589363f8dc5695be2c79ab4ddaecc94b","0xcfb9bef5f7b748ac72311f057f3a888bc73334d9","0x2a163faea1eb3d9028c3bfd8f65ddb5c69ccce6f","0x985b4f8899db5e8f74ce29226d22b7820de96769","0x9df8c7be5dce3de14e39cda4bc0e736ff6fcc130","0x8cb6e23288a1d353a74ddde509cbc100236f19e9","0x8a680f77a5367fa7cd33a02f51896cb1d55159c3","0x26600d89de73936da8a60135799f664bd07420d3","0x8d0f82592e04a61c1c87831c6a014a626de552b1","0x033990415282b034d123bd5ce3984f1fa7cc0654","0x3c6079e83a318a45661152241269ede5942561e9","0x1eceac7ea0fffc373a88882aa3f4dad06d9459c0","0xb8e50fb14083a40ed84ad7c31c941661126f50d1","0x7d51507bc2db4928b41158b9b5cf640f3361baba","0xbae7b4eeaae71f6fd1dfd8ac9d4f8681bde849c9","0x8123cafca48b37e0f4936b2388d6b8a29f8f0da5"]'
+      VENUS_CANDIDATES_JSON: '["0xa317427832637b96783cd8c202a1895e91bfbfd1","0xa91d8eeb96a26d5d61f865656b6bb8518db3381c","0x4a65994cc5ec2b2c83f05ebbfd452d122b3dfe2c","0x186c39ed0971ceb42d7d352ab36e5490808023d6","0x1ee62a12c5c16ba579783ba428c9170310847469","0xfb0185541e3cde8da1bcfb806d201085933c51e6","0xd94506d02e485b25f59bc4a482054244f5492ddf","0xc9e6ced9589363f8dc5695be2c79ab4ddaecc94b","0x9400f8ad57e9e0f352345935d6d3175975eb1d9f","0xcfb9bef5f7b748ac72311f057f3a888bc73334d9","0xdb3543a0e2a1f5f37301e95c0634b8c62b45489f","0x7d51507bc2db4928b41158b9b5cf640f3361baba","0x1f7d3ac9950376f49d010802e0d5bd0d274b6ebd","0x8cb6e23288a1d353a74ddde509cbc100236f19e9","0x4b3d64e6a6120cec17a3f3fa112c2c56fe4c2742","0xf182b376d3b44d6b904eddecdd7e019ffbb26b15","0x2a163faea1eb3d9028c3bfd8f65ddb5c69ccce6f","0x985b4f8899db5e8f74ce29226d22b7820de96769","0x9df8c7be5dce3de14e39cda4bc0e736ff6fcc130","0x8a680f77a5367fa7cd33a02f51896cb1d55159c3","0x26600d89de73936da8a60135799f664bd07420d3","0x8d0f82592e04a61c1c87831c6a014a626de552b1","0x033990415282b034d123bd5ce3984f1fa7cc0654","0x3c6079e83a318a45661152241269ede5942561e9","0x1eceac7ea0fffc373a88882aa3f4dad06d9459c0"]'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,6 +37,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: venus-live-profit-screen
+          name: venus-live-profit-screen-batch-1
           path: venus-profit-screen.json
           if-no-files-found: ignore
