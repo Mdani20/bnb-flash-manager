@@ -67,3 +67,25 @@ The Venus Protocol documentation's BNB Core version map distinguishes the instal
 Source references: Venus Protocol commit `46afc66b1dbd61a707d0a3492b3ec21bf90fc17a` for `FlashLoanFacet.sol` and `IFlashLoanReceiver.sol`; Venus Protocol `v10.4.0` for `MarketFacet.sol` and `Liquidator.sol`. Venus documentation explicitly warns that its published candidate FlashLoanFacet artifact is not proof of current routing/runtime and that the vToken delegate source has later accounting differences.
 
 **Result: reviewed source-level ABI shapes are compatible. Runtime compatibility is still UNVERIFIED.** The live check at block 141273333 found selector `0x5544ed9c` routed to `0xac54a4d148690b7fda22b1d29c4439acbf668fb2`, but no runtime bytecode hash was captured for that facet, active vToken delegate(s), or Liquidator and compared to reproducible builds from the exact deployed source revision. The Venus documentation also warns that the candidate FlashLoanFacet address `0x7F00af2f30a55e79311392C98fBBfA629D19b3A5` is candidate-build evidence, not proof of current routing. The prior live checks were at nearby but different blocks, not one common pinned block. No project Executor address exists, so its `authorizedFlashLoan` entry remains untestable before deployment. Do not deploy or broadcast on the strength of this source-level review alone.
+
+
+## Pinned-block runtime fingerprint capture — added 2026-12-24
+
+The read-only workflow now has an additional manual-dispatch step, `live-verify-venus-runtime.mjs`. It selects one finalized-offset BNB block and captures Ethereum Keccak-256 hashes and byte lengths for:
+
+- Unitroller proxy and its current `comptrollerImplementation` from storage slot 2;
+- the currently routed `executeFlashLoan` facet;
+- Liquidator proxy and its EIP-1967 implementation;
+- each discovered Core market proxy and, where `implementation()` is exposed, its active VBep20 delegate; repeated delegate addresses are deduplicated in the summary.
+
+The script uses only `eth_chainId`, `eth_blockNumber`, `eth_getCode`, `eth_getStorageAt`, and `eth_call`. It never signs, broadcasts, or submits transactions. VBNB is classified as a standalone market when its delegate getter is unavailable; other unresolved market implementations are explicitly reported.
+
+**Interpretation:** these are live runtime fingerprints, not verified source matches. A subsequent reproducible build must use the exact Venus source revision, compiler version, optimizer settings, metadata settings, libraries and constructor/immutable context before comparing the resulting runtime bytecode. The Venus documentation identifies the candidate FlashLoanFacet and VBep20Delegate artifacts as historical candidates, not proof of current deployment. Runtime fingerprint capture alone does not clear the deployment gate.
+
+Manual run command (workflow dispatch on this Draft branch):
+
+```sh
+node --experimental-default-type=module indexer/live-verify-venus-runtime.mjs
+```
+
+The CI workflow runs the fingerprint helper unit tests on pull requests; the live RPC capture runs only on explicit workflow dispatch.
