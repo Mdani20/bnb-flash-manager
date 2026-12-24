@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate report checks all debt and collateral market combinations for the lead borrower.
+# Candidate report checks the full debt-collateral matrix and compares margin with live gas floor.
 
 on:
   workflow_dispatch:
