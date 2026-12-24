@@ -94,7 +94,8 @@ function accountFromLog(log, eventName) {
 }
 
 async function persistLogs(db, logs, marketMap) {
-  const operations = [];
+  const eventOperations = [];
+  const accountUpdates = new Map();
   for (const log of logs) {
     const market = String(log.address || "").toLowerCase();
     const symbol = marketMap.get(market);
@@ -110,37 +111,52 @@ async function persistLogs(db, logs, marketMap) {
     const txHash = String(log.transactionHash).toLowerCase();
     const logIndex = Number(BigInt(log.logIndex));
     if (eventAccount) {
-      operations.push({
-        kind: "event",
+      eventOperations.push({
+        account: eventAccount,
         statement: db.prepare(
           "INSERT OR IGNORE INTO indexed_events(tx_hash,log_index,block_number,market_address,market_symbol,event_name,account_address) VALUES(?,?,?,?,?,?,?)"
         ).bind(txHash, logIndex, blockNumber, market, symbol, eventName, eventAccount)
       });
     }
-    for (const account of participants) {
-      operations.push({
-        kind: "account",
-        statement: db.prepare(
-          "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
-          "VALUES(?,?,?,(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)) " +
-          "ON CONFLICT(address) DO UPDATE SET first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
-          "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
-          "event_count=(SELECT COUNT(*) FROM indexed_events WHERE account_address=?)"
-        ).bind(account, blockNumber, blockNumber, account, account)
-      });
+    for (const account of new Set([...participants, ...(eventAccount ? [eventAccount] : [])])) {
+      const current = accountUpdates.get(account) || {
+        firstSeenBlock: blockNumber,
+        lastSeenBlock: blockNumber,
+        eventCountDelta: 0
+      };
+      current.firstSeenBlock = Math.min(current.firstSeenBlock, blockNumber);
+      current.lastSeenBlock = Math.max(current.lastSeenBlock, blockNumber);
+      accountUpdates.set(account, current);
     }
   }
+
   let eventsSaved = 0;
-  let accountsTouched = 0;
-  // Keep D1 batches bounded; event and participant writes are idempotent.
-  for (let i = 0; i < operations.length; i += 80) {
-    const batch = operations.slice(i, i + 80);
+  // Insert idempotent event rows first. Only newly inserted rows increment
+  // event_count, avoiding repeated full-history COUNT(*) subqueries.
+  for (let i = 0; i < eventOperations.length; i += 80) {
+    const batch = eventOperations.slice(i, i + 80);
     const results = await db.batch(batch.map(item => item.statement));
     for (let j = 0; j < results.length; j++) {
       if (Number(results[j]?.meta?.changes || 0) <= 0) continue;
-      if (batch[j].kind === "event") eventsSaved++;
-      else accountsTouched++;
+      eventsSaved++;
+      const update = accountUpdates.get(batch[j].account);
+      if (update) update.eventCountDelta++;
     }
+  }
+
+  const accountOperations = [...accountUpdates.entries()].map(([account, update]) => db.prepare(
+    "INSERT INTO indexed_accounts(address,first_seen_block,last_seen_block,event_count) " +
+    "VALUES(?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
+    "first_seen_block=MIN(first_seen_block,excluded.first_seen_block), " +
+    "last_seen_block=MAX(last_seen_block,excluded.last_seen_block), " +
+    "event_count=indexed_accounts.event_count+excluded.event_count"
+  ).bind(account, update.firstSeenBlock, update.lastSeenBlock, update.eventCountDelta));
+
+  let accountsTouched = 0;
+  for (let i = 0; i < accountOperations.length; i += 80) {
+    const results = await db.batch(accountOperations.slice(i, i + 80));
+    accountsTouched += results.reduce((sum, result) =>
+      sum + (Number(result?.meta?.changes || 0) > 0 ? 1 : 0), 0);
   }
   return { eventsSaved, accountsTouched };
 }
