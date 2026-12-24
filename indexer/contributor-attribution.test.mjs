@@ -30,7 +30,7 @@ test("only device-originated pinned-block discovery records qualify for attribut
   assert.equal(record.submittedAt, null);
   assert.equal(record.deviceId, "device_123456");
   assert.throws(() => validateDeviceDiscovery({ ...record, source: "cloud" }), /device-originated/);
-  assert.throws(() => validateDeviceDiscovery({ ...record, blockNumber: 0 }), /blockNumber/);
+  assert.throws(() => validateDeviceDiscovery({ ...record, source: "device", blockNumber: 0 }), /blockNumber/);
 });
 
 test("settlement allocates only realized net profit to the discovering device", () => {
