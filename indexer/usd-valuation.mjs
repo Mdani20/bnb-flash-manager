@@ -9,7 +9,7 @@ export function amountToUsdWad(amountRaw, tokenDecimals, priceUsdWad) {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > MAX_TOKEN_DECIMALS) {
     throw new RangeError("tokenDecimals must be an integer from 0 to 36");
   }
-  if (amount < 0n || price < 0n) throw new RangeError("amount and price must be non-negative");
+  if (price < 0n) throw new RangeError("price must be non-negative");
   return amount * price / (10n ** BigInt(decimals));
 }
 
