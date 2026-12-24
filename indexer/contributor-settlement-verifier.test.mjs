@@ -9,6 +9,7 @@ const exec = addr("a"), caller = addr("b"), borrower = addr("1");
 const debtMarket = addr("2"), collateralMarket = addr("3"), recipient = addr("4");
 const token = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
 const txHash = "0x" + "9".repeat(64);
+const runtimeHash = "0x" + "8".repeat(64);
 
 test("Keccak uses Ethereum Keccak-256, not NIST SHA3", () => {
   assert.equal(keccak256("Transfer(address,address,uint256)"),
@@ -37,12 +38,15 @@ test("receipt verification reconciles executor events, ERC20 transfer, confirmat
     else if(req.method==="eth_getTransactionByHash")result=tx;
     else if(req.method==="eth_chainId")result="0x38";
     else if(req.method==="eth_blockNumber")result="0x78";
+    else if(req.method==="eth_getCode")result="0x6000";
+    else if(req.method==="web3_sha3")result=runtimeHash;
+    else if(req.method==="eth_call")result=topicAddress(token);
     else throw new Error("unexpected rpc method "+req.method);
     return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200,headers:{"content-type":"application/json"}});
   };
   try {
     const verified=await verifyRealizedContributorTrade({
-      rpcUrl:"https://rpc.example",txHash,executor:exec,caller,
+      rpcUrl:"https://rpc.example",txHash,executor:exec,caller,expectedRuntimeCodeHash:runtimeHash,
       claim:{borrower,debtMarket,collateralMarket,profitRecipient:recipient},minConfirmations:12
     });
     assert.equal(verified.confirmations,21);
