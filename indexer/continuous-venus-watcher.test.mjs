@@ -160,3 +160,19 @@ test("fails over after an endpoint-specific HTTP 400 response", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("does not enqueue vToken market contracts as borrower accounts", () => {
+  const market = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const user = "0x1111111111111111111111111111111111111111";
+  const log = {
+    address: market,
+    topics: [EVENT_TOPICS.Transfer, "0x" + addressWord(market), "0x" + addressWord(user)],
+    data: "0x" + word(1),
+    blockNumber: "0x64",
+    transactionHash: "0x" + "8".repeat(64),
+    logIndex: "0x0"
+  };
+  assert.deepEqual(decodeBorrowerEvents([log], 100, 100, [market]), [
+    { address: user, lastEventBlock: 100, lastEventName: "Transfer" }
+  ]);
+});
