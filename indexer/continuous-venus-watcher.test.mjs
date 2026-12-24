@@ -57,6 +57,41 @@ test("discovers Borrow and RepayBorrow borrowers and deduplicates by address", (
   ]);
 });
 
+test("tracks Mint, Redeem and both sides of VToken transfers", () => {
+  const from = "0x1111111111111111111111111111111111111111";
+  const to = "0x2222222222222222222222222222222222222222";
+  const zero = "0x0000000000000000000000000000000000000000";
+  const market = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const logs = [
+    {
+      address: market, topics: [EVENT_TOPICS.Mint],
+      data: "0x" + addressWord(from) + word(10) + word(20),
+      blockNumber: "0x64", transactionHash: "0x" + "4".repeat(64), logIndex: "0x0"
+    },
+    {
+      address: market, topics: [EVENT_TOPICS.Redeem],
+      data: "0x" + addressWord(to) + word(10) + word(20),
+      blockNumber: "0x65", transactionHash: "0x" + "5".repeat(64), logIndex: "0x0"
+    },
+    {
+      address: market,
+      topics: [EVENT_TOPICS.Transfer, "0x" + addressWord(from), "0x" + addressWord(to)],
+      data: "0x" + word(10),
+      blockNumber: "0x66", transactionHash: "0x" + "6".repeat(64), logIndex: "0x0"
+    },
+    {
+      address: market,
+      topics: [EVENT_TOPICS.Transfer, "0x" + addressWord(zero), "0x" + addressWord(to)],
+      data: "0x" + word(10),
+      blockNumber: "0x67", transactionHash: "0x" + "7".repeat(64), logIndex: "0x0"
+    }
+  ];
+  assert.deepEqual(decodeBorrowerEvents(logs, 100, 103), [
+    { address: from, lastEventBlock: 102, lastEventName: "Transfer" },
+    { address: to, lastEventBlock: 103, lastEventName: "Transfer" }
+  ]);
+});
+
 test("refuses logs outside the requested range", () => {
   const borrower = "0x1111111111111111111111111111111111111111";
   const log = {
