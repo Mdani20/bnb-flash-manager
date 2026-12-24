@@ -54,3 +54,17 @@ Observed evidence (the individual checks pinned nearby but not identical blocks)
 These observations do **not** establish authorization for this project's custom Executor. No custom Executor address exists yet, and its own `authorizedFlashLoan` mapping entry cannot be verified until a deployed address is available. The BStockLiquidator authorization is specific to the Venus-owned BStockLiquidator and must not be transferred by inference to this project.
 
 The next gates remain unchanged: match active deployed facet/vToken/Liquidator runtime and exact source/ABI; deploy only after independent review and explicit approval; then verify the exact custom Executor address authorization, caller/operator policy, borrower allowlist, and a pinned-fork transaction with exact gas and strictly positive net profit.
+
+
+## Source-level ABI compatibility review — 2026-12-24
+
+Read-only comparison against the official Venus Protocol source repository:
+
+- **FlashLoanFacet:** the official `executeFlashLoan(address payable,address payable,VToken[],uint256[],bytes)` interface matches the Executor's Unitroller call at the ABI level. The facet checks `authorizedFlashLoan[msg.sender]`; because the Executor calls the Unitroller itself, the project Executor—not its owner wallet or the receiver address—must be authorized.
+- **Callback:** the official `IFlashLoanReceiver.executeOperation(VToken[],uint256[],uint256[],address,address,bytes)` callback matches the Executor's callback parameter order and return shape `(bool,uint256[])`. The source passes `msg.sender` as `initiator`, consistent with the Executor requiring itself as initiator.
+- **Borrower-aware seize quote:** the official v10.4.0 MarketFacet exposes `liquidateCalculateSeizeTokens(address borrower,address vTokenBorrowed,address vTokenCollateral,uint256 actualRepayAmount)`, matching the Executor's four-argument preflight interface.
+- **Liquidator:** the official v10.4.0 Liquidator source exposes `liquidateBorrow(address,address,uint256,IVToken)`, and its borrower restriction check is against the actual caller. The Executor's restriction/allowlist precheck is consistent with the documented `liquidationRestricted` and `allowedLiquidatorsByAccount` mappings.
+
+Source references: Venus Protocol `v10.4.0` files `contracts/Comptroller/Diamond/facets/FlashLoanFacet.sol`, `contracts/FlashLoan/interfaces/IFlashLoanReceiver.sol`, `contracts/Comptroller/Diamond/facets/MarketFacet.sol`, `contracts/Liquidator/Liquidator.sol`, and `contracts/Tokens/VTokens/VToken.sol`.
+
+**Result: source-level ABI shape is compatible for these reviewed entry points. Runtime compatibility is still UNVERIFIED.** The current live check established selector routing and a Liquidator implementation address, but did not compare the live FlashLoanFacet, vToken delegate, or Liquidator runtime bytecode hashes with reproducible builds from the matching deployed source revision. It also did not pin all required observations to one common block. No project Executor address exists, so its `authorizedFlashLoan` entry remains untestable before deployment. Do not deploy or broadcast on the strength of this source-level review alone.
