@@ -144,7 +144,9 @@ export async function rpc(env, method, params) {
       });
       if (!response.ok) {
         failures.push("HTTP " + response.status);
-        if ([408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
+        // 401/403 can be endpoint-specific (egress policy or provider ACL).
+        // Fail over to the next public endpoint instead of aborting the whole cycle.
+        if ([401, 403, 408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
         throw new Error("RPC HTTP " + response.status);
       }
       const payload = await response.json();
