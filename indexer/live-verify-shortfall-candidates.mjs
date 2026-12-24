@@ -202,6 +202,9 @@ if (priority.length) {
           intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
           afterIntrinsicGasFloorUsdWad: preGasAfterFlashFee !== null
             ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD - intrinsicGasFloorUsdWad).toString() : null,
+          maximumAffordableGasUnits: preGasAfterFlashFee !== null && gasPriceWei > 0n && bnbOraclePriceWad > 0n
+            ? ((preGasAfterFlashFee * priceOf(debtMarket) * WAD) /
+              (WAD * gasPriceWei * bnbOraclePriceWad / WAD)).toString() : null,
           intrinsicGasFloorOnly: true,
           executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
           executorAuthorization: "not_verified_without_project_executor_address",
