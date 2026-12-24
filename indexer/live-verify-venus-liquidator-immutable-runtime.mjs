@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { fingerprintRuntimeCode } from "./venus-runtime-fingerprint.js";
 import { verifyVenusLiquidator } from "./venus-liquidator-verifier.js";
 import { linkImmutableRuntime } from "./venus-immutable-runtime.js";
@@ -76,24 +77,33 @@ const input = {
   }
 };
 
-const compiled = spawnSync("npx", ["--yes", "solc@0.8.25", "--standard-json"], {
-  input: JSON.stringify(input),
+const inputPath = "/tmp/venus-liquidator-standard-input.json";
+const outputPath = "/tmp/venus-liquidator-standard-output.json";
+writeFileSync(inputPath, JSON.stringify(input));
+const compiled = spawnSync("bash", ["-lc", "npx --yes solc@0.8.25 --standard-json < " + inputPath + " > " + outputPath], {
   encoding: "utf8",
-  maxBuffer: 64 * 1024 * 1024,
+  maxBuffer: 4 * 1024 * 1024,
   timeout: 180000
 });
 if (compiled.error) throw compiled.error;
 if (compiled.status !== 0) throw new Error("Solidity compiler exited " + compiled.status + ": " + compiled.stderr);
-const jsonStart = compiled.stdout.indexOf("{");
-const jsonEnd = compiled.stdout.lastIndexOf("}");
+let compilerStdout;
+try {
+  compilerStdout = readFileSync(outputPath, "utf8");
+} finally {
+  rmSync(inputPath, { force: true });
+  rmSync(outputPath, { force: true });
+}
+const jsonStart = compilerStdout.indexOf("{");
+const jsonEnd = compilerStdout.lastIndexOf("}");
 if (jsonStart < 0 || jsonEnd < jsonStart) {
-  throw new Error("solc did not return standard JSON. stdout=" + compiled.stdout.slice(0, 500) + " stderr=" + compiled.stderr.slice(0, 500));
+  throw new Error("solc did not return standard JSON. stdout=" + compilerStdout.slice(0, 500) + " stderr=" + compiled.stderr.slice(0, 500));
 }
 let output;
 try {
-  output = JSON.parse(compiled.stdout.slice(jsonStart, jsonEnd + 1));
+  output = JSON.parse(compilerStdout.slice(jsonStart, jsonEnd + 1));
 } catch (error) {
-  throw new Error("Could not parse solc standard JSON output: " + String(error) + "; stdout prefix=" + compiled.stdout.slice(0, 300));
+  throw new Error("Could not parse solc standard JSON output: " + String(error) + "; output length=" + compilerStdout.length + "; suffix=" + compilerStdout.slice(-500));
 }
 const errors = (output.errors || []).filter(item => item.severity === "error");
 if (errors.length) throw new Error("Solidity compilation failed: " + errors.map(item => item.formattedMessage).join("\n"));
