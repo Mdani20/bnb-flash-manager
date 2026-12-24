@@ -679,7 +679,11 @@ export async function runFreshWatcherScreenCycle(env) {
       shortfallCount: health.shortfallCount,
       healthyCount: health.healthyCount,
       protocolErrors: health.protocolErrors,
-      scanErrors: health.scanErrors
+      scanErrors: health.scanErrors,
+      errorSamples: health.results
+        .filter(item => item.healthStatus === "scan_error")
+        .slice(0, 5)
+        .map(item => ({ account: item.account, error: item.error }))
     },
     opportunities: {
       status: opportunities.status,
