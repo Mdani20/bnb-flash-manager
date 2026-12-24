@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate health checks remain bounded, read-only and pinned to one recent block.
+# Candidate health checks use bounded concurrency, same-block oracle reconciliation and public RPC failover.
 
 on:
   workflow_dispatch:
