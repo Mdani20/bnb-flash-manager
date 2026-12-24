@@ -212,3 +212,14 @@ Deployment commit: https://github.com/VenusProtocol/venus-protocol/commit/c88b6e
 - Added `indexer/live-verify-venus-b25b-delegate-runtime.mjs`. It fetches that pinned artifact, rebuilds its literal metadata source bundle with Solidity 0.8.25, and compares compiler output, artifact deployed bytecode, and live BNB runtime at a confirmed block.
 - Added the verifier to the indexer workflow. PR-triggered run #1274 passed syntax checks, unit tests, and artifact comparison; as designed, all live read-only steps were skipped on the pull_request event. Therefore the new 0xb25b live runtime comparison has **not yet run** and remains pending a workflow_dispatch run.
 - No deployment, transaction, authorization change, Production Worker/D1 change, or PR merge was performed.
+
+
+## 2026-12-25 — vBep20Delegate 0xb25b exact source/runtime match
+
+- Read-only live verification completed successfully in GitHub Actions push run #1278 (run ID `51678866342`) at BNB block `141297092` (latest observed `141297107`, 15-block confirmation offset).
+- Target: `0xb25b57599ba969c4829699f7e4fc4076d14745e1`.
+- Pinned official Venus artifact: `deployments/bscmainnet/VBep20Delegate.json` at source commit `c88b6e4065d8b7ff041b12410a730e7098c5598a`; contract `VBep20Delegate` in `contracts/Tokens/VTokens/VBep20Delegate.sol`.
+- Rebuilt literal source bundle with Solidity `0.8.25+commit.b61c2a91`, optimizer 200 runs, Cancun EVM, IPFS metadata and literal content.
+- Compiler output, official artifact deployed bytecode, and live runtime all match exactly: 24,362 bytes; Keccak-256 `0xaab709363fa4e81c6e96677d479748d87a0b9237b0c7e99646b6527b83f36b56`. No immutable references or link references.
+- Result: source/artifact/runtime identity gate **PASS for this implementation address at this block**. This does not prove which markets currently delegate to it, their current flash-loan settings, project Executor authorization, liquidation eligibility, exact transaction gas, or net profitability. Other delegate generations and a same-block candidate snapshot remain open; overall live execution remains BLOCKED.
+- No deployment, transaction, authorization change, Production Worker/D1 change, or PR merge was performed.
