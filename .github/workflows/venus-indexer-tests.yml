@@ -60,5 +60,5 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
       - name: Read-only BNB runtime fingerprint verification
-        if: github.event_name == "workflow_dispatch"
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus-runtime.mjs
