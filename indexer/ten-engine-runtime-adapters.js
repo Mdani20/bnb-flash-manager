@@ -109,10 +109,26 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
 
     account_health: async () => {
       if (!snapshot) return { status: "not_configured", reason: "Pinned RPC snapshot is unavailable" };
-      const rows = await env.DB.prepare(
-        "SELECT address FROM indexed_accounts ORDER BY last_seen_block DESC LIMIT ?"
+      // Revalidate previously observed shortfall accounts first. Their stored
+      // health is only a discovery hint: every candidate is re-read below at
+      // the current pinned safe block before it can enter the opportunity path.
+      const priorShortfalls = await env.DB.prepare(
+        "SELECT h.address FROM indexed_account_health h " +
+        "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+        "WHERE h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
+        "ORDER BY h.block_number DESC LIMIT ?"
       ).bind(maxCandidates).all();
-      const candidates = rows.results || [];
+      const priority = (priorShortfalls.results || []).map(row => String(row.address || "").toLowerCase());
+      const remaining = Math.max(0, maxCandidates - priority.length);
+      const recent = remaining > 0 ? await env.DB.prepare(
+        "SELECT address FROM indexed_accounts WHERE address NOT IN (" +
+        (priority.length ? priority.map(() => "?").join(",") : "SELECT NULL WHERE 0") +
+        ") ORDER BY last_seen_block DESC LIMIT ?"
+      ).bind(...priority, remaining).all() : { results: [] };
+      const candidates = [...new Set([
+        ...priority,
+        ...(recent.results || []).map(row => String(row.address || "").toLowerCase())
+      ])].slice(0, maxCandidates).map(address => ({ address }));
       const scanned = [];
       const errors = [];
       for (const row of candidates) {
