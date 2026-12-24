@@ -46,6 +46,21 @@ test("artifact with a different live Keccak hash remains blocked", () => {
   assert.equal(result.hashMatches, false);
 });
 
+test("immutable-bearing artifact hash mismatch stays unresolved until immutable slots are linked", () => {
+  const result = inspectVenusArtifactRuntime({
+    artifact: { ...artifact, args: ["0x2222222222222222222222222222222222222222"] },
+    expected: {
+      address: artifact.address,
+      codeBytes: fingerprint.codeBytes,
+      keccak256: "0x" + "0".repeat(64)
+    },
+    immutableRuntime: true
+  });
+  assert.equal(result.status, "artifact_runtime_immutable_linking_required");
+  assert.equal(result.hashMatches, false);
+  assert.equal(result.immutableLinkingRequired, true);
+});
+
 test("artifact without a captured live hash is not called verified", () => {
   const result = inspectVenusArtifactRuntime({
     artifact,
