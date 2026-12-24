@@ -105,13 +105,16 @@ const markets = await boundedMap(marketAddresses, 4, async address => {
   if (symbolResult) {
     try { symbol = decodeAbiString(symbolResult); } catch { symbol = "symbol_decode_failed"; }
   }
+  if (symbol.toLowerCase() === "vbnb") {
+    return { address: address.toLowerCase(), symbol, marketType: "standalone_VBNB", proxyRuntime };
+  }
   try {
     const implementation = await readImplementation(address, blockTag);
     const implementationRuntime = await codeFingerprint(implementation, blockTag);
     return { address: address.toLowerCase(), symbol, marketType: "VBep20Delegator", proxyRuntime, implementationRuntime };
   } catch (error) {
     return {
-      address: address.toLowerCase(), symbol, marketType: symbol.toLowerCase() === "vbnb" ? "standalone_VBNB" : "implementation_unresolved",
+      address: address.toLowerCase(), symbol, marketType: "implementation_unresolved",
       proxyRuntime, implementationStatus: String(error).slice(0, 220)
     };
   }
