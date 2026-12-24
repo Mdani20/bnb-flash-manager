@@ -77,7 +77,8 @@ test("only the first claimant can create a realized-net-profit ledger entry", as
 
 test("no ledger entry is created for pending or zero-net-profit trades", async () => {
   const { call, storage } = makeCoordinator();
-  const claim = await (await call("/claim", discovery)).json();
+  const lease = await (await call("/lease/acquire", { taskKey: "venus:health:batch01", deviceId: discovery.deviceId, ttlSeconds: 30 })).json();
+  const claim = await (await call("/claim", { ...discovery, taskKey: "venus:health:batch01", fencingToken: lease.lease.fencingToken })).json();
   const base = {
     tradeId: "trade_123456", opportunityKey: claim.claim.opportunityKey,
     deviceId: discovery.deviceId, accountId: discovery.accountId, profitToken: token,
