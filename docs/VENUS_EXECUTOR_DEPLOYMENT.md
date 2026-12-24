@@ -273,3 +273,14 @@ This establishes the selected official Liquidator artifact/source build as byte-
 - Syntax checks and **212/212 unit tests** passed; pinned artifact comparison passed.
 - The immutable-linked Liquidator verification again returned `liquidator_immutable_linked_runtime_match` at BNB block **141295448**, with 12,296 bytes and the same exact live/linked Keccak hash `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`.
 - Contract workflow [run #51677154884](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677154884) completed successfully: Foundry compile and mock-based Executor tests passed.
+
+
+## 2026-12-25 VIP-567 vToken delegate source/runtime match
+
+- The active delegate implementation `0x33d17f1e6107cd4d711b56eb0094bf39a471a8b5` now has an exact deployed-runtime match to the official Venus `VBep20Delegate` artifact at source commit `648e794cf1b422650d11c4d0c947ba2aaf1f290d`.
+- Read-only runtime fingerprint recorded at block **141290840**: **23,926 bytes**, Keccak-256 `0x34d1e67133c52d7f3d088f7ea0a7b839335e902ea70ccd88e3f2989dd236a5af`.
+- Artifact metadata: Solidity `0.8.25+commit.b61c2a91`, optimizer enabled with 200 runs, EVM Cancun, IPFS metadata hash, literal source content. The artifact ABI includes flash-loan fee/configuration, debt-position, transfer-in/out and liquidation functions.
+- CI verification: push workflow [#1264 / 51677577082](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677577082) completed successfully; syntax, unit tests, artifact comparison and immutable-linked Liquidator verification passed. The new `VBep20Delegate_VIP567` result is `artifact_runtime_match` with address, byte length and Keccak all matching.
+- Venus's VIP-567 announcement identifies this delegate as the new VBep20 implementation and states that flash loans were enabled across markets except vBNB. This historical governance statement does not replace current per-market config reads.
+
+This closes the source/runtime gate for this one delegate generation only. The older `0xb25b...` implementation and legacy/unreadable delegate generations remain separately unresolved. It does not prove a specific market's current flash-loan flag, liquidity, pause/whitelist status, custom Executor authorization, liquidation eligibility, gas, or net profitability. Overall live execution remains **BLOCKED**.
