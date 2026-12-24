@@ -186,7 +186,7 @@ test("chunks all 55 Core markets into bounded batches of at most 10", () => {
 });
 
 
-test("control endpoint is read-only by default and requires a strong bearer secret", async () => {
+test("control endpoint defaults OFF, is read-only, and requires a strong bearer secret", async () => {
   const values = new Map();
   const env = {
     WATCHER_STATE: {
@@ -196,7 +196,7 @@ test("control endpoint is read-only by default and requires a strong bearer secr
   };
   const get = await watcher.fetch(new Request("https://watcher.example/control"), env);
   assert.equal(get.status, 200);
-  assert.equal((await get.json()).monitoringEnabled, true);
+  assert.equal((await get.json()).monitoringEnabled, false);
   assert.equal(values.size, 0, "GET must not write KV");
 
   const unconfigured = await watcher.fetch(new Request("https://watcher.example/control", {

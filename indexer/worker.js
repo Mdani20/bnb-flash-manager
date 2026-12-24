@@ -15,7 +15,7 @@ export async function readMasterAutomationControl(env) {
   }
   try {
     const saved = await env.WATCHER_STATE.get(MASTER_CONTROL_KEY, "json");
-    if (saved == null) return { enabled: true, status: "default-on", reason: null, updatedAt: null };
+    if (saved == null) return { enabled: false, status: "default-off", reason: "master control has not been explicitly enabled", updatedAt: null };
     if (typeof saved.monitoringEnabled !== "boolean") {
       return { enabled: false, status: "blocked", reason: "shared control state is malformed", updatedAt: saved.updatedAt || null };
     }
