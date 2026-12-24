@@ -176,7 +176,8 @@ test("mobile and tablet dashboard reads the live Preview watcher and labels Shor
   assert.match(html, /Shortfall به‌تنهایی فرصت سودآور نیست/);
   assert.match(html, /5\*60\*1000/);
   assert.match(html, /setInterval\(\(\)=>\{if\(!document\.hidden\)refreshOpportunityRadar\(\);\},30000\)/);
-  assert.match(html, /transactionsSubmitted/);
+  assert.match(html, /فقط خواندنی/);
+  assert.doesNotMatch(html, /eth_sendRawTransaction|signTransaction|window\.ethereum/);
 });
 
 
