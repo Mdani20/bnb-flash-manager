@@ -188,11 +188,8 @@ function callerRpc({chain="0x38",code="0x6000",owner=OTHER,operator=false,malfor
   if(method==="eth_call") {
    const data=params[0].data;
    if(data.slice(0,10)==="0x8da5cb5b") return "0x"+addressWord(owner);
-   if(data.slice(0,10)==="0x"+"00000000") throw new Error("unexpected selector");
-   if(data.slice(0,10)==="0x"+"00000000") return words(0n);
-   // isOperator(address) selector is pinned below to the Solidity public mapping getter.
-   if(data.slice(0,10)==="0x"+"00000000") return words(operator?1n:0n);
-   return words(malformed?2n:(operator?1n:0n));
+   if(data.slice(0,10)===IS_OPERATOR_SELECTOR) return words(malformed?2n:(operator?1n:0n));
+   throw new Error("Unexpected eth_call selector "+data.slice(0,10));
   }
   throw new Error("Unexpected RPC method "+method);
  };
