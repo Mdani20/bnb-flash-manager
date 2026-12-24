@@ -3,6 +3,7 @@ import { decodeVTokenEventAccount, decodeVTokenEventAccounts, EVENT_TOPICS, vali
 import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomous-opportunity-scan.js";
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
+import { buildExecutionReadiness } from "./execution-readiness.mjs";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const MASTER_CONTROL_KEY = "venus-readonly-watcher-v1:control";
 
@@ -575,6 +576,17 @@ export function resolveHealthScanBatchSize(env = {}) {
 }
 
 export async function runScheduledScanCycle(env, batchSize = null) {
+  const masterControl = await readMasterAutomationControl(env);
+  if (!masterControl.enabled) {
+    return {
+      status: "paused_by_master_control",
+      systemEnabled: false,
+      monitoringEnabled: false,
+      opportunityScreeningEnabled: false,
+      executionReadiness: buildExecutionReadiness(env, masterControl),
+      execution: "disabled"
+    };
+  }
   if (!env.DB) throw new Error("D1 binding DB is missing");
   batchSize = batchSize === null ? resolveHealthScanBatchSize(env) :
     (Number.isInteger(batchSize) ? Math.max(1, Math.min(25, batchSize)) : 10);
@@ -627,12 +639,21 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/execution-readiness") {
+        const control = await readMasterAutomationControl(env);
+        return json({
+          ok: true,
+          systemEnabled: control.enabled,
+          executionReadiness: buildExecutionReadiness(env, control)
+        });
+      }
       if (url.pathname === "/health") return json({ ok: true, service: "venus-core-readonly-indexer", chainId: 56 });
       if (url.pathname === "/status") {
         const cursor = await getState(env.DB, "cursor_block");
         const lastRun = await getState(env.DB, "last_run_at");
         return json({
           ok: true,
+          systemEnabled: (await readMasterAutomationControl(env)).enabled,
           cursorBlock: cursor === null ? null : Number(cursor),
           lastRunAt: lastRun,
           eventParticipants: null,
