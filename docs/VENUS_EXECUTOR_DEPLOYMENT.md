@@ -181,3 +181,13 @@ The manual per-market audit at block **141291810** can be grouped by the active 
 The per-market report therefore shows that the **42 enabled markets** are on the three delegate implementations with readable flash-loan configuration (33 + 8 + 1). The nine disabled markets are all on `0xcdfea...`; the three unreadable markets remain blocked. This does not imply all 42 markets are suitable for a given trade: cash, fee, global pause, initiator authorization, liquidation constraints, route output and net profit must still be checked for each transaction.
 
 Explorer evidence is supporting source-verification context, not a substitute for the project's own reproducible build and pinned-block checks. In particular, Venus's version map explicitly warns that the `0xb25b...` candidate source differs from the v10.3.0 source in flash-loan accounting. See the official Venus version map and BscScan source records before selecting a market ABI.
+
+
+## CI validation of the artifact comparator and MarketFacet probe — 2026-12-25
+
+- Indexer workflow run [#1231 / 51674592186](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51674592186) completed successfully on code commit `b079f3429975626f11d93e0d135e0226ae433159`: syntax check passed, **208/208 unit tests passed**, and the official Venus artifact comparison step completed.
+- The artifact report classified 2 exact runtime matches (FlashLoanFacet and `0xcdfea...` VBep20Delegate), 1 mismatch (Liquidator implementation), and 1 awaiting live fingerprint (MarketFacet).
+- Contract workflow run [#147 / 51674592086](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51674592086) completed successfully: Foundry contract and deployment-script compilation passed, followed by mock-based executor tests.
+- Both runs were triggered by pull_request. Therefore the live read-only RPC steps, including the newly added MarketFacet route fingerprint, were skipped by design. A manual `workflow_dispatch` is still required on the current PR head to capture the latest pinned-block runtime report.
+
+The PR head was subsequently updated only with documentation; no Solidity or runtime-verifier code changed after the successful CI runs. PR #181 remains Draft and unmerged.
