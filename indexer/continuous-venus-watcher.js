@@ -337,7 +337,9 @@ export async function runWatchCycle(env) {
   if (state.tracked.length) {
     let cursor = state.recheckCursor % state.tracked.length;
     let visited = 0;
-    while (trackedRechecks < 3 && visited < state.tracked.length) {
+    // Spend any remaining slots from the fixed seven-account health-check budget.
+    // Pending debt events and known candidates already consumed their priority slots.
+    while (checked.size < 7 && visited < state.tracked.length) {
       const item = state.tracked[cursor];
       const address = item.address.toLowerCase();
       cursor = (cursor + 1) % state.tracked.length;
