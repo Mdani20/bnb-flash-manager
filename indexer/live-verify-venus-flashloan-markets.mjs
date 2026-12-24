@@ -54,7 +54,7 @@ async function inspectMarket(address,blockTag) {
     const data=await rpc("eth_call",[{to:address,data:selector("implementation()")},blockTag]);
     implementation=decodeRuntimeAddress(data,"vToken implementation");
     implementationRuntime=fingerprintRuntimeCode(await rpc("eth_getCode",[implementation,blockTag]));
-    if(implementationRuntime.byteLength===0) throw new Error("Implementation has no runtime code");
+    if(implementationRuntime.codeBytes===0) throw new Error("Implementation has no runtime code");
   } catch(error) {
     return {address,symbol,marketType:"implementation_unresolved",proxyRuntime,implementationStatus:String(error).slice(0,200),flashLoanConfigStatus:"blocked_implementation_unresolved"};
   }
