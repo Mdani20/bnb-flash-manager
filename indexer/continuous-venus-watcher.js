@@ -1,0 +1,328 @@
+import { getCoreMarketAddressesFromComptroller } from "./venus-market-discovery.js";
+import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
+
+const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const LIQUIDITY_SELECTOR = "0x5ec88c79";
+const STATE_KEY = "venus-readonly-watcher-v1";
+const ZERO = "0x0000000000000000000000000000000000000000";
+const DEFAULT_RPCS = [
+  "https://bsc-rpc.publicnode.com",
+  "https://bsc-dataseed.binance.org",
+  "https://bsc-dataseed1.binance.org"
+];
+const TOPIC_TO_EVENT = new Map([
+  [EVENT_TOPICS.Borrow.toLowerCase(), "Borrow"],
+  [EVENT_TOPICS.RepayBorrow.toLowerCase(), "RepayBorrow"]
+]);
+
+function encodeAddress(address) {
+  if (!/^0x[0-9a-f]{40}$/i.test(address || "")) throw new Error("Invalid account address");
+  return address.slice(2).toLowerCase().padStart(64, "0");
+}
+
+function parseWord(data, index) {
+  if (typeof data !== "string" || !/^0x[0-9a-f]+$/i.test(data)) throw new Error("Malformed ABI data");
+  const body = data.slice(2);
+  const start = index * 64;
+  const value = body.slice(start, start + 64);
+  if (value.length !== 64) throw new Error("Truncated ABI word");
+  return BigInt("0x" + value);
+}
+
+export function decodeAccountLiquidity(data) {
+  if (typeof data !== "string" || !/^0x[0-9a-f]{192}$/i.test(data)) {
+    throw new Error("Comptroller returned malformed getAccountLiquidity data");
+  }
+  const errorCode = parseWord(data, 0);
+  const liquidityRaw = parseWord(data, 1);
+  const shortfallRaw = parseWord(data, 2);
+  if (errorCode !== 0n) throw new Error("Comptroller getAccountLiquidity error " + errorCode);
+  return {
+    liquidityRaw: liquidityRaw.toString(),
+    shortfallRaw: shortfallRaw.toString(),
+    shortfall: shortfallRaw > 0n
+  };
+}
+
+export function decodeBorrowerEvents(logs, fromBlock, toBlock) {
+  if (!Array.isArray(logs)) throw new Error("eth_getLogs did not return an array");
+  const found = new Map();
+  for (const log of logs) {
+    if (log?.removed === true) continue;
+    const eventName = TOPIC_TO_EVENT.get(String(log?.topics?.[0] || "").toLowerCase());
+    if (!eventName || !validateVTokenEventLog(log, eventName)) {
+      throw new Error("Unexpected or malformed " + eventName + " market event");
+    }
+    const block = Number(BigInt(log.blockNumber));
+    if (!Number.isSafeInteger(block) || block < fromBlock || block > toBlock) {
+      throw new Error("RPC returned an event outside the requested block range");
+    }
+    const account = decodeVTokenEventAccount(log, eventName);
+    if (!account || account === ZERO) continue;
+    const previous = found.get(account);
+    if (!previous || block >= previous.lastEventBlock) {
+      found.set(account, {
+        address: account,
+        lastEventBlock: block,
+        lastEventName: eventName
+      });
+    }
+  }
+  return [...found.values()];
+}
+
+function initialState(safeBlock) {
+  return {
+    version: 1,
+    cursorBlock: Math.max(0, safeBlock - 40),
+    pending: [],
+    candidates: [],
+    runs: 0,
+    totalLogs: 0,
+    totalBorrowersSeen: 0,
+    totalShortfallChecks: 0,
+    lastRunAt: null,
+    lastError: null
+  };
+}
+
+function normalizeState(value, safeBlock) {
+  if (!value || value.version !== 1 || !Number.isSafeInteger(value.cursorBlock) ||
+      !Array.isArray(value.pending) || !Array.isArray(value.candidates)) return initialState(safeBlock);
+  return {
+    ...initialState(safeBlock),
+    ...value,
+    pending: value.pending.slice(0, 500),
+    candidates: value.candidates.slice(0, 100)
+  };
+}
+
+function mergePending(existing, discovered) {
+  const map = new Map(existing.map(item => [String(item.address).toLowerCase(), item]));
+  for (const item of discovered) {
+    const key = item.address.toLowerCase();
+    const previous = map.get(key);
+    if (!previous || item.lastEventBlock >= previous.lastEventBlock) map.set(key, item);
+  }
+  return [...map.values()].sort((a, b) => b.lastEventBlock - a.lastEventBlock);
+}
+
+export async function rpc(env, method, params) {
+  const configured = String(env.BSC_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean);
+  const endpoints = [...new Set([...configured, ...DEFAULT_RPCS])].slice(0, 5);
+  const failures = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      if (!response.ok) {
+        failures.push("HTTP " + response.status);
+        if ([408, 425, 429, 500, 502, 503, 504].includes(response.status)) continue;
+        throw new Error("RPC HTTP " + response.status);
+      }
+      const payload = await response.json();
+      if (payload.error) {
+        const message = String(payload.error.message || "RPC error").slice(0, 200);
+        failures.push(message);
+        if (/rate.?limit|too many requests|timeout|temporar|overload|quota|limit exceeded/i.test(message)) continue;
+        throw new Error(message);
+      }
+      if (payload.result === undefined) throw new Error("RPC response omitted result");
+      return payload.result;
+    } catch (error) {
+      failures.push(String(error?.message || error).slice(0, 200));
+      if (/^RPC HTTP 4(?!08|25|29)/.test(String(error?.message || ""))) throw error;
+    }
+  }
+  throw new Error("All public BNB RPC endpoints failed: " + failures.join(" | "));
+}
+
+async function checkAccount(env, address, blockTag) {
+  const data = LIQUIDITY_SELECTOR + encodeAddress(address);
+  const result = await rpc(env, "eth_call", [{ to: COMPTROLLER, data }, blockTag]);
+  return decodeAccountLiquidity(result);
+}
+
+export async function runWatchCycle(env) {
+  if (!env.WATCHER_STATE) throw new Error("WATCHER_STATE KV binding is missing");
+  const chainId = await rpc(env, "eth_chainId", []);
+  if (BigInt(chainId) !== 56n) throw new Error("Configured RPC is not BNB Chain (chainId 56)");
+  const latest = Number(BigInt(await rpc(env, "eth_blockNumber", [])));
+  if (!Number.isSafeInteger(latest) || latest < 20) throw new Error("Invalid BNB latest block");
+  const safeBlock = latest - 15;
+  const blockTag = "0x" + safeBlock.toString(16);
+  const stored = await env.WATCHER_STATE.get(STATE_KEY, "json");
+  const state = normalizeState(stored, safeBlock);
+  const markets = await getCoreMarketAddressesFromComptroller({
+    rpc: (method, params) => rpc(env, method, params),
+    comptroller: COMPTROLLER,
+    blockTag
+  });
+  if (markets.length !== 55) {
+    throw new Error("Expected 55 BNB Core markets; received " + markets.length + ". Cursor was not advanced.");
+  }
+
+  const fromBlock = state.cursorBlock + 1;
+  const toBlock = Math.min(safeBlock, fromBlock + 119);
+  let discovered = [];
+  let logsReturned = 0;
+  let nextCursor = state.cursorBlock;
+  if (fromBlock <= toBlock) {
+    const topics = [[EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]];
+    const logs = await rpc(env, "eth_getLogs", [{
+      address: markets,
+      fromBlock: "0x" + fromBlock.toString(16),
+      toBlock: "0x" + toBlock.toString(16),
+      topics
+    }]);
+    discovered = decodeBorrowerEvents(logs, fromBlock, toBlock);
+    logsReturned = logs.length;
+    state.pending = mergePending(state.pending, discovered);
+    nextCursor = toBlock;
+  }
+
+  if (state.pending.length > 500) {
+    throw new Error("Pending borrower queue exceeded its safe bound; cursor was not advanced.");
+  }
+
+  const checked = new Set();
+  const nextPending = [];
+  const candidates = new Map(state.candidates.map(item => [item.address.toLowerCase(), item]));
+  let shortfallChecks = 0;
+  let rpcErrors = 0;
+
+  // New event participants are checked first; no more than four per cycle.
+  for (const item of state.pending) {
+    if (checked.size >= 4) {
+      nextPending.push(item);
+      continue;
+    }
+    checked.add(item.address.toLowerCase());
+    try {
+      const health = await checkAccount(env, item.address, blockTag);
+      shortfallChecks++;
+      if (health.shortfall) {
+        candidates.set(item.address.toLowerCase(), {
+          ...item,
+          ...health,
+          checkedAtBlock: safeBlock,
+          source: "Borrow/RepayBorrow event"
+        });
+      } else {
+        candidates.delete(item.address.toLowerCase());
+      }
+    } catch {
+      rpcErrors++;
+      nextPending.push(item);
+    }
+  }
+
+  // Recheck up to four known shortfall candidates each cycle; remove recovered accounts.
+  let rechecked = 0;
+  for (const [address, item] of candidates) {
+    if (rechecked >= 4) break;
+    if (checked.has(address)) continue;
+    rechecked++;
+    try {
+      const health = await checkAccount(env, address, blockTag);
+      shortfallChecks++;
+      if (health.shortfall) {
+        candidates.set(address, { ...item, ...health, checkedAtBlock: safeBlock });
+      } else {
+        candidates.delete(address);
+      }
+    } catch {
+      rpcErrors++;
+    }
+  }
+
+  const rankedCandidates = [...candidates.values()]
+    .sort((a, b) => {
+      const left = BigInt(a.shortfallRaw || "0");
+      const right = BigInt(b.shortfallRaw || "0");
+      return left === right ? b.checkedAtBlock - a.checkedAtBlock : (left > right ? -1 : 1);
+    })
+    .slice(0, 100);
+
+  state.cursorBlock = nextCursor;
+  state.pending = nextPending.slice(0, 500);
+  state.candidates = rankedCandidates;
+  state.runs += 1;
+  state.totalLogs += logsReturned;
+  state.totalBorrowersSeen += discovered.length;
+  state.totalShortfallChecks += shortfallChecks;
+  state.lastRunAt = new Date().toISOString();
+  state.lastError = rpcErrors ? "Some borrower health checks were deferred after RPC errors." : null;
+  await env.WATCHER_STATE.put(STATE_KEY, JSON.stringify(state));
+
+  return {
+    status: "ok",
+    chainId: 56,
+    latestBlock: latest,
+    evaluatedAtBlock: safeBlock,
+    scannedRange: fromBlock <= toBlock ? { fromBlock, toBlock } : null,
+    coreMarkets: markets.length,
+    logsReturned,
+    newBorrowers: discovered.length,
+    pendingBorrowers: state.pending.length,
+    shortfallCandidates: state.candidates.length,
+    shortfallChecks,
+    deferredRpcErrors: rpcErrors,
+    cursorBlock: state.cursorBlock,
+    d1Reads: 0,
+    d1Writes: 0,
+    transactionsSubmitted: 0,
+    note: "Continuous read-only discovery and Comptroller shortfall screening only. No account is considered executable or profitable until positions, liquidation permission, DEX output, flash-loan liquidity, exact gas and fork simulation pass."
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    if (url.pathname === "/health") {
+      return Response.json({ ok: true, service: "venus-readonly-continuous-watcher", chainId: 56, d1: "not-bound" });
+    }
+    if (url.pathname === "/status" || url.pathname === "/candidates") {
+      if (!env.WATCHER_STATE) return Response.json({ ok: false, error: "KV binding unavailable" }, { status: 503 });
+      const state = normalizeState(await env.WATCHER_STATE.get(STATE_KEY, "json"), 0);
+      const candidates = state.candidates.map(item => ({
+        address: item.address,
+        shortfallRaw: item.shortfallRaw,
+        liquidityRaw: item.liquidityRaw,
+        lastEventBlock: item.lastEventBlock,
+        checkedAtBlock: item.checkedAtBlock,
+        lastEventName: item.lastEventName
+      }));
+      return Response.json({
+        ok: true,
+        service: "venus-readonly-continuous-watcher",
+        mode: "read-only",
+        cursorBlock: state.cursorBlock,
+        lastRunAt: state.lastRunAt,
+        runs: state.runs,
+        totalLogs: state.totalLogs,
+        totalBorrowersSeen: state.totalBorrowersSeen,
+        totalShortfallChecks: state.totalShortfallChecks,
+        pendingBorrowers: state.pending.length,
+        shortfallCandidates: candidates.length,
+        candidates: url.pathname === "/candidates" ? candidates : candidates.slice(0, 10),
+        lastError: state.lastError,
+        d1Reads: 0,
+        d1Writes: 0,
+        transactionsSubmitted: 0
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runWatchCycle(env).then(result => {
+      console.log("VENUS_WATCH_CYCLE", JSON.stringify(result));
+    }).catch(error => {
+      console.error("VENUS_WATCH_CYCLE_FAILED", String(error?.message || error));
+    }));
+  }
+};
