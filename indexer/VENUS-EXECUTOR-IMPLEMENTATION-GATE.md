@@ -204,3 +204,11 @@ This closes the **artifact provenance/source-bundle discovery** gap, but not the
 
 Source artifact: https://github.com/VenusProtocol/venus-protocol/blob/c88b6e4065d8b7ff041b12410a730e7098c5598a/deployments/bscmainnet/VBep20Delegate.json
 Deployment commit: https://github.com/VenusProtocol/venus-protocol/commit/c88b6e4065d8b7ff041b12410a730e7098c5598a
+
+
+## 2026-12-25 — pinned vBep20Delegate 0xb25b runtime verifier added
+
+- Located the exact official BNB deployment artifact for `0xb25b57599ba969c4829699f7e4fc4076d14745e1` in Venus Protocol source commit `c88b6e4065d8b7ff041b12410a730e7098c5598a` (`deployments/bscmainnet/VBep20Delegate.json`).
+- Added `indexer/live-verify-venus-b25b-delegate-runtime.mjs`. It fetches that pinned artifact, rebuilds its literal metadata source bundle with Solidity 0.8.25, and compares compiler output, artifact deployed bytecode, and live BNB runtime at a confirmed block.
+- Added the verifier to the indexer workflow. PR-triggered run #1274 passed syntax checks, unit tests, and artifact comparison; as designed, all live read-only steps were skipped on the pull_request event. Therefore the new 0xb25b live runtime comparison has **not yet run** and remains pending a workflow_dispatch run.
+- No deployment, transaction, authorization change, Production Worker/D1 change, or PR merge was performed.
