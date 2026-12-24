@@ -54,6 +54,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: live-venus-candidate-report
-          path: live-candidate-report.json
+          path: |
+            live-candidate-report.json
+            bstock-liquidator-report.json
           if-no-files-found: ignore
           retention-days: 7
