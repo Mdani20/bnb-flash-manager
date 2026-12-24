@@ -1,4 +1,5 @@
 name: Venus access and live candidate verification
+# Candidate health checks remain bounded, read-only and pinned to one recent block.
 
 on:
   workflow_dispatch:
