@@ -526,8 +526,15 @@ async function releaseScheduledCycleLock(db, leaseUntil) {
   ).bind(new Date().toISOString(), leaseUntil).run();
 }
 
-export async function runScheduledScanCycle(env, batchSize = 25) {
+export function resolveHealthScanBatchSize(env = {}) {
+  const configured = Number(env.HEALTH_SCAN_BATCH_SIZE ?? 10);
+  return Number.isInteger(configured) ? Math.max(1, Math.min(25, configured)) : 10;
+}
+
+export async function runScheduledScanCycle(env, batchSize = null) {
   if (!env.DB) throw new Error("D1 binding DB is missing");
+  batchSize = batchSize === null ? resolveHealthScanBatchSize(env) :
+    (Number.isInteger(batchSize) ? Math.max(1, Math.min(25, batchSize)) : 10);
   const leaseUntil = await acquireScheduledCycleLock(env.DB);
   if (!leaseUntil) return { status: "already_running", execution: "disabled" };
   try {
