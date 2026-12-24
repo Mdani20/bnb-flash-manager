@@ -3,10 +3,10 @@ name: Venus regression checks and manual live verification
 on:
   push:
     branches:
-      - feature/watcher-mobile-control
+      - feature/watcher-mobile-control\n      - feature/unified-venus-master-control
   pull_request:
     paths:
-      - "indexer/continuous-venus-watcher.js"
+      - "indexer/continuous-venus-watcher.js"\n      - "indexer/worker.js"\n      - "indexer/master-control.test.mjs"\n      - "indexer/wrangler.preview.jsonc"
       - "indexer/continuous-venus-watcher.test.mjs"
       - "indexer/vtoken-events.js"
       - ".github/workflows/continuous-venus-readonly-watch.yml"
