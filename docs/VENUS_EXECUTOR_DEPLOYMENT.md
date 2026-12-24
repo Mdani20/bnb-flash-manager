@@ -265,3 +265,11 @@ The dedicated read-only verifier completed successfully in indexer workflow [run
 This supersedes the earlier raw-hash mismatch and the intermediate `artifact_runtime_immutable_linking_required` interpretation. The general artifact comparator intentionally reports the raw unlinked immutable case as requiring linking; the dedicated live verifier now performs that linking and proves exact runtime equivalence.
 
 This establishes the selected official Liquidator artifact/source build as byte-for-byte equivalent to the live implementation after immutable linking at the pinned block. It does **not** establish authorization of the project's custom Executor, borrower allowlisting, current liquidation eligibility, exact transaction gas, or net profitability. Those remain separate hard gates.
+
+
+### Final retry-enabled CI — successful
+
+- Indexer push workflow [run #51677187266](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677187266) completed successfully after adding bounded retries for transient raw GitHub HTTP 503/429/5xx responses.
+- Syntax checks and **212/212 unit tests** passed; pinned artifact comparison passed.
+- The immutable-linked Liquidator verification again returned `liquidator_immutable_linked_runtime_match` at BNB block **141295448**, with 12,296 bytes and the same exact live/linked Keccak hash `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`.
+- Contract workflow [run #51677154884](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677154884) completed successfully: Foundry compile and mock-based Executor tests passed.
