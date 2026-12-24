@@ -1,0 +1,30 @@
+name: Continuous Venus watcher checks
+
+on:
+  push:
+    branches:
+      - feature/continuous-venus-readonly-watcher
+  pull_request:
+    paths:
+      - "indexer/continuous-venus-watcher.js"
+      - "indexer/continuous-venus-watcher.test.mjs"
+      - "indexer/vtoken-events.js"
+      - "indexer/venus-market-discovery.js"
+      - "indexer/venus-liquidator-verifier.js"
+      - ".github/workflows/continuous-venus-watcher-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check
+        run: node --experimental-default-type=module --check indexer/continuous-venus-watcher.js
+      - name: Unit tests
+        run: node --experimental-default-type=module --test indexer/continuous-venus-watcher.test.mjs
