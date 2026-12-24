@@ -88,12 +88,12 @@ test("revoked device credentials are rejected", async () => {
   assert.equal((await deviceCall(h, "/lease/acquire", { taskKey: "venus:health:batch01" }, token)).status, 401);
 });
 
-test("settlement remains locked until independent on-chain profit verification exists", async () => {
+test("device cannot settle and service settlement requires an existing first-device claim", async () => {
   const h = makeCoordinator();
   const token = await enroll(h);
-  const result = await deviceCall(h, "/settle", {
-    tradeStatus: "confirmed", netProfitRaw: "999999999", tradeId: "trade_123456"
-  }, token);
-  assert.equal(result.status, 503);
+  const payload = { opportunityKey: "56:0x1111111111111111111111111111111111111111:0x2222222222222222222222222222222222222222:0x3333333333333333333333333333333333333333:episode_0001",
+    txHash: "0x" + "9".repeat(64), tradeStatus: "confirmed", netProfitRaw: "999999999" };
+  assert.equal((await deviceCall(h, "/settle", payload, token)).status, 401);
+  assert.equal((await h.serviceCall("/settle", payload)).status, 404);
   assert.equal([...h.storage.values.keys()].some(key => key.startsWith("settlement:")), false);
 });
