@@ -56,22 +56,22 @@ jobs:
       - name: Compare pinned Venus deployment artifacts with captured runtime fingerprints
         run: node --experimental-default-type=module indexer/live-verify-venus-source-artifacts.mjs
       - name: Read-only BNB Core Unitroller verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
       - name: Read-only BNB Core Liquidator verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
       - name: Read-only BNB Core market and oracle verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
       - name: Read-only BNB per-market flash-loan configuration audit
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-flashloan-markets.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
       - name: Read-only BNB runtime fingerprint verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-runtime.mjs
       - name: Read-only BNB Liquidator immutable-linked runtime verification
         if: github.event_name != 'pull_request'
