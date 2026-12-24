@@ -109,6 +109,7 @@ contract VenusCoreFlashExecutorForkTest {
         );
 
         VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
+        executor.setProfitRecipient(address(0xBEEF));
 
         // Simulate only governance authorization on this disposable local fork.
         // This is not a mainnet write and does not prove a deployed executor is authorized.
