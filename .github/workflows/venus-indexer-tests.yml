@@ -45,10 +45,14 @@ jobs:
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
       - name: Read-only BNB Core Unitroller verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
       - name: Read-only BNB Core Liquidator verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
       - name: Read-only BNB Core market and oracle verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
+        if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs

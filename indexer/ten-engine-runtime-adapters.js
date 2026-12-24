@@ -80,23 +80,23 @@ export function createTenEngineRuntimeAdapters({ env, rpc, maxCandidates = 25 } 
 
   return {
     historical_discovery: async () => {
-      const [cursor, start, accounts, markets] = await Promise.all([
-        env.DB.prepare("SELECT value FROM indexer_state WHERE key='cursor_block'").first(),
-        env.DB.prepare("SELECT value FROM indexer_state WHERE key='start_block'").first(),
-        env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_accounts").first(),
-        env.DB.prepare("SELECT COUNT(*) AS n FROM indexed_markets").first()
-      ]);
-      if (!cursor || !start) {
+      // Read only the two checkpoint rows. Avoid COUNT(*) over large history tables:
+      // this endpoint may be polled, so aggregate scans would consume the D1 row-read budget.
+      const state = await env.DB.prepare(
+        "SELECT key, value FROM indexer_state WHERE key IN (?, ?)"
+      ).bind("cursor_block", "start_block").all();
+      const values = new Map((state.results || []).map(row => [row.key, row.value]));
+      const cursor = values.get("cursor_block");
+      const start = values.get("start_block");
+      if (cursor === undefined || start === undefined) {
         return { status: "not_configured", reason: "Historical index start/cursor is not initialized", execution: "disabled" };
       }
       return {
         status: "success",
         verified: true,
-        source: "read-only D1 index metadata",
-        startBlock: Number(start.value),
-        indexedThroughBlock: Number(cursor.value),
-        indexedAccounts: Number(accounts?.n || 0),
-        indexedMarkets: Number(markets?.n || 0),
+        source: "read-only D1 checkpoint metadata",
+        startBlock: Number(start),
+        indexedThroughBlock: Number(cursor),
         coverageComplete: false,
         execution: "disabled"
       };

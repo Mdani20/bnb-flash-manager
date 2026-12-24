@@ -11,13 +11,15 @@ function fakeDb() {
         bind() { return this; },
         async first() {
           calls.push(["first", sql]);
-          if (sql.includes("key='cursor_block'")) return { value: "100" };
-          if (sql.includes("key='start_block'")) return { value: "50" };
-          if (sql.includes("COUNT(*) AS n FROM indexed_accounts")) return { n: 0 };
-          if (sql.includes("COUNT(*) AS n FROM indexed_markets")) return { n: 55 };
           return null;
         },
-        async all() { calls.push(["all", sql]); return { results: [] }; }
+        async all() {
+          calls.push(["all", sql]);
+          if (sql.includes("FROM indexer_state")) {
+            return { results: [{ key: "cursor_block", value: "100" }, { key: "start_block", value: "50" }] };
+          }
+          return { results: [] };
+        }
       };
     }
   };
@@ -36,7 +38,9 @@ test("runtime connects read-only history, RPC and health adapters; later stages 
   const result = await runTenEngineRuntime({ env: { DB }, rpc });
   assert.equal(result.status, "incomplete");
   assert.equal(result.stages[0].status, "success");
-  assert.equal(result.stages[0].output.indexedMarkets, 55);
+  assert.equal(result.stages[0].output.indexedThroughBlock, 100);
+  assert.equal(DB.calls.filter(([kind, sql]) => kind === "all" && sql.includes("FROM indexer_state")).length, 1);
+  assert.ok(DB.calls.every(([, sql]) => !/COUNT\s*\(\*\)/i.test(sql)));
   assert.equal(result.stages[1].status, "success");
   assert.equal(result.stages[1].output.blockTag, "0x60");
   assert.equal(result.stages[2].status, "success");
