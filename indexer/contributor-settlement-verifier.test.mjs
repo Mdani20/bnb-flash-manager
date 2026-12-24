@@ -65,11 +65,13 @@ test("receipt verification rejects non-WBNB profit tokens until trusted gas conv
     else if(req.method==="eth_getTransactionByHash")result={to:exec,from:caller};
     else if(req.method==="eth_chainId")result="0x38";
     else if(req.method==="eth_blockNumber")result="0x78";
+    else if(req.method==="eth_getCode")result="0x6000";
+    else if(req.method==="web3_sha3")result=runtimeHash;
     return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
   };
   try {
     await assert.rejects(verifyRealizedContributorTrade({
-      rpcUrl:"https://rpc.example",txHash,executor:exec,caller,
+      rpcUrl:"https://rpc.example",txHash,executor:exec,caller,expectedRuntimeCodeHash:runtimeHash,
       claim:{borrower,debtMarket,collateralMarket,profitRecipient:recipient},minConfirmations:12
     }),/completion event is missing/);
   } finally { globalThis.fetch=originalFetch; }
