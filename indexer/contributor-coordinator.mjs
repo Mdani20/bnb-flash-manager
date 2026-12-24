@@ -1,4 +1,5 @@
 import { validateDeviceDiscovery, calculateContributorSettlement } from "./contributor-attribution.mjs";
+import { verifyRealizedContributorTrade } from "./contributor-settlement-verifier.mjs";
 
 const DEVICE_ID = /^[a-zA-Z0-9_-]{8,80}$/;
 const ACCOUNT_ID = /^[a-zA-Z0-9_-]{8,80}$/;
@@ -40,7 +41,7 @@ function newDeviceToken() {
 /**
  * Single-writer coordinator. Device identity is derived from a hashed,
  * revocable per-device bearer credential, never from client-supplied IDs.
- * Settlement stays disabled until an independent on-chain verifier is wired.
+ * Settlement requires an independently verified BNB Chain executor receipt.
  */
 export class ContributorCoordinator {
   constructor(state, env) {
@@ -155,9 +156,45 @@ export class ContributorCoordinator {
       }
 
       if (path === "/settle") {
-        // Do not trust caller-supplied "confirmed" or netProfitRaw. The trusted
-        // receipt + balance-delta verifier is intentionally not integrated yet.
-        return response({ ok: false, error: "Settlement locked: independent on-chain receipt and realized-net-profit verification is not configured" }, 503);
+        if (!authorizedService(request, this.env)) return response({ ok: false, error: "Unauthorized settlement service request" }, 401);
+        const opportunityKey = String(body.opportunityKey || "");
+        const txHash = String(body.txHash || "");
+        if (opportunityKey.length < 20 || !/^0x[0-9a-f]{64}$/i.test(txHash)) {
+          return response({ ok: false, error: "Valid opportunityKey and transaction hash are required" }, 400);
+        }
+        const claim = await this.state.storage.get("claim:" + opportunityKey);
+        if (!claim) return response({ ok: false, error: "First-device discovery claim not found" }, 404);
+        const rpcUrl = String(this.env.BSC_RPC_URL || this.env.BSC_RPC_URLS || "").split(",").map(x => x.trim()).find(Boolean);
+        const executor = String(this.env.EXECUTOR_ADDRESS || "");
+        const caller = String(this.env.EXECUTOR_CALLER_ADDRESS || "");
+        const profitRecipient = String(this.env.PROFIT_RECIPIENT_ADDRESS || "");
+        const contributorShareBps = Number(this.env.CONTRIBUTOR_SHARE_BPS || 1000);
+        const verified = await verifyRealizedContributorTrade({
+          rpcUrl, txHash, executor, caller,
+          claim: { ...claim, profitRecipient },
+          minConfirmations: Number(this.env.SETTLEMENT_MIN_CONFIRMATIONS || 12)
+        });
+        const settlement = calculateContributorSettlement({
+          tradeId: verified.txHash, opportunityKey, deviceId: claim.deviceId,
+          accountId: claim.accountId, profitToken: verified.profitToken,
+          netProfitRaw: verified.netProfitRaw, contributorShareBps,
+          tradeStatus: "confirmed"
+        });
+        const result = await this.state.storage.transaction(async tx => {
+          const key = "settlement:" + verified.txHash;
+          const prior = await tx.get(key);
+          if (prior) {
+            if (prior.opportunityKey !== opportunityKey) throw new Error("Transaction hash is already attributed to another opportunity");
+            return { created: false, settlement: prior };
+          }
+          const existingTrade = await tx.get("settlement-opportunity:" + opportunityKey);
+          if (existingTrade && existingTrade !== verified.txHash) throw new Error("Opportunity already has a settled trade");
+          const ledger = { ...settlement, verification: verified, createdAt: new Date().toISOString(), status: "verified_payable_ledger_only", payoutSubmitted: false };
+          await tx.put(key, ledger);
+          await tx.put("settlement-opportunity:" + opportunityKey, verified.txHash);
+          return { created: true, settlement: ledger };
+        });
+        return response({ ok: true, ...result }, result.created ? 201 : 200);
       }
 
       return response({ ok: false, error: "Not found" }, 404);
