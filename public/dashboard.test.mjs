@@ -181,13 +181,14 @@ test("mobile and tablet dashboard reads the live Preview watcher and labels Shor
 });
 
 
-test("Android and Windows apps load the live dashboard with an offline desktop fallback", () => {
+test("Android and Windows apps load the bundled dashboard and connect to the read-only watcher", () => {
   const capacitor = JSON.parse(readFileSync(resolve(root, "..", "capacitor.config.json"), "utf8"));
-  assert.equal(capacitor.server.url, "https://mdani20.github.io/bnb-flash-manager/");
-  assert.ok(capacitor.server.allowNavigation.includes("mdani20.github.io"));
+  assert.equal(capacitor.webDir, "public");
+  assert.equal(capacitor.server.url, undefined);
+  assert.ok(capacitor.server.allowNavigation.includes("bnb-liquidation-watcher-preview.mohsendani20.workers.dev"));
   const desktop = readFileSync(resolve(root, "..", "desktop", "main.cjs"), "utf8");
-  assert.match(desktop, /win\.loadURL\(DASHBOARD_URL\)/);
   assert.match(desktop, /win\.loadFile\(DASHBOARD_FILE\)/);
+  assert.match(desktop, /if \(DASHBOARD_URL\) win\.loadURL\(DASHBOARD_URL\)/);
   assert.match(desktop, /did-fail-load/);
 });
 
