@@ -16,9 +16,9 @@ const log = (name, data) => ({
   logIndex: "0x2"
 });
 
-test("Mint and Redeem decode their three non-indexed ABI words", () => {
+test("Mint and Redeem decode their four non-indexed ABI words", () => {
   for (const name of ["Mint", "Redeem"]) {
-    const item = log(name, [borrower, "1", "2"]);
+    const item = log(name, [borrower, "1", "2", "3"]);
     assert.equal(decodeVTokenEventAccount(item, name), "0x" + borrower);
     assert.equal(validateVTokenEventLog(item, name), true);
   }
@@ -46,7 +46,7 @@ test("rejects malformed ABI lengths, non-zero address padding and topic mismatch
 });
 
 test("rejects invalid transaction metadata and malformed addresses", () => {
-  const item = log("Mint", [borrower, "1", "2"]);
+  const item = log("Mint", [borrower, "1", "2", "3"]);
   assert.equal(validateVTokenEventLog({ ...item, transactionHash: "0x12" }, "Mint"), false);
   assert.equal(validateVTokenEventLog({ ...item, address: "0x1234" }, "Mint"), false);
 });
