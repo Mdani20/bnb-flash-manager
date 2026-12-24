@@ -41,6 +41,7 @@ test("receipt verification reconciles executor events, ERC20 transfer, confirmat
     else if(req.method==="eth_getCode")result="0x6000";
     else if(req.method==="web3_sha3")result=runtimeHash;
     else if(req.method==="eth_call")result=topicAddress(token);
+    else if(req.method==="eth_getBlockByNumber")result={timestamp:"0x6553f100"};
     else throw new Error("unexpected rpc method "+req.method);
     return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200,headers:{"content-type":"application/json"}});
   };
@@ -56,7 +57,7 @@ test("receipt verification reconciles executor events, ERC20 transfer, confirmat
   } finally { globalThis.fetch=originalFetch; }
 });
 
-test("receipt verification rejects non-WBNB profit tokens until trusted gas conversion is available", async () => {
+test("receipt verification rejects transactions without the executor completion event", async () => {
   const originalFetch=globalThis.fetch;
   const dummy=addr("5");
   globalThis.fetch=async (_url,options)=>{
