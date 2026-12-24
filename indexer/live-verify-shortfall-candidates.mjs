@@ -95,13 +95,13 @@ const reconciled = report.results.map(item => {
       "Current oracle-valued debt/collateral positions do not support the reported aggregate shortfall."
   };
 });
-let deepCandidateScreen = { status: "not_run", reason: "No reconciled shortfall candidate." };
+const deepCandidateScreens = [];
+const deepCandidateLimit = Math.max(1, Math.min(3, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 3)));
 const priority = reconciled
   .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
   .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
     BigInt(b.debtUsdWad) < BigInt(a.debtUsdWad) ? -1 : 0);
-if (priority.length) {
-  const lead = priority[0];
+for (const lead of priority.slice(0, deepCandidateLimit)) {
   try {
     const leadPositions = lead.debtPositions.concat(lead.collateralPositions);
     const marketAddresses = [...new Set(leadPositions.map(position => position.market.toLowerCase()))];
@@ -220,7 +220,7 @@ if (priority.length) {
         });
       }
     }
-    deepCandidateScreen = {
+    deepCandidateScreens.push({
       status: "read_only_pair_and_dex_screen_complete",
       borrower: lead.account,
       evaluatedAtBlock: blockNumber,
@@ -232,7 +232,7 @@ if (priority.length) {
       gasFloorNote: "21,000 gas intrinsic minimum only; actual contract transaction gas is higher.",
       pairChecks,
       releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
-    };
+    });
     if (/^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || "")) {
       deepCandidateScreen.executorAuthorization = await verifyCoreFlashLoanExecutor({
         rpc, executor: process.env.EXECUTOR_ADDRESS, blockTag, unitroller: COMPTROLLER
@@ -244,11 +244,11 @@ if (priority.length) {
       };
     }
   } catch (error) {
-    deepCandidateScreen = {
+    deepCandidateScreens.push({
       status: "deep_screen_failed_closed",
       borrower: lead.account,
       reason: String(error?.message || error).slice(0, 400)
-    };
+    });
   }
 }
 
@@ -287,7 +287,8 @@ const summary = {
     .filter(item => item.healthStatus === "scan_error")
     .map(item => ({ account: item.account, error: item.error })),
   reconciledShortfallAccounts: reconciled.filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate").length,
-  deepCandidateScreen,
+  deepCandidateScreens,
+  deepCandidateLimit,
   limitations: report.limitations.concat([
     "Aggregate shortfall is cross-checked against same-block oracle-valued debt and collateral positions; mismatches fail closed.",
     "This is a live health/position recheck only; no liquidation permission, DEX quote, gas, net profit, fork simulation, or transaction execution is inferred."
