@@ -266,6 +266,7 @@ const summary = {
     .filter(item => item.healthStatus === "scan_error")
     .map(item => ({ account: item.account, error: item.error })),
   reconciledShortfallAccounts: reconciled.filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate").length,
+  deepCandidateScreen,
   limitations: report.limitations.concat([
     "Aggregate shortfall is cross-checked against same-block oracle-valued debt and collateral positions; mismatches fail closed.",
     "This is a live health/position recheck only; no liquidation permission, DEX quote, gas, net profit, fork simulation, or transaction execution is inferred."
