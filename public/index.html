@@ -141,9 +141,15 @@ body[data-theme="light"] .market-source,body[data-theme="light"] .muted{color:#6
  <div class="panel" id="opportunities">
   <div class="sectionhead"><div><h2>فرصت‌یاب Venus</h2><p>دادهٔ واقعی فقط از اسکنر read-only و در بلاک ثابت نمایش داده می‌شود.</p></div><a class="btn" href="scanner.html">باز کردن اسکنر کامل</a><button class="btn" type="button" id="refreshOpportunityBtn">بروزرسانی اسکن</button></div>
   <div class="empty" id="opportunityConnection" role="status" aria-live="polite">وضعیت اتصال موتور فرصت‌یاب در حال بررسی است…</div>
-  <div class="rowline"><span>کاندیداهای بدهی + وثیقه + Shortfall</span><strong id="opportunityCandidateCount">—</strong></div>
-  <div class="rowline"><span>بلاک ارزیابی</span><strong id="opportunityBlock">—</strong></div>
-  <div class="rowline"><span>پوشش تاریخی ایندکسر</span><strong id="opportunityCoverage">—</strong></div>
+  <div class="rowline"><span>حساب‌های دارای Shortfall در آخرین snapshot</span><strong id="opportunityCandidateCount">—</strong></div>
+  <div class="rowline"><span>بلاک امن آخرین بررسی</span><strong id="opportunityBlock">—</strong></div>
+  <div class="rowline"><span>آدرس‌های تحت رصد</span><strong id="watcherTracked">—</strong></div>
+  <div class="rowline"><span>آدرس‌های کشف‌شده از رویدادها (تجمعی)</span><strong id="watcherSeen">—</strong></div>
+  <div class="rowline"><span>بررسی‌های سلامت حساب (تجمعی)</span><strong id="watcherChecks">—</strong></div>
+  <div class="rowline"><span>چرخه‌های موفق پایش</span><strong id="watcherRuns">—</strong></div>
+  <div class="rowline"><span>صف بررسی معوق</span><strong id="watcherPending">—</strong></div>
+  <div class="rowline"><span>آخرین چرخه</span><strong id="watcherLastRun">—</strong></div>
+  <div class="notice">این آمار مستقیماً از پایشگر مستقل Preview خوانده می‌شود؛ داده‌ها فقط برای کشف و Shortfall هستند و سود خالص یا قابلیت اجرای معامله را اثبات نمی‌کنند.</div>
   <div id="opportunityCandidateList" class="list"><div class="rowline"><span>فهرست کاندیداها</span><span class="tag">در انتظار اتصال</span></div></div>
   <div class="notice">Shortfall به‌تنهایی فرصت سودآور نیست. تا پیش از بررسی مجوز Liquidator، مقدار قابل بازپرداخت، وثیقهٔ قابل برداشت، مسیر DEX، گس و شبیه‌سازی تراکنش، هیچ موردی «قابل اجرا» یا «سودآور» اعلام نمی‌شود.</div>
  </div>
@@ -233,6 +239,7 @@ body[data-theme="light"] .market-source,body[data-theme="light"] .muted{color:#6
 </div>
 <script>
 const API_BASE = "https://purple-resonance-8bf6.mohsendani20.workers.dev";
+const WATCHER_API_BASE = "https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
 async function getJson(path){
  const response=await fetch(API_BASE+path,{cache:"no-store",headers:{"accept":"application/json"}});
  const body=await response.json().catch(()=>({}));
@@ -288,52 +295,71 @@ function setupAdminAvatar(){
  });
  loadAdminAvatar();
 }
+function formatWatcherShortfall(raw){
+ try{
+  const value=BigInt(raw||"0");
+  const whole=value/1000000000000000000n;
+  const fraction=(value%1000000000000000000n).toString().padStart(18,"0").slice(0,2);
+  return "$"+whole.toString()+"."+fraction;
+ }catch{return "—";}
+}
 async function refreshOpportunityRadar(){
  const status=document.getElementById("opportunityConnection");
  const list=document.getElementById("opportunityCandidateList");
  const button=document.getElementById("refreshOpportunityBtn");
  if(button){button.disabled=true;button.textContent="در حال دریافت…";}
- if(status)status.textContent="در حال اتصال به موتور فرصت‌یاب Venus…";
+ if(status)status.textContent="در حال دریافت وضعیت پایشگر زنده Venus…";
  try{
-  const response=await fetch(API_BASE+"/opportunity-radar",{cache:"no-store",headers:{accept:"application/json"}});
+  const response=await fetch(WATCHER_API_BASE+"/status",{cache:"no-store",headers:{accept:"application/json"}});
   const data=await response.json().catch(()=>({}));
-  if(data.status==="not_configured"){
-   if(status)status.textContent="موتور تاریخی هنوز به Worker اصلی متصل نشده است؛ هیچ فرصت ساختگی نمایش داده نمی‌شود.";
-   setText("opportunityCandidateCount","۰");
-   setText("opportunityBlock","در انتظار راه‌اندازی");
-   setText("opportunityCoverage","تنظیم نشده");
-   if(list)list.textContent="پس از استقرار ایندکسر و تنظیم VENUS_INDEXER_URL، کاندیداهای واقعی اینجا نمایش داده می‌شوند.";
-   return;
+  if(!response.ok||data.ok!==true||data.mode!=="read-only")throw new Error(data.error||("HTTP "+response.status));
+  const lastRunMs=data.lastRunAt?Date.parse(data.lastRunAt):NaN;
+  const ageMs=Date.now()-lastRunMs;
+  const fresh=Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=5*60*1000;
+  setText("opportunityCandidateCount",Number(data.shortfallCandidates??0).toLocaleString("en-US"));
+  setText("opportunityBlock",Number(data.cursorBlock??0).toLocaleString("en-US"));
+  setText("opportunityCoverage","پایش زنده · "+Number(data.trackedBorrowers??0).toLocaleString("en-US")+" آدرس");
+  setText("watcherTracked",Number(data.trackedBorrowers??0).toLocaleString("en-US"));
+  setText("watcherSeen",Number(data.totalBorrowersSeen??0).toLocaleString("en-US"));
+  setText("watcherChecks",Number(data.totalShortfallChecks??0).toLocaleString("en-US"));
+  setText("watcherRuns",Number(data.runs??0).toLocaleString("en-US"));
+  setText("watcherPending",Number(data.pendingBorrowers??0).toLocaleString("en-US"));
+  setText("watcherLastRun",Number.isFinite(lastRunMs)?new Date(lastRunMs).toLocaleString():"هنوز اجرا نشده");
+  if(status){
+   status.textContent=fresh
+    ?"پایشگر فعال است · آخرین چرخه تازه · فقط خواندنی"
+    :"سرویس پاسخ می‌دهد، اما آخرین چرخه تازه نیست؛ زمان آخرین اجرا را بررسی کن.";
+   if(data.lastError)status.textContent+=" · "+String(data.lastError);
   }
-  if(!response.ok||data.status!=="connected")throw new Error(data.message||("HTTP "+response.status));
-  const candidates=Array.isArray(data.candidates)?data.candidates:[];
-  setText("opportunityCandidateCount",Number(data.candidateCount??candidates.length).toLocaleString("en-US"));
-  setText("opportunityBlock",String(data.indexerStatus?.cursorBlock??"—"));
-  const start=data.coverage?.configuredStartBlock,through=data.coverage?.indexedThroughBlock;
-  setText("opportunityCoverage",start==null||through==null?"ناقص":Number(start).toLocaleString("en-US")+" تا "+Number(through).toLocaleString("en-US"));
-  if(status)status.textContent="ایندکسر متصل است؛ موارد زیر فقط کاندیدای نیازمند بررسی‌اند، نه فرصت سودآور تأییدشده.";
   if(list){
    list.replaceChildren();
-   if(!candidates.length)list.textContent="در این اسکن کاندیدای Shortfall همراه با بدهی و وثیقه پیدا نشد.";
-   for(const candidate of candidates.slice(0,10)){
-    const row=document.createElement("div");row.className="rowline";
-    const address=document.createElement("span");address.textContent=String(candidate.address||"آدرس نامشخص");
-    const detail=document.createElement("span");detail.className="tag";
-    detail.textContent="بلاک "+String(candidate.block_number??"—")+" · بدهی "+String(candidate.debt_market_count??"—")+" بازار · وثیقه "+String(candidate.collateral_market_count??"—")+" بازار";
-    row.append(address,detail);list.appendChild(row);
+   const candidates=Array.isArray(data.candidates)?data.candidates:[];
+   if(!candidates.length){
+    list.textContent="در آخرین snapshot هیچ حساب دارای Shortfall ثبت نشده است.";
+   }else{
+    for(const candidate of candidates.slice(0,10)){
+     const row=document.createElement("div");row.className="rowline";
+     const address=document.createElement("span");
+     const raw=String(candidate.address||"");
+     address.textContent=raw?raw.slice(0,8)+"…"+raw.slice(-6):"آدرس نامشخص";
+     address.title=raw;
+     const detail=document.createElement("span");detail.className="tag";
+     detail.textContent="Shortfall ≈ "+formatWatcherShortfall(candidate.shortfallRaw)+" · بلاک "+String(candidate.checkedAtBlock??"—");
+     row.append(address,detail);list.appendChild(row);
+    }
    }
   }
  }catch(error){
-  if(status)status.textContent="اتصال به ایندکسر برقرار نشد: "+String(error.message||error);
-  setText("opportunityCandidateCount","—");
-  setText("opportunityBlock","—");
-  setText("opportunityCoverage","نامشخص");
-  if(list)list.textContent="تا زمان برقراری اتصال، هیچ داده‌ای به‌عنوان فرصت نمایش داده نمی‌شود.";
+  if(status)status.textContent="اتصال به پایشگر برقرار نشد: "+String(error.message||error);
+  for(const id of ["opportunityCandidateCount","opportunityBlock","opportunityCoverage","watcherTracked","watcherSeen","watcherChecks","watcherRuns","watcherPending","watcherLastRun"])setText(id,"—");
+  if(list)list.textContent="داده‌ای دریافت نشد؛ هیچ فرصت یا عددی به‌صورت ساختگی نمایش داده نمی‌شود.";
  }finally{
   if(button){button.disabled=false;button.textContent="بروزرسانی اسکن";}
  }
 }
 document.getElementById("refreshOpportunityBtn")?.addEventListener("click",refreshOpportunityRadar);
+setInterval(()=>{if(!document.hidden)refreshOpportunityRadar();},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOpportunityRadar();});
 
 async function refreshAll(){
  const button=document.getElementById("refreshBtn");button.disabled=true;button.textContent="در حال بروزرسانی…";

@@ -5,9 +5,9 @@
   "server": {
     "allowNavigation": [
       "mdani20.github.io",
-      "purple-resonance-8bf6.mohsendani20.workers.dev"
-    ],
-    "url": "https://mdani20.github.io/bnb-flash-manager/"
+      "purple-resonance-8bf6.mohsendani20.workers.dev",
+      "bnb-liquidation-watcher-preview.mohsendani20.workers.dev"
+    ]
   },
   "android": {
     "allowMixedContent": false

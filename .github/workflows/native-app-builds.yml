@@ -7,6 +7,7 @@ on:
       - "feature/central-dashboard-ui"
       - "fix/native-dashboard-worker-api"
       - "feature/admin-profile-avatar"
+      - "feature/android-tablet-live-watcher"
     paths:
       - "package.json"
       - "capacitor.config.json"

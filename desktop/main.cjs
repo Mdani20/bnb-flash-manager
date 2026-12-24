@@ -2,7 +2,7 @@ const { app, BrowserWindow, shell } = require("electron");
 const path = require("node:path");
 
 const DASHBOARD_FILE = path.join(__dirname, "..", "public", "index.html");
-const DASHBOARD_URL = process.env.BNB_DASHBOARD_URL || "https://mdani20.github.io/bnb-flash-manager/";
+const DASHBOARD_URL = process.env.BNB_DASHBOARD_URL || "";
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -29,7 +29,8 @@ function createWindow() {
       win.loadFile(DASHBOARD_FILE);
     }
   });
-  win.loadURL(DASHBOARD_URL);
+  if (DASHBOARD_URL) win.loadURL(DASHBOARD_URL);
+  else win.loadFile(DASHBOARD_FILE);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
