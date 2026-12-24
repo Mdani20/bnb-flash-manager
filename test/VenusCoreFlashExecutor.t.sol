@@ -250,6 +250,7 @@ contract VenusCoreFlashExecutorTest {
         router.setOutputAmount(420);
 
         executor = new VenusCoreFlashExecutor(address(comptroller), address(liquidator));
+        executor.setProfitRecipient(address(0xBEEF));
         executor.setRouter(address(router), true);
         executor.setTokenAllowed(address(debtToken), true);
         executor.setTokenAllowed(address(collateralToken), true);
