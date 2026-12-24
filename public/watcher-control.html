@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b2d"><title>کنترل پایش Venus</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1424;color:#eef4ff;font:16px Tahoma,Arial,sans-serif;padding:18px;max-width:760px;margin:auto}
+h1{font-size:23px}.sub{color:#a9bad1;line-height:1.8}.card{background:#17263b;border:1px solid #2a405d;border-radius:16px;padding:18px;margin:14px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.state{font-weight:bold}.on{color:#70e1a0}.off{color:#ffbd75}
+button,input{font:inherit;border-radius:10px;padding:13px;border:1px solid #456080}button{background:#1769e0;color:white;cursor:pointer;min-width:120px}button:disabled{opacity:.5;cursor:wait}input{width:100%;background:#0d1929;color:white;margin:10px 0}
+.small{font-size:13px;color:#a9bad1}.danger{border-color:#76504b}.locked{color:#ff9e91;font-weight:bold}
+</style></head>
+<body>
+<h1>کنترل پایش Venus</h1>
+<p class="sub">پنل سازگار با موبایل، تبلت و دسکتاپ برای روشن/خاموش کردن پایش خودکار. این کنترل فقط چرخهٔ پایش خواندنی را متوقف یا فعال می‌کند.</p>
+<div class="card">
+<div class="row"><strong>وضعیت پایش خودکار</strong><span id="state" class="state">در حال دریافت…</span></div>
+<p id="meta" class="small">در انتظار پاسخ سرویس</p>
+<div class="row"><button id="refresh" onclick="refreshStatus()">به‌روزرسانی</button><button id="toggle" onclick="toggleMonitoring()" disabled>—</button></div>
+<p id="message" class="small" role="status"></p>
+</div>
+<div class="card">
+<strong>مجوز کنترل</strong>
+<p class="small">برای تغییر وضعیت، توکن مدیریتی کنترل را وارد کنید. توکن در این صفحه ذخیره نمی‌شود و فقط برای همان درخواست ارسال می‌شود.</p>
+<input id="token" type="password" autocomplete="off" placeholder="WATCHER_CONTROL_TOKEN">
+<button onclick="refreshStatus()">بررسی وضعیت</button>
+</div>
+<div class="card danger">
+<strong>ارسال معاملهٔ واقعی</strong>
+<p class="locked">قفل و غیرفعال</p>
+<p class="small">این صفحه هیچ امضا، تأیید قرارداد، ارسال تراکنش یا دسترسی به کیف پول ندارد. روشن کردن پایش به معنی اجازهٔ معامله نیست.</p>
+</div>
+<script>
+const API="https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
+let enabled=null;
+async function refreshStatus(){
+ const state=document.getElementById("state"),msg=document.getElementById("message"),btn=document.getElementById("toggle");
+ state.textContent="در حال دریافت…";btn.disabled=true;msg.textContent="";
+ try{
+  const r=await fetch(API+"/control",{cache:"no-store"}),d=await r.json();
+  if(!r.ok||!d.ok)throw new Error(d.error||"پاسخ سرویس نامعتبر است");
+  enabled=!!d.monitoringEnabled;state.textContent=enabled?"روشن":"خاموش";state.className="state "+(enabled?"on":"off");
+  document.getElementById("meta").textContent="آخرین تغییر: "+(d.updatedAt||"ثبت نشده")+" | معاملهٔ واقعی: غیرفعال";
+  btn.textContent=enabled?"خاموش کردن پایش":"روشن کردن پایش";btn.disabled=false;
+ }catch(e){state.textContent="عدم دسترسی";state.className="state off";msg.textContent=e.message;enabled=null;}
+}
+async function toggleMonitoring(){
+ const token=document.getElementById("token").value.trim(),msg=document.getElementById("message"),btn=document.getElementById("toggle");
+ if(token.length<32){msg.textContent="توکن معتبر (حداقل ۳۲ نویسه) وارد کنید.";return;}
+ btn.disabled=true;msg.textContent="در حال ثبت تغییر…";
+ try{
+  const r=await fetch(API+"/control",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({monitoringEnabled:!enabled})});
+  const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"ثبت تغییر ناموفق بود");
+  enabled=!!d.monitoringEnabled;msg.textContent="وضعیت پایش تغییر کرد.";document.getElementById("token").value="";await refreshStatus();
+ }catch(e){msg.textContent=e.message;btn.disabled=false;}
+}
+refreshStatus();setInterval(refreshStatus,30000);
+</script></body></html>
