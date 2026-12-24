@@ -50,6 +50,12 @@ async function readAddress(rpc, target, signature, blockTag) {
     { to: target, data: selector(signature) }, blockTag
   ]));
 }
+async function readAddressWithArg(rpc, target, signature, account, blockTag) {
+  const data = selector(signature) + addressArg(account);
+  return decodeAddress(await rpcCall(rpc, "eth_call", [
+    { to: target, data }, blockTag
+  ]));
+}
 async function readBool(rpc, target, signature, account, blockTag) {
   const data = selector(signature) + addressArg(account);
   const value = decodeWord(await rpcCall(rpc, "eth_call", [
@@ -68,7 +74,9 @@ export async function inspectBStockLiquidator({
   rpc,
   blockTag,
   proxy = BSTOCK_LIQUIDATOR.proxy,
-  authorizeCheck = verifyCoreFlashLoanExecutor
+  authorizeCheck = verifyCoreFlashLoanExecutor,
+  operatorProbeAddress = null,
+  routerProbeAddresses = []
 }) {
   if (typeof rpc !== "function") throw new Error("RPC function is required");
   if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed blockTag is required");
@@ -106,6 +114,45 @@ export async function inspectBStockLiquidator({
   const flashLoanAuthorization = await authorizeCheck({
     rpc, executor: normalizedProxy, blockTag, unitroller: VENUS_LIQUIDATOR_ADDRESSES.comptroller
   });
+  if (operatorProbeAddress !== null && !/^0x[0-9a-fA-F]{40}$/.test(operatorProbeAddress)) {
+    throw new Error("operatorProbeAddress must be a valid EVM address");
+  }
+  if (!Array.isArray(routerProbeAddresses) || routerProbeAddresses.length > 10 ||
+      routerProbeAddresses.some(address => !/^0x[0-9a-fA-F]{40}$/.test(address || ""))) {
+    throw new Error("routerProbeAddresses must contain at most 10 valid EVM addresses");
+  }
+  const operatorAllowed = operatorProbeAddress
+    ? await readBool(rpc, normalizedProxy, "isOperator(address)", operatorProbeAddress, blockTag)
+    : null;
+  const callerIsOwner = operatorProbeAddress
+    ? operatorProbeAddress.toLowerCase() === owner.toLowerCase()
+    : null;
+  const callerAllowed = operatorProbeAddress
+    ? callerIsOwner === true || operatorAllowed === true
+    : false;
+  const routerAccess = await Promise.all(routerProbeAddresses.map(async router => {
+    const allowed = await readBool(rpc, normalizedProxy, "isRouter(address)", router, blockTag);
+    let codePresent = false;
+    let spender = null;
+    let spenderCodePresent = false;
+    if (allowed) {
+      const code = await getCode(rpc, router.toLowerCase(), blockTag);
+      codePresent = code.length > 2;
+      spender = await readAddressWithArg(rpc, normalizedProxy, "routerSpender(address)", router, blockTag);
+      const effectiveSpender = spender === ZERO ? router.toLowerCase() : spender;
+      const spenderCode = await getCode(rpc, effectiveSpender, blockTag);
+      spenderCodePresent = spenderCode.length > 2;
+    }
+    return {
+      router: router.toLowerCase(),
+      allowed,
+      codePresent,
+      spender,
+      spenderCodePresent,
+      usable: allowed && codePresent && spenderCodePresent
+    };
+  }));
+  const routerReady = routerAccess.some(item => item.usable);
   const implementationMatchesDocumented =
     implementation === BSTOCK_LIQUIDATOR.documentedImplementation.toLowerCase();
 
@@ -131,6 +178,20 @@ export async function inspectBStockLiquidator({
       poolRegistryConfigured: poolRegistry !== ZERO
     },
     flashLoanAuthorization,
+    access: {
+      operator: operatorProbeAddress
+        ? { address: operatorProbeAddress.toLowerCase(), allowed: operatorAllowed }
+        : { status: "not_configured", reason: "Set BSTOCK_OPERATOR_PROBE_ADDRESS to the actual transaction caller before relying on operator access." },
+      caller: operatorProbeAddress
+        ? { address: operatorProbeAddress.toLowerCase(), isOwner: callerIsOwner, isOperator: operatorAllowed, allowed: callerAllowed }
+        : { status: "not_configured", reason: "Set BSTOCK_OPERATOR_PROBE_ADDRESS to the actual transaction caller before relying on owner/operator access." },
+      routers: routerAccess,
+      routerReady,
+      actionable: implementationMatchesDocumented &&
+        flashLoanAuthorization?.authorized === true &&
+        callerAllowed === true &&
+        routerReady
+    },
     documentedAccessModel: "owner or allowlisted operator; flashLiquidate also requires Core authorizedFlashLoan",
     documentedCollateralScope: "bStock collateral markets; do not assume general-market support",
     documentedSwapModel: "allowlisted router(s) with caller-supplied swap calldata and minOut",
@@ -140,6 +201,7 @@ export async function inspectBStockLiquidator({
       "A live implementation address and code hash do not prove source verification or audit equivalence.",
       "The documented contract targets bStock collateral and must not be treated as a general-purpose replacement for this project's executor.",
       "Owner, operators, routers, router spenders, pool registry, and Core flash-loan authorization must be re-read at the execution block.",
+      "Access is actionable only when the configured caller is the owner or an allowlisted operator, at least one configured router and its effective spender have code, and Core flash-loan authorization is true.",
       "This check does not inspect a borrower, liquidation eligibility, debt/collateral balances, swap quote, gas, or net profitability.",
       "No transaction was built, signed, simulated, or submitted."
     ]

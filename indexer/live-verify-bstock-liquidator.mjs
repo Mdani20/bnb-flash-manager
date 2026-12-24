@@ -21,7 +21,20 @@ const latest = BigInt(await rpc("eth_blockNumber", []));
 const confirmations = 15n;
 if (latest <= confirmations) throw new Error("Insufficient block height for confirmation offset");
 const blockTag = "0x" + (latest - confirmations).toString(16);
-const report = await inspectBStockLiquidator({ rpc, blockTag });
+let routerProbeAddresses = [];
+if (process.env.BSTOCK_ROUTER_PROBE_ADDRESSES_JSON) {
+  try {
+    routerProbeAddresses = JSON.parse(process.env.BSTOCK_ROUTER_PROBE_ADDRESSES_JSON);
+  } catch {
+    throw new Error("BSTOCK_ROUTER_PROBE_ADDRESSES_JSON must be valid JSON");
+  }
+}
+const report = await inspectBStockLiquidator({
+  rpc,
+  blockTag,
+  operatorProbeAddress: process.env.BSTOCK_OPERATOR_PROBE_ADDRESS || null,
+  routerProbeAddresses
+});
 console.log(JSON.stringify({
   ...report,
   latestBlock: latest.toString(),
