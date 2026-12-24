@@ -39,3 +39,18 @@ CONFIRM_DEPLOY_VENUS_EXECUTOR=true forge script script/DeployVenusCoreFlashExecu
 ```
 
 After deployment, independently verify receipt and runtime bytecode. Venus authorization and restrictive configuration are separate reviewed operations; this script does not perform them.
+
+## Latest read-only BNB verification — 2026-12-24
+
+GitHub Actions workflow-dispatch run [51653693495](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51653693495) completed successfully on this branch. All four live verification steps, syntax check, and unit tests passed. No transaction was built, signed, or submitted.
+
+Observed evidence (the individual checks pinned nearby but not identical blocks):
+
+- Unitroller route check: block `141273328`; `getAssetsIn` selector `0xabfceffc` routed to `0x935905a58e91a406eead60cd9aabc7a64edae264`.
+- Liquidator check: block `141273330`; live proxy implementation resolved to `0xc8c6f55debb47f724761920b79dc3ab5399dbc62`; configured treasury share was `0.5e18` (50%).
+- Market/oracle check: block `141273333`; 55 markets discovered, 51 listed and 4 unlisted. `executeFlashLoan` selector `0x5544ed9c` was routed to `0xac54a4d148690b7fda22b1d29c4439acbf668fb2`. This proves selector routing only, not source/runtime or callback ABI equivalence.
+- BStockLiquidator check: block `141273432`; proxy implementation matched the documented address; Venus Core `authorizedFlashLoan` was true for the Venus BStockLiquidator proxy and the global flash-loan pause was false. The actual caller/operator probe was not configured and no router was supplied, so its project access remained **not actionable**.
+
+These observations do **not** establish authorization for this project's custom Executor. No custom Executor address exists yet, and its own `authorizedFlashLoan` mapping entry cannot be verified until a deployed address is available. The BStockLiquidator authorization is specific to the Venus-owned BStockLiquidator and must not be transferred by inference to this project.
+
+The next gates remain unchanged: match active deployed facet/vToken/Liquidator runtime and exact source/ABI; deploy only after independent review and explicit approval; then verify the exact custom Executor address authorization, caller/operator policy, borrower allowlist, and a pinned-fork transaction with exact gas and strictly positive net profit.
