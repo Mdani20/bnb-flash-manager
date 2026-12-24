@@ -120,7 +120,7 @@ if (priority.length) {
         const av = BigInt(a.underlyingBalanceRaw) * priceOf(a.market) / WAD;
         const bv = BigInt(b.underlyingBalanceRaw) * priceOf(b.market) / WAD;
         return bv > av ? 1 : bv < av ? -1 : 0;
-      }).slice(0, 3);
+      }).slice(0, 9);
     const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
     const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
     const pairChecks = [];
