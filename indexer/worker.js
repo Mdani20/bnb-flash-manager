@@ -478,7 +478,7 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   await setState(env.DB, "last_opportunity_scan_at", now);
   return {
     ...result,
-    candidateWindow: { total, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset },
+    candidateWindow: { pageCount: candidates.length, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset },
     persisted: statements.length
   };
 }
