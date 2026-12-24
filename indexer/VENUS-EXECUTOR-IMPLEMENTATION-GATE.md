@@ -127,3 +127,29 @@ The current draft includes owner-configured profit recipients, incremental reali
 5. The contributor settlement component currently writes a verified-profit ledger only; it does not send contributor payouts. The executor's configured profit recipient receives trade profit directly only after a real contract deployment and a successful on-chain trade.
 
 **Decision:** keep both executor paths and all live execution disabled. A passing mock suite and a local-fork simulation do not establish mainnet readiness or a profitable trade. Do not deploy, authorize, wire secrets, enable a signer, or broadcast until all gates above are independently passed and the user explicitly approves the live stage.
+
+
+## 2026-12-24 Preview infrastructure audit
+
+Read-only Cloudflare inspection at approximately 14:55 UTC:
+
+### Continuous watcher
+- Preview Worker `bnb-liquidation-watcher-preview` is deployed at 100% with Cron `*/2 * * * *` and KV-only state.
+- Latest KV snapshot: 153 runs, 5,878 event logs, 906 borrower addresses observed, 951 shortfall checks, 178 currently tracked addresses, 0 pending, 0 current shortfall candidates, and no last error.
+- This is event-driven account discovery plus rotating Comptroller shortfall checks. It does not read all account positions, calculate executable repay/seize routes, quote DEX trades, estimate net profit, or submit transactions.
+- The watcher uses zero D1 reads/writes. Its latest candidate count of zero does not invalidate older D1 health rows; those rows need a fresh same-block recheck.
+
+### Preview indexer and D1
+- The deployed `bnb-flash-manager-readonly-preview` has **no Cron schedule**. Its observed architecture currently exposes the Preview D1 binding but not the newer KV/DO bindings in the draft branch.
+- Preview D1 contains 55 markets, 2,191 event-derived accounts, 36,964 events, 282 health rows (259 healthy and 23 shortfall), 189 position snapshots, and **0 opportunity-check rows**.
+- The 23 shortfall rows with matching debt/collateral snapshots are historical, with latest health snapshot block **141,017,879** and last health scan **2026-12-23 11:36 UTC**. They are not current trade candidates until refreshed at one common recent block.
+- The indexer cursor is **3,123,824**, while the live watcher had reached **141,236,097**: a gap of **138,112,273 blocks**. With the current 10-block chunk setting, simply attaching a frequent Cron would be inefficient and would increase D1 usage without catching up in a useful time.
+- The deployed Preview settings do not include `EXECUTOR_ADDRESS`, `EXECUTOR_CALLER_ADDRESS`, `DEX_ROUTER_ALLOWLIST_JSON`, `MAX_FEE_PER_GAS_WEI`, `MAX_GAS_LIMIT`, `MAX_REPAY_USD_WAD`, or `MINIMUM_PROFIT_USD_WAD`. They also do not include the Pancake factory/pair-token configuration required for that funding mode.
+- Therefore the autonomous opportunity scanner is not configured and has not produced any persisted opportunity checks. Do not infer it is running from the fact that the base watcher is running.
+
+### Settlement and payout
+- The deployed Preview contributor coordinator integration is not yet active in the observed Worker architecture. The draft coordinator's settlement result is a verified accounting ledger, not a transfer.
+- Trade profit can reach the user's configured public recipient only through the executor contract after it is actually deployed, configured by its owner, authorized where required by Venus, and used in a successful on-chain transaction.
+- No executor deployment, live authorization, real trade, realized profit, or wallet deposit has been observed.
+
+**Operational decision:** keep the existing two-minute read-only watcher running; do not turn on the stale D1 indexer Cron. First build/enable a bounded, fresh-block opportunity scan over the watcher's active borrower set, refresh the 23 historical shortfall rows, and require a positive current-block net-profit result plus a pinned-fork simulation before any live-execution review.
