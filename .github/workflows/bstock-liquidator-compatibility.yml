@@ -36,7 +36,7 @@ jobs:
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/bstock-liquidator-verifier.test.mjs indexer/usd-valuation.test.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
-        run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
+        run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs | tee bstock-liquidator-report.json
 
       - name: Live recheck of Preview D1 shortfall candidates
         run: |
