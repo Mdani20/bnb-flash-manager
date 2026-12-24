@@ -6,11 +6,11 @@ const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
 const DEFAULT_RPCS = [
-  // Public third-party endpoints; official BNB public dataseeds are excluded
-  // because BNB Chain documents eth_getLogs as disabled on those mainnet endpoints.
-  "https://bnb.api.onfinality.io/public",
-  "https://bnb-mainnet.g.alchemy.com/public",
-  "https://rpc-bsc.blockmachine.io"
+  // Public endpoints with documented BNB support and event/log RPC coverage.
+  // Official BNB public dataseeds are excluded because eth_getLogs is disabled there.
+  "https://public.1rpc.io/bnb",
+  "https://bsc.api.pocket.network",
+  "https://bsc-rpc.blockreq.com/v1/rpc/public"
 ];
 const TOPIC_TO_EVENT = new Map([
   [EVENT_TOPICS.Borrow.toLowerCase(), "Borrow"],
