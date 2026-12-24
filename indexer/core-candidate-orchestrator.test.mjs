@@ -73,6 +73,10 @@ function makeReaders(overrides = {}) {
       return {status: "verified", blockTag, amountInRaw: "20", amountOutMinRaw: "30",
         tokenIn: collateralToken, tokenOut: debtToken, feesIncluded: true, slippageIncluded: true};
     },
+    simulateTransactionAtBlock: async args => {
+      calls.push(["simulation", args.blockTag]);
+      return {status: "simulated_success", blockTag, to: executor, signed: false, submitted: false};
+    },
     estimateTransactionGasAtBlock: async args => {
       calls.push(["gas", args.blockTag]);
       return {status: "verified", blockTag, gasLimit: "100000", maxFeePerGasWei: "3000000000",
@@ -82,6 +86,7 @@ function makeReaders(overrides = {}) {
       calls.push(["screen", args.blockTag]);
       assert.equal(args.swapQuote.blockTag, blockTag);
       assert.equal(args.gasQuote.blockTag, blockTag);
+      assert.equal(args.exactSimulation.status, "simulated_success");
       return {status: "screened_profitable", verified: false, alertEligible: false, netProfitUsdWad: "1"};
     },
     ...overrides
@@ -95,7 +100,7 @@ test("composes every reader at one pinned block and keeps result non-verified/no
     rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
     collateralMarket, executor, router, allowedRouters: [router],
     swapPath: [collateralToken, debtToken], nativeGasMarket,
-    maxFeePerGasWei: "3000000000",
+    maxFeePerGasWei: "3000000000", maxGasLimit: "500000",
     transactionBuilder: async () => ({from: borrower, to: executor, data: "0x1234", value: "0"}),
     readers
   });
@@ -104,7 +109,7 @@ test("composes every reader at one pinned block and keeps result non-verified/no
   assert.equal(result.alertEligible, false);
   assert.equal(result.transactionSubmitted, false);
   assert.deepEqual(calls.map(c => c[0]), [
-    "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "gas", "screen"
+    "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "simulation", "gas", "screen"
   ]);
   assert.ok(calls.every(c => c[1] === blockTag));
   assert.equal(calls.find(c => c[0] === "quote")[2], "20");
@@ -140,7 +145,7 @@ test("uses Pancake pair verification and exact funding quote instead of Venus fl
     nativeGasMarket, fundingMode: "pancake_v2_flashswap",
     pancakeFactory: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     pancakePairToken: "0xcccccccccccccccccccccccccccccccccccccccc",
-    maxFeePerGasWei: "3000000000",
+    maxFeePerGasWei: "3000000000", maxGasLimit: "500000",
     transactionBuilder: async args => {
       transactionBuilt = true;
       assert.equal(args.fundingMode, "pancake_v2_flashswap");
