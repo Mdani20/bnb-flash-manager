@@ -1,6 +1,17 @@
 import { scanCandidatesAtBlock, jsonRpc } from "./scan-candidate-health.mjs";
-import { readCoreMarketPrices } from "./liquidation-engine.js";
-import { VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
+import {
+  readCoreMarketPrices,
+  calculateCoreLiquidationPair
+} from "./liquidation-engine.js";
+import {
+  VENUS_LIQUIDATOR_ADDRESSES,
+  verifyVenusLiquidator
+} from "./venus-liquidator-verifier.js";
+import {
+  inspectVenusCoreMarkets,
+  verifyCoreFlashLoanExecutor
+} from "./venus-market-inspector.js";
+import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
 
 const NATIVE_MARKETS = {
   [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
@@ -81,6 +92,145 @@ const reconciled = report.results.map(item => {
       "Current oracle-valued debt/collateral positions do not support the reported aggregate shortfall."
   };
 });
+let deepCandidateScreen = { status: "not_run", reason: "No reconciled shortfall candidate." };
+const priority = reconciled
+  .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
+  .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
+    BigInt(b.debtUsdWad) < BigInt(a.debtUsdWad) ? -1 : 0);
+if (priority.length) {
+  const lead = priority[0];
+  try {
+    const leadPositions = lead.debtPositions.concat(lead.collateralPositions);
+    const marketAddresses = [...new Set(leadPositions.map(position => position.market.toLowerCase()))];
+    const marketSnapshot = await inspectVenusCoreMarkets({
+      rpc, marketAddresses, blockTag, borrower: lead.account, unitroller: COMPTROLLER
+    });
+    const liquidatorSnapshot = await verifyVenusLiquidator({ rpc, blockTag });
+    const priceOf = market => BigInt(marketSnapshot.oraclePrices?.[market.toLowerCase()]?.raw || "0");
+    const debts = lead.debtPositions
+      .filter(position => BigInt(position.borrowBalanceRaw) > 0n)
+      .sort((a, b) => {
+        const av = BigInt(a.borrowBalanceRaw) * priceOf(a.market) / WAD;
+        const bv = BigInt(b.borrowBalanceRaw) * priceOf(b.market) / WAD;
+        return bv > av ? 1 : bv < av ? -1 : 0;
+      }).slice(0, 1);
+    const collaterals = lead.collateralPositions
+      .filter(position => BigInt(position.underlyingBalanceRaw) > 0n)
+      .sort((a, b) => {
+        const av = BigInt(a.underlyingBalanceRaw) * priceOf(a.market) / WAD;
+        const bv = BigInt(b.underlyingBalanceRaw) * priceOf(b.market) / WAD;
+        return bv > av ? 1 : bv < av ? -1 : 0;
+      }).slice(0, 3);
+    const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
+    const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+    const pairChecks = [];
+    for (const debt of debts) for (const collateral of collaterals) {
+      const debtMarket = debt.market.toLowerCase();
+      const collateralMarket = collateral.market.toLowerCase();
+      const forced = marketSnapshot.forcedLiquidation?.[collateralMarket];
+      const incentive = marketSnapshot.effectiveLiquidationIncentives?.[collateralMarket];
+      if (!incentive || typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
+        pairChecks.push({
+          debtMarket, collateralMarket, status: "blocked",
+          reason: "Borrower-specific incentive or forced-liquidation flags are unavailable."
+        });
+        continue;
+      }
+      try {
+        const pair = await calculateCoreLiquidationPair({
+          rpc, comptroller: COMPTROLLER, borrower: lead.account,
+          borrowedMarket: debtMarket, collateralMarket,
+          debtRaw: debt.borrowBalanceRaw,
+          closeFactorMantissa: marketSnapshot.closeFactorMantissa,
+          collateralVTokenBalanceRaw: collateral.vTokenBalanceRaw,
+          effectiveLiquidationIncentiveMantissa: incentive,
+          treasuryPercentMantissa: liquidatorSnapshot.configuration.treasuryPercentMantissa,
+          forcedLiquidationEnabled: forced.marketWide || forced.forUser,
+          blockTag
+        });
+        const seizedUnderlyingRaw =
+          BigInt(pair.liquidatorSeizeTokensRaw) * BigInt(collateral.exchangeRateMantissa) / WAD;
+        const tokenIn = collateral.underlying === "native" ? wbnb : collateral.underlying.toLowerCase();
+        const tokenOut = debt.underlying === "native" ? wbnb : debt.underlying.toLowerCase();
+        const paths = [[tokenIn, tokenOut]];
+        if (tokenIn !== wbnb && tokenOut !== wbnb) paths.push([tokenIn, wbnb, tokenOut]);
+        let quote = null;
+        const quoteErrors = [];
+        for (const path of paths) {
+          try {
+            quote = await quoteV2ExactInputAtBlock({
+              rpc, router, allowedRouters: [router], path,
+              amountInRaw: seizedUnderlyingRaw.toString(), blockTag, slippageBps: 100
+            });
+            break;
+          } catch (error) {
+            quoteErrors.push(String(error?.message || error).slice(0, 240));
+          }
+        }
+        const fee = marketSnapshot.flashLoanMarkets?.[debtMarket]?.feeMantissa;
+        const flashEnabled = marketSnapshot.flashLoanMarkets?.[debtMarket]?.enabled === true;
+        const flashCash = marketSnapshot.flashLoanMarkets?.[debtMarket]?.cashRaw;
+        const feeRaw = typeof fee === "string"
+          ? BigInt(pair.executableRepayRaw) * BigInt(fee) / WAD
+          : null;
+        const quoteOut = quote ? BigInt(quote.amountOutMinRaw) : null;
+        const repay = BigInt(pair.executableRepayRaw);
+        const preGasAfterFlashFee = quoteOut !== null && feeRaw !== null
+          ? quoteOut - repay - feeRaw : null;
+        pairChecks.push({
+          debtMarket, debtUnderlying: debt.underlying,
+          collateralMarket, collateralUnderlying: collateral.underlying,
+          status: pair.eligibleForFurtherChecks && quote ? "pair_and_dex_quote_verified" : "blocked",
+          pair,
+          seizedUnderlyingRaw: seizedUnderlyingRaw.toString(),
+          quote,
+          quoteErrors,
+          flashLoanMarketEnabled: flashEnabled,
+          flashLoanFeeMantissa: fee ?? null,
+          flashLoanCashRaw: flashCash ?? null,
+          flashLoanLiquiditySufficient: typeof flashCash === "string" && BigInt(flashCash) >= repay,
+          preGasAfterFlashFeeRaw: preGasAfterFlashFee?.toString() ?? null,
+          preGasAfterFlashFeeUsdWad: preGasAfterFlashFee !== null
+            ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD).toString() : null,
+          executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
+          executorAuthorization: "not_verified_without_project_executor_address",
+          gasEstimate: "not_available_without_exact_executor_transaction"
+        });
+      } catch (error) {
+        pairChecks.push({
+          debtMarket, collateralMarket, status: "pair_check_failed",
+          reason: String(error?.message || error).slice(0, 300)
+        });
+      }
+    }
+    deepCandidateScreen = {
+      status: "read_only_pair_and_dex_screen_complete",
+      borrower: lead.account,
+      evaluatedAtBlock: blockNumber,
+      debtMarketsChecked: debts.length,
+      collateralMarketsChecked: collaterals.length,
+      pairChecks,
+      releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
+    };
+    if (/^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || "")) {
+      deepCandidateScreen.executorAuthorization = await verifyCoreFlashLoanExecutor({
+        rpc, executor: process.env.EXECUTOR_ADDRESS, blockTag, unitroller: COMPTROLLER
+      });
+    } else {
+      deepCandidateScreen.executorAuthorization = {
+        status: "not_configured",
+        reason: "EXECUTOR_ADDRESS is not configured in this read-only workflow."
+      };
+    }
+  } catch (error) {
+    deepCandidateScreen = {
+      status: "deep_screen_failed_closed",
+      borrower: lead.account,
+      reason: String(error?.message || error).slice(0, 400)
+    };
+  }
+}
+
 const summary = {
   status: report.errors === 0 ? "live_scan_complete" : "live_scan_partial",
   chainId: 56,
