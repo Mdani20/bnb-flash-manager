@@ -24,7 +24,7 @@ export function keccak256(input){
 const word = n => "0x"+BigInt(n).toString(16).padStart(64,"0");
 const addrWord = a => "0x"+String(a).toLowerCase().replace(/^0x/,"").padStart(64,"0");
 const asAddress = w => "0x"+w.slice(-40).toLowerCase();
-const uint = w => BigInt(w);
+const uint = w => BigInt("0x" + String(w).replace(/^0x/,""));
 async function rpc(url, method, params=[]){
   const res=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
   if(!res.ok) throw new Error("RPC HTTP "+res.status);
