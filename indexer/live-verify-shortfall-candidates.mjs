@@ -4,7 +4,9 @@ import { readCoreMarketPrices } from "./liquidation-engine.js";
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const WAD = 10n ** 18n;
 
-const RPC_URL = process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org";
+const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com")
+  .split(",").map(value => value.trim()).filter(Boolean);
+if (!RPC_URLS.length) throw new Error("At least one public BNB RPC URL is required");
 const rawCandidates = process.env.VENUS_CANDIDATES_JSON;
 if (!rawCandidates) throw new Error("VENUS_CANDIDATES_JSON is required");
 let candidates;
@@ -14,15 +16,30 @@ if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 2
   throw new Error("VENUS_CANDIDATES_JSON must contain 1-25 candidate addresses");
 }
 
-const chainId = await jsonRpc(RPC_URL, "eth_chainId", []);
-if (BigInt(chainId) !== 56n) throw new Error("RPC endpoint is not BNB Chain 56");
-const latest = BigInt(await jsonRpc(RPC_URL, "eth_blockNumber", []));
+const rpcErrors = [];
+async function rpc(method, params) {
+  for (const url of RPC_URLS) {
+    try {
+      const result = await jsonRpc(url, method, params);
+      if (method === "eth_call" && (typeof result !== "string" || result === "0x")) {
+        throw new Error("Malformed eth_call result");
+      }
+      return result;
+    } catch (error) {
+      rpcErrors.push({ endpoint: new URL(url).host, method, error: String(error?.message || error).slice(0, 180) });
+    }
+  }
+  throw new Error("All public RPC endpoints failed for " + method + ": " +
+    rpcErrors.slice(-RPC_URLS.length).map(item => item.endpoint + "=" + item.error).join("; "));
+}
+const chainId = await rpc("eth_chainId", []);
+if (BigInt(chainId) !== 56n) throw new Error("RPC endpoints are not BNB Chain 56");
+const latest = BigInt(await rpc("eth_blockNumber", []));
 const confirmationOffset = 15n;
 if (latest <= confirmationOffset) throw new Error("Insufficient BNB block height");
 const blockNumber = Number(latest - confirmationOffset);
-const rpc = (method, params) => jsonRpc(RPC_URL, method, params);
 const report = await scanCandidatesAtBlock({
-  rpc, candidates, blockNumber, concurrency: 2
+  rpc, candidates, blockNumber, concurrency: 1
 });
 const blockTag = "0x" + BigInt(blockNumber).toString(16);
 const allMarkets = [...new Set(report.results.flatMap(item => [
@@ -64,6 +81,8 @@ const summary = {
   latestBlock: latest.toString(),
   evaluatedAtBlock: report.evaluatedAtBlock,
   confirmationOffset: confirmationOffset.toString(),
+  rpcEndpoints: RPC_URLS.map(url => new URL(url).host),
+  rpcFallbackEvents: rpcErrors.length,
   inputCandidateCount: report.inputCandidateCount,
   uniqueCandidateCount: report.uniqueCandidateCount,
   scanned: report.scanned,
