@@ -106,3 +106,24 @@ Added `indexer/live-verify-venus-flashloan-markets.mjs` and wired it into the ma
 The audit selects one BNB block (latest minus 15), discovers Core markets directly from Unitroller `getAllMarkets()`, resolves each ERC-20 vToken's `implementation()` and runtime fingerprint, then reads `isFlashLoanEnabled()`, `flashLoanFeeMantissa()`, `flashLoanProtocolShareMantissa()`, and `getCash()` at that same block. VBNB is classified separately as excluded by VIP-567. Getter reverts or malformed data are explicitly classified as unreadable, not silently treated as disabled or enabled.
 
 CI run [#1216 / 51672921482](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51672921482) passed syntax and unit tests after this addition. Its live read-only steps were skipped because the run was triggered by push. The new per-market live audit has therefore **not yet run**; its output is pending a manual workflow dispatch. The script performs read-only RPC calls only and does not sign or submit transactions.
+
+
+## Live per-market flash-loan configuration audit — workflow run #1219, 2026-12-25
+
+Manual workflow-dispatch run [#1219 / 51673319284](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51673319284) completed successfully. Syntax, unit tests, Unitroller, Liquidator, market/oracle, per-market flash-loan audit, BStockLiquidator and runtime fingerprint steps all passed. The audit selected BNB block **141291810** (latest observed 141291825; 15-block confirmation offset) and discovered all **55** Core markets.
+
+Per-market configuration classification:
+
+| Classification | Markets |
+| --- | ---: |
+| verified_flashloan_enabled | 42 |
+| verified_flashloan_disabled | 9 |
+| blocked_config_unreadable | 3 |
+| not_supported_by_vip567 (VBNB) | 1 |
+| **Total** | **55** |
+
+The three unreadable markets are **vCAN** (0xebd0070237a0713e8d94fef1b728d3d993d290ef), **vUST** (0x78366446547d062f45b4c0f320cdaa6d710d87bb) and **vLUNA** (0xb91a659e88b51474767cd97ef3196a3e7cedd2c8). Their flash-loan enablement/fee getters reverted with empty data across configured RPC endpoints; they remain blocked, not presumed disabled or enabled. The nine disabled markets are listed in the machine-readable workflow output. VBNB is separately excluded under VIP-567.
+
+This proves only that the market-level getters were readable and reported enabled for 42 markets at the pinned block. It does **not** prove global pause state, initiator allowlisting, project Executor authorization, sufficient available liquidity for a specific amount, borrower liquidation eligibility, exact transaction gas, or positive net profit. The BStockLiquidator result in this run remains specific to Venus's own bStock backstop and is not project Executor authorization. Runtime fingerprints remain unmatched to reproducible source builds.
+
+The workflow is read-only: it uses RPC reads only and does not sign, build, or submit a transaction. PR remains Draft and unmerged; no deployment or Production changes occurred.
