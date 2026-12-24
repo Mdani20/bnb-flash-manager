@@ -4,6 +4,12 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-18",
   "workers_dev": true,
+  "kv_namespaces": [
+    {
+      "binding": "WATCHER_STATE",
+      "id": "7367a742a3464fc6b398884cda8c4cd8"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
