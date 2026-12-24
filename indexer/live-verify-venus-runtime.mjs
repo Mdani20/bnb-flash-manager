@@ -1,6 +1,6 @@
 import { getCoreMarketAddressesFromComptroller, decodeAbiString } from "./venus-market-discovery.js";
 import { venusLiquidatorSelector as selector } from "./venus-liquidator-verifier.js";
-import { fingerprintRuntimeCode, decodeRuntimeAddress } from "./venus-runtime-fingerprint.js";
+import { fingerprintRuntimeCode, decodeRuntimeAddress, decodeFacetAddressResult } from "./venus-runtime-fingerprint.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDATOR = "0x0870793286aada55d39ce7f82fb2766e8004cf43";
@@ -83,7 +83,8 @@ const unitrollerImplementationWord = await rpc("eth_getStorageAt", [UNITROLLER, 
 const diamondImplementation = decodeRuntimeAddress(unitrollerImplementationWord, "comptrollerImplementation");
 const diamondRuntime = await codeFingerprint(diamondImplementation, blockTag);
 const facetWord = await call(UNITROLLER, "0xcdffacc6" + EXECUTE_FLASH_LOAN_SELECTOR.slice(2).padEnd(64, "0"), blockTag);
-const flashLoanFacet = decodeRuntimeAddress(facetWord, "facetAddress");
+const facetRoute = decodeFacetAddressResult(facetWord);
+const flashLoanFacet = facetRoute.facetAddress;
 const flashLoanFacetRuntime = await codeFingerprint(flashLoanFacet, blockTag);
 
 const liquidatorProxyRuntime = await codeFingerprint(LIQUIDATOR, blockTag);
@@ -128,7 +129,7 @@ console.log(JSON.stringify({
   confirmationOffset: confirmations.toString(),
   rpcHosts: [...new Set(RPC_URLS.map(url => new URL(url).host))],
   unitroller: { proxyRuntime: unitrollerRuntime, diamondImplementation, diamondRuntime },
-  flashLoanFacet: { selector: EXECUTE_FLASH_LOAN_SELECTOR, address: flashLoanFacet, runtime: flashLoanFacetRuntime },
+  flashLoanFacet: { selector: EXECUTE_FLASH_LOAN_SELECTOR, address: flashLoanFacet, selectorPosition: facetRoute.selectorPosition, runtime: flashLoanFacetRuntime },
   liquidator: { proxyRuntime: liquidatorProxyRuntime, implementation: liquidatorImplementation, implementationRuntime: liquidatorImplementationRuntime },
   markets: {
     discoveredCount: markets.length,
