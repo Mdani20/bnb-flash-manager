@@ -191,3 +191,37 @@ Explorer evidence is supporting source-verification context, not a substitute fo
 - Both runs were triggered by pull_request. Therefore the live read-only RPC steps, including the newly added MarketFacet route fingerprint, were skipped by design. A manual `workflow_dispatch` is still required on the current PR head to capture the latest pinned-block runtime report.
 
 The PR head was subsequently updated only with documentation; no Solidity or runtime-verifier code changed after the successful CI runs. PR #181 remains Draft and unmerged.
+
+
+## Manual workflow #1234 — completed live verification, 2026-12-25
+
+GitHub Actions run [#1234 / 51675349297](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51675349297) completed with **success**. All workflow steps passed: syntax, unit tests, official-artifact comparison, Unitroller, Liquidator, market/oracle, per-market flash-loan audit, BStock compatibility, and live runtime fingerprints.
+
+### MarketFacet is now an exact runtime match
+
+At BNB block **141293818** (latest observed 141293833, 15-block confirmation offset):
+- Live Unitroller route for `liquidateCalculateSeizeTokens(address,address,address,uint256)` resolves to `0x935905a58e91a406eead60cd9aabc7a64edae264`.
+- Live MarketFacet runtime: 14,782 bytes; Keccak-256 `0x11bd23d4ebcd22bab0a38230f6d1b5dca2ab895d8eb714ea8bd5153547f5e04d`.
+- Official Venus v10.4.0 deployment artifact at commit `d3de3bea5474df67d2d60eab29da0a08095857d4` has the same address, byte length, and Keccak-256.
+
+The artifact comparator was updated to pin block **141293818** and include this MarketFacet hash. Its next CI run should now classify MarketFacet as `artifact_runtime_match` rather than `awaiting_live_fingerprint`.
+
+### Per-market audit at block 141293799
+
+The fresh run discovered 55 markets:
+- **42** `verified_flashloan_enabled`
+- **9** `verified_flashloan_disabled`
+- **3** `blocked_config_unreadable`
+- **1** `not_supported_by_vip567` (vBNB)
+
+These are market-level configuration readings only. They do not prove that a specific amount is available as cash, that a borrower can be liquidated, that the project Executor is authorized, or that a transaction will be profitable.
+
+### Important remaining blockers
+
+1. Liquidator implementation at `0xc8c6f55debb47f724761920b79dc3ab5399dbc62` still has a live runtime hash different from the selected official v10.4.0 artifact. This remains blocked until the exact deployed source/artifact revision is identified.
+2. Four other delegate implementations still need exact source/runtime compatibility evidence; the older `0xb25b...` source requires its own flash-loan accounting review.
+3. BStockLiquidator's Core authorization result applies only to Venus's own bStock-specific contract (`0x5974badab6911a78ba15229045514c2c1bd42343`), not this project's custom Executor. Its owner/operator probe and router readiness were not configured, so BStock itself was not actionable.
+4. The project Executor is not deployed; therefore its Venus `authorizedFlashLoan` status and Liquidator borrower allowlist entry cannot be checked.
+5. Exact current-block fork transaction gas and positive net profit after all fees, slippage, premium and gas remain unproven.
+
+The source-artifact comparison remains a deployedBytecode artifact-to-live-runtime comparison, not a clean independent Solidity rebuild. No deployment, transaction signing/broadcast, Production Worker/D1 mutation, or PR merge occurred. PR #181 remains Draft.
