@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keccak256, verifyRealizedContributorTrade } from "./contributor-settlement-verifier.mjs";
+import { keccak256, calculateGasCostInProfitToken, verifyRealizedContributorTrade } from "./contributor-settlement-verifier.mjs";
 
 const addr = n => "0x" + n.repeat(40);
 const topicAddress = a => "0x" + a.slice(2).toLowerCase().padStart(64,"0");
@@ -75,5 +75,31 @@ test("receipt verification rejects transactions without the executor completion 
       rpcUrl:"https://rpc.example",txHash,executor:exec,caller,expectedRuntimeCodeHash:runtimeHash,
       claim:{borrower,debtMarket,collateralMarket,profitRecipient:recipient},minConfirmations:12
     }),/completion event is missing/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test("gas conversion uses same-block BNB/USD and profit-token/USD feeds", async () => {
+  const bnbFeed=addr("6"), tokenFeed=addr("7"), usdt=addr("8");
+  const blockTimestamp=1700000000n, updatedAt=1699999900n;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async (_url,options)=>{
+    const req=JSON.parse(options.body); let result;
+    if(req.method==="eth_call"){
+      const to=req.params[0].to.toLowerCase(), data=req.params[0].data;
+      if(data===keccak256("decimals()").slice(0,10)) result=to===usdt?"0x6":"0x8";
+      else if(data===keccak256("latestRoundData()").slice(0,10)){
+        const answer=to===bnbFeed?60000000000n:100000000n;
+        result="0x"+[1n,answer,updatedAt,updatedAt,1n].map(word).join("");
+      } else throw new Error("unexpected eth_call");
+    } else throw new Error("unexpected RPC "+req.method);
+    return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
+  };
+  try {
+    const cost=await calculateGasCostInProfitToken({
+      rpcUrl:"https://rpc.example",profitToken:usdt,gasCostWei:63000000000000n,
+      blockNumber:100,blockTimestamp,bnbUsdFeed:bnbFeed,
+      profitTokenUsdFeeds:{[usdt]:tokenFeed},maxOracleAgeSeconds:3600
+    });
+    assert.equal(cost,37800n);
   } finally { globalThis.fetch=originalFetch; }
 });
