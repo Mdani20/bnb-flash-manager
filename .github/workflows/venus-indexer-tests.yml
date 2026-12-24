@@ -44,6 +44,7 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-source-runtime-manifest.js
           node --experimental-default-type=module --check indexer/venus-immutable-runtime.js
           node --experimental-default-type=module --check indexer/live-verify-venus-liquidator-immutable-runtime.mjs
+          node --experimental-default-type=module --check indexer/live-verify-venus-b25b-delegate-runtime.mjs
           node --experimental-default-type=module --check indexer/live-verify-venus-source-artifacts.mjs
           node --experimental-default-type=module --check indexer/venus-market-discovery.js
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
@@ -75,3 +76,6 @@ jobs:
       - name: Read-only BNB Liquidator immutable-linked runtime verification
         if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator-immutable-runtime.mjs
+      - name: Read-only BNB vBep20Delegate 0xb25b official source and runtime verification
+        if: github.event_name != 'pull_request'
+        run: node --experimental-default-type=module indexer/live-verify-venus-b25b-delegate-runtime.mjs
