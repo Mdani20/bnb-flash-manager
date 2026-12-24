@@ -5,7 +5,6 @@ import {
 import {
   inspectVenusCoreMarkets,
   verifyCoreFlashLoanExecutor,
-  verifyExecutorCaller,
   verifyExecutorCaller
 } from "./venus-market-inspector.js";
 import {
@@ -30,6 +29,7 @@ const DEFAULT_READERS = {
   calculateCoreLiquidationPair,
   inspectVenusCoreMarkets,
   verifyCoreFlashLoanExecutor,
+  verifyExecutorCaller,
   verifyPancakeFlashSwapExecutor,
   verifyVenusLiquidator,
   readCoreBorrowerPolicy,
