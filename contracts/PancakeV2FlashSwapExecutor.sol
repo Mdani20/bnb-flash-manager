@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Gas benchmark coverage lives in test/PancakeExecutorGasBenchmark.t.sol; benchmark is mock-only.
 pragma solidity 0.8.25;
 
 import {
