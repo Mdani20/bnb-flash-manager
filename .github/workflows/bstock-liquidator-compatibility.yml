@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate health checks use bounded concurrency, same-block oracle reconciliation and two public RPCs.
+# Candidate checks expose failed call target/selectors for precise read-only RPC diagnostics.
 
 on:
   workflow_dispatch:
@@ -10,6 +10,7 @@ on:
       - "indexer/live-verify-bstock-liquidator.mjs"
       - "indexer/live-verify-shortfall-candidates.mjs"
       - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
       - ".github/workflows/bstock-liquidator-compatibility.yml"
 
 jobs:
