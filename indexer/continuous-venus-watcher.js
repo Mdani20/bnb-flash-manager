@@ -426,7 +426,7 @@ function authorizedControlRequest(request, env) {
 
 async function readControl(env) {
   const saved = await env.WATCHER_STATE.get(CONTROL_KEY, "json");
-  return { monitoringEnabled: saved?.monitoringEnabled !== false, updatedAt: saved?.updatedAt || null };
+  return { monitoringEnabled: saved == null ? true : saved.monitoringEnabled === true, updatedAt: saved?.updatedAt || null };
 }
 
 export default {
