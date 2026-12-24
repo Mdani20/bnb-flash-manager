@@ -38,7 +38,7 @@ test("receipt verification reconciles executor events, ERC20 transfer, confirmat
     else if(req.method==="eth_getTransactionByHash")result=tx;
     else if(req.method==="eth_chainId")result="0x38";
     else if(req.method==="eth_blockNumber")result="0x78";
-    else if(req.method==="eth_getCode")result="0x6000";
+    else if(req.method==="eth_getCode"){assert.equal(req.params[1],receipt.blockNumber);result="0x6000";}
     else if(req.method==="web3_sha3")result=runtimeHash;
     else if(req.method==="eth_call")result=topicAddress(token);
     else if(req.method==="eth_getBlockByNumber")result={timestamp:"0x6553f100"};
@@ -66,7 +66,7 @@ test("receipt verification rejects transactions without the executor completion 
     else if(req.method==="eth_getTransactionByHash")result={to:exec,from:caller};
     else if(req.method==="eth_chainId")result="0x38";
     else if(req.method==="eth_blockNumber")result="0x78";
-    else if(req.method==="eth_getCode")result="0x6000";
+    else if(req.method==="eth_getCode"){assert.equal(req.params[1],"0x64");result="0x6000";}
     else if(req.method==="web3_sha3")result=runtimeHash;
     return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
   };
