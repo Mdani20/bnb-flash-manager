@@ -175,6 +175,7 @@ test("verifies custom executor allowlist independently from the Liquidator proxy
 });
 
 
+const IS_OPERATOR_SELECTOR=venusKeccak256Hex("0x"+Buffer.from("isOperator(address)").toString("hex")).slice(0,10);
 const EXECUTOR="0x5555555555555555555555555555555555555555";
 const CALLER="0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER="0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
