@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101b2d"><title>کنترل پایش Venus</title>
+<meta name="theme-color" content="#101b2d"><title>کنترل مرکزی سیستم Venus</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1424;color:#eef4ff;font:16px Tahoma,Arial,sans-serif;padding:18px;max-width:760px;margin:auto}
 h1{font-size:23px}.sub{color:#a9bad1;line-height:1.8}.card{background:#17263b;border:1px solid #2a405d;border-radius:16px;padding:18px;margin:14px 0}
@@ -11,10 +11,10 @@ button,input{font:inherit;border-radius:10px;padding:13px;border:1px solid #4560
 .small{font-size:13px;color:#a9bad1}.danger{border-color:#76504b}.locked{color:#ff9e91;font-weight:bold}
 </style></head>
 <body>
-<h1>کنترل پایش Venus</h1>
-<p class="sub">پنل سازگار با موبایل، تبلت و دسکتاپ برای روشن/خاموش کردن پایش خودکار. این کنترل فقط چرخهٔ پایش خواندنی را متوقف یا فعال می‌کند.</p>
+<h1>کنترل مرکزی سیستم Venus</h1>
+<p class="sub">پنل سازگار با موبایل، تبلت و دسکتاپ یک کلید مشترک برای پایش و غربال فرصت‌های لیکوییدیشن در اسکنر Preview. خاموش کردن آن هر دو چرخه را متوقف می‌کند.</p>
 <div class="card">
-<div class="row"><strong>وضعیت پایش خودکار</strong><span id="state" class="state">در حال دریافت…</span></div>
+<div class="row"><strong>وضعیت سیستم خودکار</strong><span id="state" class="state">در حال دریافت…</span></div>
 <p id="meta" class="small">در انتظار پاسخ سرویس</p>
 <div class="row"><button id="refresh" onclick="refreshStatus()">به‌روزرسانی</button><button id="toggle" onclick="toggleMonitoring()" disabled>—</button></div>
 <p id="message" class="small" role="status"></p>
@@ -26,9 +26,9 @@ button,input{font:inherit;border-radius:10px;padding:13px;border:1px solid #4560
 <button onclick="refreshStatus()">بررسی وضعیت</button>
 </div>
 <div class="card danger">
-<strong>ارسال معاملهٔ واقعی</strong>
+<strong>اجرای معاملهٔ واقعی</strong>
 <p class="locked">قفل و غیرفعال</p>
-<p class="small">این صفحه هیچ امضا، تأیید قرارداد، ارسال تراکنش یا دسترسی به کیف پول ندارد. روشن کردن پایش به معنی اجازهٔ معامله نیست.</p>
+<p class="small">این کلید اسکن و غربال فرصت را کنترل می‌کند؛ ارسال معامله همچنان قفل است تا مجوز Executor در Venus، شبیه‌سازی دقیق و سقف ریسک تأیید شوند.</p>
 </div>
 <script>
 const API="https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
@@ -39,8 +39,8 @@ async function refreshStatus(){
  try{
   const r=await fetch(API+"/control",{cache:"no-store"}),d=await r.json();
   if(!r.ok||!d.ok)throw new Error(d.error||"پاسخ سرویس نامعتبر است");
-  enabled=!!d.monitoringEnabled;state.textContent=enabled?"روشن":"خاموش";state.className="state "+(enabled?"on":"off");
-  document.getElementById("meta").textContent="آخرین تغییر: "+(d.updatedAt||"ثبت نشده")+" | معاملهٔ واقعی: غیرفعال";
+  enabled=!!d.systemEnabled;state.textContent=enabled?"روشن":"خاموش";state.className="state "+(enabled?"on":"off");
+  document.getElementById("meta").textContent="آخرین تغییر: "+(d.updatedAt||"ثبت نشده")+" | پایش + غربال فرصت: "+(d.opportunityScreeningEnabled?"فعال":"متوقف")+" | معاملهٔ واقعی: قفل";
   btn.textContent=enabled?"خاموش کردن پایش":"روشن کردن پایش";btn.disabled=false;
  }catch(e){state.textContent="عدم دسترسی";state.className="state off";msg.textContent=e.message;enabled=null;}
 }
@@ -49,7 +49,7 @@ async function toggleMonitoring(){
  if(token.length<32){msg.textContent="توکن معتبر (حداقل ۳۲ نویسه) وارد کنید.";return;}
  btn.disabled=true;msg.textContent="در حال ثبت تغییر…";
  try{
-  const r=await fetch(API+"/control",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({monitoringEnabled:!enabled})});
+  const r=await fetch(API+"/control",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({systemEnabled:!enabled})});
   const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"ثبت تغییر ناموفق بود");
   enabled=!!d.monitoringEnabled;msg.textContent="وضعیت پایش تغییر کرد.";document.getElementById("token").value="";await refreshStatus();
  }catch(e){msg.textContent=e.message;btn.disabled=false;}

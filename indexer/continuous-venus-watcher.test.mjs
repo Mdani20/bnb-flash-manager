@@ -238,3 +238,26 @@ test("control endpoint rejects non-boolean monitoring values", async () => {
   }), env);
   assert.equal(response.status, 400);
 });
+
+test("master control alias toggles monitoring and opportunity screening together", async () => {
+  const values = new Map();
+  const env = {
+    WATCHER_CONTROL_TOKEN: "m".repeat(40),
+    WATCHER_STATE: {
+      async get(key, type) { const value = values.get(key); return value ? (type === "json" ? JSON.parse(value) : value) : null; },
+      async put(key, value) { values.set(key, value); }
+    }
+  };
+  const response = await watcher.fetch(new Request("https://watcher.example/control", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + env.WATCHER_CONTROL_TOKEN },
+    body: JSON.stringify({ systemEnabled: false })
+  }), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.systemEnabled, false);
+  assert.equal(body.opportunityScreeningEnabled, false);
+  assert.equal(body.executionEnabled, false);
+  const stored = JSON.parse(values.get("venus-readonly-watcher-v1:control"));
+  assert.equal(stored.monitoringEnabled, false);
+});

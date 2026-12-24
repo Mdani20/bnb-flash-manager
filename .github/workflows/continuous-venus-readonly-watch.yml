@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - feature/watcher-mobile-control
+      - feature/unified-venus-master-control
   pull_request:
     paths:
       - "indexer/continuous-venus-watcher.js"
+      - "indexer/worker.js"
+      - "indexer/master-control.test.mjs"
+      - "indexer/wrangler.preview.jsonc"
       - "indexer/continuous-venus-watcher.test.mjs"
       - "indexer/vtoken-events.js"
       - ".github/workflows/continuous-venus-readonly-watch.yml"

@@ -4,6 +4,30 @@ import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomo
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const MASTER_CONTROL_KEY = "venus-readonly-watcher-v1:control";
+
+// The D1-backed preview scanner and the D1-free watcher share one KV control key.
+// Missing, malformed or unreadable control state fails closed for scheduled scans.
+export async function readMasterAutomationControl(env) {
+  if (!env.WATCHER_STATE || typeof env.WATCHER_STATE.get !== "function") {
+    return { enabled: false, status: "blocked", reason: "shared control KV binding is missing", updatedAt: null };
+  }
+  try {
+    const saved = await env.WATCHER_STATE.get(MASTER_CONTROL_KEY, "json");
+    if (saved == null) return { enabled: true, status: "default-on", reason: null, updatedAt: null };
+    if (typeof saved.monitoringEnabled !== "boolean") {
+      return { enabled: false, status: "blocked", reason: "shared control state is malformed", updatedAt: saved.updatedAt || null };
+    }
+    return {
+      enabled: saved.monitoringEnabled,
+      status: saved.monitoringEnabled ? "enabled" : "paused",
+      reason: null,
+      updatedAt: saved.updatedAt || null
+    };
+  } catch {
+    return { enabled: false, status: "blocked", reason: "shared control KV is unavailable", updatedAt: null };
+  }
+}
 // Canonical BNB Core VToken event topics and ABI decoding live in vtoken-events.js.
 
 const cors = {
