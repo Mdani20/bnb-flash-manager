@@ -69,23 +69,31 @@ Source references: Venus Protocol commit `46afc66b1dbd61a707d0a3492b3ec21bf90fc1
 **Result: reviewed source-level ABI shapes are compatible. Runtime compatibility is still UNVERIFIED.** The live check at block 141273333 found selector `0x5544ed9c` routed to `0xac54a4d148690b7fda22b1d29c4439acbf668fb2`, but no runtime bytecode hash was captured for that facet, active vToken delegate(s), or Liquidator and compared to reproducible builds from the exact deployed source revision. The Venus documentation also warns that the candidate FlashLoanFacet address `0x7F00af2f30a55e79311392C98fBBfA629D19b3A5` is candidate-build evidence, not proof of current routing. The prior live checks were at nearby but different blocks, not one common pinned block. No project Executor address exists, so its `authorizedFlashLoan` entry remains untestable before deployment. Do not deploy or broadcast on the strength of this source-level review alone.
 
 
-## Pinned-block runtime fingerprint capture — added 2026-12-24
+## Latest pinned-block runtime fingerprint capture — workflow run #1210, 2026-12-25
 
-The read-only workflow now has an additional manual-dispatch step, `live-verify-venus-runtime.mjs`. It selects one finalized-offset BNB block and captures Ethereum Keccak-256 hashes and byte lengths for:
+GitHub Actions workflow-dispatch run [#1210 / 51672389271](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51672389271) completed successfully on commit `541cca5773fead9137d56aa0894ae7f703bf668f`. All ten steps passed: syntax, unit tests, four prior read-only Venus checks, and the new runtime fingerprint check. No transaction was built, signed, broadcast, or submitted.
 
-- Unitroller proxy and its current `comptrollerImplementation` from storage slot 2;
-- the currently routed `executeFlashLoan` facet;
-- Liquidator proxy and its EIP-1967 implementation;
-- each discovered Core market proxy and, where `implementation()` is exposed, its active VBep20 delegate; repeated delegate addresses are deduplicated in the summary.
+The runtime fingerprint step selected block **141290840** (latest observed 141290855, 15-block offset). It captured:
 
-The script uses only `eth_chainId`, `eth_blockNumber`, `eth_getCode`, `eth_getStorageAt`, and `eth_call`. It never signs, broadcasts, or submits transactions. VBNB is classified as a standalone market when its delegate getter is unavailable; other unresolved market implementations are explicitly reported.
+- Unitroller proxy, current Diamond implementation and runtime fingerprints.
+- Current `executeFlashLoan` route to FlashLoanFacet `0xac54a4d148690b7fda22b1d29c4439acbf668fb2`; runtime: **6,752 bytes**, Keccak-256 recorded by the workflow.
+- Liquidator proxy and EIP-1967 implementation fingerprints.
+- Five unique active VBep20 delegate implementation fingerprints, plus standalone VBNB (19,906 bytes; hash `0xb1eaf7409bc426bbf3ef1b3fdd13f4da5f7206b8242872d908c58b9934f38b5f`).
 
-**Interpretation:** these are live runtime fingerprints, not verified source matches. A subsequent reproducible build must use the exact Venus source revision, compiler version, optimizer settings, metadata settings, libraries and constructor/immutable context before comparing the resulting runtime bytecode. The Venus documentation identifies the candidate FlashLoanFacet and VBep20Delegate artifacts as historical candidates, not proof of current deployment. Runtime fingerprint capture alone does not clear the deployment gate.
+Five delegate runtime fingerprints captured at the same block:
 
-Manual run command (workflow dispatch on this Draft branch):
+| Runtime address | Bytes | Keccak-256 |
+| --- | ---: | --- |
+| `0xcdfea50f7ceccb24fe804657db8e6c93b689941e` | 24,250 | `0x07be7d50696863d816c35478f99af270669c02c9c76be536a19682b4f02d3192` |
+| `0xb25b57599ba969c4829699f7e4fc4076d14745e1` | 24,362 | `0xaab709363fa4e81c6e96677d479748d87a0b9237b0c7e99646b6527b83f36b56` |
+| `0xf9f48874050264664bf3d383c7289a0a5bd98896` | 20,804 | `0x076364b87cc0a9a7908dbf9e4fcf9ee6889ccd97f4ddd329b5b8d751db802761` |
+| `0xa43845cc2c0f74dace13f4adebdcc178eba49980` | 19,409 | `0x100986056b5e9d70e2552188adaf4c7b95cdef716c899c84296bc047de858d28` |
+| `0x33d17f1e6107cd4d711b56eb0094bf39a471a8b5` | 23,926 | `0x34d1e67133c52d7f3d088f7ea0a7b839335e902ea70ccd88e3f2989dd236a5af` |
 
-```sh
-node --experimental-default-type=module indexer/live-verify-venus-runtime.mjs
-```
+**Separate unresolved market-read issue:** the Market/Oracle check completed with status `verified_market_reads`, but several per-market flash-loan configuration reads did not decode or reverted. VBNB returned malformed ABI data for the queried configuration selectors; several other markets reverted with empty data. These are not successful configuration proofs and must not be interpreted as flash-loan eligibility. The market/oracle report also warns that discovery/listing metadata and raw oracle values do not independently establish liquidation eligibility or executable prices.
 
-The CI workflow runs the fingerprint helper unit tests on pull requests; the live RPC capture runs only on explicit workflow dispatch.
+**Authorization distinction:** the BStockLiquidator check reported `authorizedFlashLoan=true` for Venus's own BStockLiquidator proxy at its own check block. This is not authorization for the project's custom Executor. No project Executor address exists, so its authorization mapping entry remains unverified.
+
+**Current result: runtime fingerprints captured; source/runtime equivalence and deployment readiness remain BLOCKED.** The hashes have not yet been compared against reproducible builds from exact Venus source revisions and compiler settings. Exact deployed callback ABI, unresolved market configuration reads, custom Executor authorization, transaction-level gas, and positive net profit remain unproven. Do not deploy or broadcast.
+
+The workflow uses read-only RPC methods only for the live verification. It never signs or submits a transaction.
