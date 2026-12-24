@@ -1,0 +1,21 @@
+name: Venus Executor pinned compatibility
+on:
+  pull_request:
+    paths:
+      - "indexer/venus-market-inspector.js"
+      - "indexer/venus-market-inspector.test.mjs"
+      - "indexer/venus-liquidator-verifier.js"
+      - ".github/workflows/venus-executor-compatibility.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only-compatibility-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run pinned-block authorization tests
+        run: node --test indexer/venus-market-inspector.test.mjs
