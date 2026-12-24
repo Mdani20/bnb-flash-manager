@@ -91,8 +91,12 @@ export class ContributorCoordinator {
       return response({ ok: true, revoked: true });
     }
 
-    const principal = await this.authenticateDevice(request);
-    if (!principal) return response({ ok: false, error: "Valid active device credential required" }, 401);
+    const isServiceSettlement = path === "/settle" && authorizedService(request, this.env);
+    if (path === "/settle" && !isServiceSettlement) {
+      return response({ ok: false, error: "Settlement requires the authenticated coordinator service" }, 401);
+    }
+    const principal = isServiceSettlement ? null : await this.authenticateDevice(request);
+    if (!isServiceSettlement && !principal) return response({ ok: false, error: "Valid active device credential required" }, 401);
 
     try {
       if (path === "/lease/acquire") {
