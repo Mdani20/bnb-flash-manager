@@ -335,9 +335,13 @@ async function runOneChunk(env) {
   }
   const toBlock = Math.min(safeLatest, fromBlock + chunk - 1);
   const marketMap = new Map(markets.map(m => [m.address, m.symbol]));
-  await db.batch(markets.map(m => db.prepare(
-    "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
-  ).bind(m.address, m.symbol, new Date().toISOString())));
+  const changedMarkets = Array.isArray(markets.changedMarkets) ? markets.changedMarkets : markets;
+  if (changedMarkets.length) {
+    const updatedAt = new Date().toISOString();
+    await db.batch(changedMarkets.map(m => db.prepare(
+      "INSERT INTO indexed_markets(address,symbol,updated_at) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET symbol=excluded.symbol,updated_at=excluded.updated_at"
+    ).bind(m.address, m.symbol, updatedAt)));
+  }
 
   const topics = Object.values(EVENT_TOPICS).filter(t => t !== "0");
   if (topics.length !== 5) {
@@ -383,6 +387,7 @@ async function runOneChunk(env) {
     latest,
     safeLatest,
     markets: markets.length,
+    marketsUpdated: changedMarkets.length,
     logsReturned: canonicalLogs.length,
     eventsSaved: persisted.eventsSaved,
     accountRowsTouched: persisted.accountsTouched
