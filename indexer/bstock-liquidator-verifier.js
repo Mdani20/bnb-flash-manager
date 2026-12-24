@@ -124,6 +124,12 @@ export async function inspectBStockLiquidator({
   const operatorAllowed = operatorProbeAddress
     ? await readBool(rpc, normalizedProxy, "isOperator(address)", operatorProbeAddress, blockTag)
     : null;
+  const callerIsOwner = operatorProbeAddress
+    ? operatorProbeAddress.toLowerCase() === owner.toLowerCase()
+    : null;
+  const callerAllowed = operatorProbeAddress
+    ? callerIsOwner === true || operatorAllowed === true
+    : false;
   const routerAccess = await Promise.all(routerProbeAddresses.map(async router => {
     const allowed = await readBool(rpc, normalizedProxy, "isRouter(address)", router, blockTag);
     let codePresent = false;
@@ -176,11 +182,14 @@ export async function inspectBStockLiquidator({
       operator: operatorProbeAddress
         ? { address: operatorProbeAddress.toLowerCase(), allowed: operatorAllowed }
         : { status: "not_configured", reason: "Set BSTOCK_OPERATOR_PROBE_ADDRESS to the actual transaction caller before relying on operator access." },
+      caller: operatorProbeAddress
+        ? { address: operatorProbeAddress.toLowerCase(), isOwner: callerIsOwner, isOperator: operatorAllowed, allowed: callerAllowed }
+        : { status: "not_configured", reason: "Set BSTOCK_OPERATOR_PROBE_ADDRESS to the actual transaction caller before relying on owner/operator access." },
       routers: routerAccess,
       routerReady,
       actionable: implementationMatchesDocumented &&
         flashLoanAuthorization?.authorized === true &&
-        operatorAllowed === true &&
+        callerAllowed === true &&
         routerReady
     },
     documentedAccessModel: "owner or allowlisted operator; flashLiquidate also requires Core authorizedFlashLoan",
