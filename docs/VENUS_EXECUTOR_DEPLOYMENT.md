@@ -127,3 +127,40 @@ The three unreadable markets are **vCAN** (0xebd0070237a0713e8d94fef1b728d3d993d
 This proves only that the market-level getters were readable and reported enabled for 42 markets at the pinned block. It does **not** prove global pause state, initiator allowlisting, project Executor authorization, sufficient available liquidity for a specific amount, borrower liquidation eligibility, exact transaction gas, or positive net profit. The BStockLiquidator result in this run remains specific to Venus's own bStock backstop and is not project Executor authorization. Runtime fingerprints remain unmatched to reproducible source builds.
 
 The workflow is read-only: it uses RPC reads only and does not sign, build, or submit a transaction. PR remains Draft and unmerged; no deployment or Production changes occurred.
+
+
+## Official Venus deployment-artifact comparison — 2026-12-25
+
+Added `indexer/live-verify-venus-source-artifacts.mjs` and its comparison helper/tests. The CI step downloads deployment JSON from immutable Venus Protocol commits and compares the committed `deployedBytecode` runtime against the pinned live fingerprints from BNB block **141290840**. It records compiler metadata (compiler version, optimizer, EVM version and metadata settings). This is an artifact-to-runtime comparison, not an independent clean rebuild from Solidity source.
+
+### Results
+
+| Component | Official artifact revision | Live address / bytes | Runtime comparison |
+|---|---|---:|---|
+| FlashLoanFacet | v10.3.0 source commit `46afc66b1dbd61a707d0a3492b3ec21bf90fc17a` | `0xac54a4d148690b7fda22b1d29c4439acbf668fb2` / 6,752 | **Exact match** |
+| VBep20Delegate | v10.3.0 source commit `46afc66b1dbd61a707d0a3492b3ec21bf90fc17a` | `0xcdfea50f7ceccb24fe804657db8e6c93b689941e` / 24,250 | **Exact match** |
+| Liquidator implementation | v10.4.0 commit `d3de3bea5474df67d2d60eab29da0a08095857d4` | `0xc8c6f55debb47f724761920b79dc3ab5399dbc62` / 12,296 | **Mismatch — blocked** |
+| MarketFacet | v10.4.0 commit `d3de3bea5474df67d2d60eab29da0a08095857d4` | expected `0x935905a58e91a406eead60cd9aabc7a64edae264` / 14,782 | Awaiting live runtime hash |
+
+Exact matches:
+- FlashLoanFacet artifact Keccak-256 and live Keccak-256: `0xfa1ba4d8d62547054962f39095223e55f949f519b816422c8e393491153f799e`.
+- VBep20Delegate artifact Keccak-256 and live Keccak-256: `0x07be7d50696863d816c35478f99af270669c02c9c76be536a19682b4f02d3192`.
+
+Liquidator discrepancy:
+- Official v10.4.0 artifact at the same implementation address and byte length has Keccak-256 `0x938ed8e4f643abb78828ed3387186feab8dd94d16ed1e743016956a5387ae7fa`.
+- Live runtime at block 141290840 has Keccak-256 `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`.
+- Matching address and byte length do not override the hash mismatch. The exact deployed Liquidator source/artifact revision must be identified before treating it as source-verified.
+
+The runtime fingerprint script was also extended to resolve and fingerprint the live MarketFacet route for `liquidateCalculateSeizeTokens(address,address,address,uint256)` at the same pinned block. A new manual workflow dispatch is required to capture that live hash and compare it with the v10.4.0 artifact.
+
+### Gate status
+
+- FlashLoanFacet runtime ↔ official artifact: **PASS** for the captured block.
+- One active VBep20Delegate runtime ↔ official artifact: **PASS** for the captured block.
+- Liquidator runtime ↔ selected official artifact: **BLOCKED** due hash mismatch.
+- MarketFacet runtime ↔ official artifact: **PENDING** live fingerprint.
+- Four other active vToken delegate implementations remain unmatched to exact official artifacts/source revisions.
+- No clean source rebuild has been performed yet; artifact metadata records Solidity `0.8.25+commit.b61c2a91`, optimizer enabled with 200 runs, EVM `cancun`, and IPFS metadata settings for the compared v10.3/v10.4 artifacts.
+- Project Executor deployment/authorization, exact fork transaction gas and positive net profit remain unverified.
+
+This work is read-only. No deployment, transaction signing/broadcast, Production Worker/D1 mutation, or PR merge occurred.
