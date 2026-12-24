@@ -218,7 +218,7 @@ These are market-level configuration readings only. They do not prove that a spe
 
 ### Important remaining blockers
 
-1. Liquidator implementation at `0xc8c6f55debb47f724761920b79dc3ab5399dbc62` still has a live runtime hash different from the selected official v10.4.0 artifact. This remains blocked until the exact deployed source/artifact revision is identified.
+1. Liquidator implementation at `0xc8c6f55debb47f724761920b79dc3ab5399dbc62` is **not yet runtime-verified**. The selected official v10.4.0 artifact has the same implementation address and byte length, but its raw deployedBytecode hash differs. The pinned source declares four Solidity immutable values (`vBnb`, `comptroller`, `vaiController`, `wBNB`), so the raw artifact must first be rebuilt/linked using compiler immutable-reference offsets and the verified deployed values. Until that is done, classify this as `artifact_runtime_immutable_linking_required`, not as a confirmed source mismatch or a verified match.
 2. Four other delegate implementations still need exact source/runtime compatibility evidence; the older `0xb25b...` source requires its own flash-loan accounting review.
 3. BStockLiquidator's Core authorization result applies only to Venus's own bStock-specific contract (`0x5974badab6911a78ba15229045514c2c1bd42343`), not this project's custom Executor. Its owner/operator probe and router readiness were not configured, so BStock itself was not actionable.
 4. The project Executor is not deployed; therefore its Venus `authorizedFlashLoan` status and Liquidator borrower allowlist entry cannot be checked.
@@ -237,4 +237,9 @@ The updated pinned comparator ran in indexer workflow [#1236 / 51675623985](http
   - Mismatch: Liquidator implementation only.
 - Live RPC checks were skipped in this pull_request-triggered run by design; the manual live checks were completed successfully in run #1234.
 
-The comparator's limitations text was corrected so it no longer says the MarketFacet fingerprint is pending. The remaining mismatch is the Liquidator artifact hash only.
+The comparator's limitations text was corrected so it no longer says the MarketFacet fingerprint is pending. The Liquidator raw-artifact hash difference is now treated as **unresolved immutable linking**, not a proven source/runtime mismatch. The source declares four immutable values, and the deployment artifact records constructor arguments for Unitroller, vBNB and WBNB; the immutable slot offsets and the deployed `vaiController` value still need to be obtained and applied before a meaningful byte-for-byte comparison.
+
+
+### Immutable-aware Liquidator comparison — 2026-12-25
+
+The pinned Venus v10.4.0 `Liquidator.sol` source declares four immutable state variables: `vBnb`, `comptroller`, `vaiController`, and `wBNB`. Its deployment artifact records constructor arguments for the Unitroller, vBNB and WBNB addresses. A raw compiler artifact hash therefore cannot be treated as a definitive deployed-runtime comparison until Solidity `immutableReferences` are recovered from the compiler output and patched with the verified deployed values (including the implementation's `vaiController()` immutable getter). The comparator now reports `artifact_runtime_immutable_linking_required` for this case. This remains fail-closed: it is neither a runtime match nor proof of a source mismatch. A compiler-reproducible, immutable-linked comparison is still required.
