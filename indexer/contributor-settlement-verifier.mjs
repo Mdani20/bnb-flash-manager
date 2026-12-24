@@ -2,7 +2,7 @@ const MASK = (1n << 64n) - 1n;
 const ROT = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
 const RC = [0x0000000000000001n,0x0000000000008082n,0x800000000000808an,0x8000000080008000n,0x000000000000808bn,0x0000000080000001n,0x8000000080008081n,0x8000000000008009n,0x000000000000008an,0x0000000000000088n,0x0000000080008009n,0x000000008000000an,0x000000008000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,0x8000000000008002n,0x8000000000000080n,0x000000000000800an,0x800000008000000an,0x8000000080008081n,0x8000000000008080n,0x0000000080000001n,0x8000000080008008n];
 function rotl(x,n){ if(!n)return x; const b=BigInt(n); return ((x<<b)|(x>>(64n-b)))&MASK; }
-function keccak256(input){
+export function keccak256(input){
   const bytes=new TextEncoder().encode(input), rate=136, padded=[...bytes,1];
   while(padded.length%rate!==rate-1)padded.push(0);
   padded.push(128);
@@ -44,6 +44,8 @@ export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,cal
   if(!/^0x[0-9a-f]{64}$/i.test(String(txHash||"")))throw new Error("Valid transaction hash required");
   if(!/^0x[0-9a-f]{40}$/i.test(String(executor||""))||!/^0x[0-9a-f]{40}$/i.test(String(caller||"")))throw new Error("Verified executor and caller configuration required");
   if(!rpcUrl)throw new Error("BSC archive/public RPC is not configured");
+  if(!/^0x[0-9a-f]{40}$/i.test(String(claim?.profitRecipient||"")))throw new Error("Configured profit recipient is missing or invalid");
+  if(!Number.isSafeInteger(Number(minConfirmations))||Number(minConfirmations)<1||Number(minConfirmations)>1000)throw new Error("Settlement confirmation threshold is invalid");
   const [receipt,tx,chainHex,headHex]=await Promise.all([
     rpc(rpcUrl,"eth_getTransactionReceipt",[txHash]),
     rpc(rpcUrl,"eth_getTransactionByHash",[txHash]),
