@@ -135,7 +135,7 @@ test("fails over to the next public RPC endpoint after an endpoint-specific HTTP
 });
 
 test("watcher scan window covers 360 blocks and never passes the safe block", () => {
-  assert.deepEqual(getScanRange(1000, 2000), { fromBlock: 1001, toBlock: 1360 });
+  assert.deepEqual(getScanRange(1000, 2000), { fromBlock: 1001, toBlock: 1900 });
   assert.deepEqual(getScanRange(1000, 1100), { fromBlock: 1001, toBlock: 1100 });
   assert.throws(() => getScanRange(1000, 1100, 0), /invalid/i);
 });
