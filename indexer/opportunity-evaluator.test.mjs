@@ -286,10 +286,10 @@ test("rejects a borrower restriction proof bound to the Liquidator proxy instead
 test("gas cost is deducted before a candidate can pass the net-profit gate", () => {
   const f = fixture();
   // Gross output is above repay + flash fee, but below those costs plus
-  // the conservative gas reserve: 360,000 * 3 Gwei * $600/BNB = $0.648.
+  // the conservative gas reserve: 300,000 * 3 Gwei * $600/BNB = $0.54.
   f.swapQuote.amountOutMinRaw = (50n * WAD + 45n * 10n**15n + 10n**16n).toString();
   const result = screenVerifiedCoreOpportunity(f);
-  assert.equal(result.gasCostUsdWad, (648n * 10n**15n).toString());
+  assert.equal(result.gasCostUsdWad, (54n * 10n**16n).toString());
   assert.ok(BigInt(result.netProfitUsdWad) < 0n);
   assert.equal(result.status, "screened_not_profitable");
   assert.equal(result.alertEligible, false);
