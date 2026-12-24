@@ -34,7 +34,24 @@ test("uses the pinned Comptroller list and caches known symbols", async () => {
   const db = { prepare: () => ({ all: async () => ({results:[{address:a,symbol:"vBNB"}]}) }) };
   const result = await getCoreMarketsFromComptroller({rpc,db,comptroller,blockTag:"0x1234"});
   assert.deepEqual(result,[{address:a,symbol:"vBNB"},{address:b,symbol:"vCAKE"}]);
+  assert.deepEqual(result.changedMarkets,[{address:b,symbol:"vCAKE"}]);
+  assert.equal(Object.keys(result).includes("changedMarkets"),false);
   assert.equal(calls.length,2);
   assert.equal(calls[0].params[1],"0x1234");
   assert.equal(calls[1].params[1],"0x1234");
+});
+
+test("does not mark unchanged cached market symbols for D1 upsert", async () => {
+  const rpc = async (method, params) => {
+    if (method === "eth_call" && params[0].data === selector("getAllMarkets()")) {
+      return "0x" + word(32) + word(2) + addressWord(a) + addressWord(b);
+    }
+    throw new Error("Cached symbols should not require symbol RPC");
+  };
+  const db = { prepare: () => ({ all: async () => ({results:[
+    {address:a,symbol:"vBNB"},{address:b,symbol:"vCAKE"}
+  ]}) }) };
+  const result = await getCoreMarketsFromComptroller({rpc,db,comptroller,blockTag:"0x1234"});
+  assert.deepEqual(result,[{address:a,symbol:"vBNB"},{address:b,symbol:"vCAKE"}]);
+  assert.deepEqual(result.changedMarkets,[]);
 });
