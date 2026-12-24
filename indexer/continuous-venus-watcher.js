@@ -5,7 +5,7 @@ const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
-const MAX_BLOCK_RANGE = 900;
+const MAX_BLOCK_RANGE = 500;
 
 export function getScanRange(cursorBlock, safeBlock, maxRange = MAX_BLOCK_RANGE) {
   if (!Number.isSafeInteger(cursorBlock) || !Number.isSafeInteger(safeBlock) ||
