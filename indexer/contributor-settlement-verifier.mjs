@@ -72,9 +72,8 @@ export async function calculateGasCostInProfitToken({rpcUrl,profitToken,gasCostW
 
 /**
  * Independently verifies one BNB Core executor transaction.
- * Net profit is only computed when the realized debt token is WBNB, allowing
- * exact gas conversion at 1:1 with native BNB. Other profit assets fail closed
- * until a same-block, trusted oracle conversion is wired.
+ * Net profit is computed after actual BNB gas cost. WBNB uses the exact 1:1
+ * conversion; other supported profit tokens require trusted same-block USD feeds.
  */
 export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,caller,expectedRuntimeCodeHash,bnbUsdFeed,profitTokenUsdFeeds={},claim,minConfirmations=12,maxOracleAgeSeconds=3600}){
   if(!/^0x[0-9a-f]{64}$/i.test(String(txHash||"")))throw new Error("Valid transaction hash required");
@@ -91,7 +90,8 @@ export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,cal
   ]);
   if(!receipt||!tx)throw new Error("Transaction receipt is not yet available");
   if(BigInt(chainHex)!==56n)throw new Error("Transaction is not on BNB Chain 56");
-  const runtimeCode=await rpc(rpcUrl,"eth_getCode",[executor,"latest"]);
+  const receiptBlockTag="0x"+BigInt(receipt.blockNumber).toString(16);
+  const runtimeCode=await rpc(rpcUrl,"eth_getCode",[executor,receiptBlockTag]);
   if(!runtimeCode||runtimeCode==="0x")throw new Error("Configured executor has no deployed runtime code");
   const runtimeHash=await rpc(rpcUrl,"web3_sha3",[runtimeCode]);
   if(String(runtimeHash).toLowerCase()!==expectedRuntimeCodeHash.toLowerCase())throw new Error("Executor runtime bytecode does not match the pinned reviewed hash");
