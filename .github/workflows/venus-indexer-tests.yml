@@ -10,6 +10,7 @@ on:
     branches:
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
+      - "feat/guarded-venus-executor-deploy-script"
     paths:
       - "indexer/**"
       - ".github/workflows/venus-indexer-tests.yml"
