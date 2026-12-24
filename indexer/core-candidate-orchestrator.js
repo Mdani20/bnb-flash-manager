@@ -4,7 +4,8 @@ import {
 } from "./liquidation-engine.js";
 import {
   inspectVenusCoreMarkets,
-  verifyCoreFlashLoanExecutor
+  verifyCoreFlashLoanExecutor,
+  verifyExecutorCaller
 } from "./venus-market-inspector.js";
 import {
   verifyVenusLiquidator,
@@ -28,6 +29,7 @@ const DEFAULT_READERS = {
   calculateCoreLiquidationPair,
   inspectVenusCoreMarkets,
   verifyCoreFlashLoanExecutor,
+  verifyExecutorCaller,
   verifyPancakeFlashSwapExecutor,
   verifyVenusLiquidator,
   readCoreBorrowerPolicy,
@@ -98,6 +100,18 @@ export async function screenBnbCoreCandidate({
     }
     if (typeof transactionBuilder !== "function") {
       throw new Error("Exact custom-executor transactionBuilder is required; no guessed calldata is permitted");
+    }
+    if (!ADDRESS.test(executorCaller || "")) {
+      throw new Error("A concrete executorCaller address is required; sender authorization cannot be assumed");
+    }
+    const callerAuthorization = await readers.verifyExecutorCaller({
+      rpc, executor, caller: executorCaller, blockTag
+    });
+    if (callerAuthorization.blockTag !== blockTag ||
+        callerAuthorization.executor?.toLowerCase() !== executor.toLowerCase() ||
+        callerAuthorization.caller?.toLowerCase() !== executorCaller.toLowerCase() ||
+        callerAuthorization.authorized !== true) {
+      throw new Error("Transaction sender is not verified as executor owner or enabled operator at the pinned block");
     }
 
     const comptroller = VENUS_LIQUIDATOR_ADDRESSES.comptroller;
@@ -224,10 +238,13 @@ export async function screenBnbCoreCandidate({
     const transaction = await transactionBuilder({
       blockTag, borrower, borrowedMarket, collateralMarket, executor, router, swapPath,
       pair, positions, marketSnapshot, liquidatorSnapshot,
-      executorAuthorization, borrowerPolicy, swapQuote, fundingMode, fundingQuote
+      executorAuthorization, callerAuthorization, borrowerPolicy, swapQuote, fundingMode, fundingQuote
     });
     if (!transaction || transaction.to?.toLowerCase() !== executor.toLowerCase()) {
       throw new Error("Transaction builder must return calldata targeting the configured custom executor");
+    }
+    if (transaction.from?.toLowerCase() !== executorCaller.toLowerCase()) {
+      throw new Error("Exact transaction sender does not match the pinned-block authorized executor caller");
     }
     const nativePrice = marketSnapshot.oraclePrices?.[nativeGasMarket.toLowerCase()];
     if (nativePrice?.status !== "ok" || !nativePrice.raw || BigInt(nativePrice.raw) <= 0n) {
@@ -268,7 +285,7 @@ export async function screenBnbCoreCandidate({
     const result = readers.screenVerifiedCoreOpportunity({
       blockTag, borrower, borrowedMarket, collateralMarket, executor,
       positions, pair, marketSnapshot, liquidatorSnapshot, prices,
-      borrowerPolicy, executorAuthorization, swapQuote, exactSimulation, gasQuote, fundingMode, fundingQuote,
+      borrowerPolicy, executorAuthorization, callerAuthorization, swapQuote, exactSimulation, gasQuote, fundingMode, fundingQuote,
       minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad
     });
     return {

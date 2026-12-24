@@ -109,6 +109,7 @@ contract VenusCoreFlashExecutorForkTest {
         );
 
         VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
+        executor.setProfitRecipient(address(0xBEEF));
 
         // Simulate only governance authorization on this disposable local fork.
         // This is not a mainnet write and does not prove a deployed executor is authorized.
@@ -152,7 +153,8 @@ contract VenusCoreFlashExecutorForkTest {
         executor.flashLiquidate(params);
         uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
 
-        uint256 realizedProfit = IERC20Fork(CAKE).balanceOf(address(executor));
+        uint256 realizedProfit = IERC20Fork(CAKE).balanceOf(address(0xBEEF));
+        require(IERC20Fork(CAKE).balanceOf(address(executor)) == 0, "executor retained transferred profit");
         require(realizedProfit > 0, "capped liquidation produced no debt-token profit");
 
         uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;

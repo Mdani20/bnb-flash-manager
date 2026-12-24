@@ -99,6 +99,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     }
 
     address public owner;
+    address public profitRecipient;
     IComptrollerCoreExecutor public immutable comptroller;
     ILiquidatorCoreExecutor public immutable liquidator;
 
@@ -150,6 +151,8 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
     event RouterUpdated(address indexed router, bool allowed);
     event TokenUpdated(address indexed token, bool allowed);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event ProfitRecipientUpdated(address indexed previousRecipient, address indexed newRecipient);
+    event ProfitTransferred(address indexed token, address indexed recipient, uint256 amount);
     event FlashLiquidationCompleted(
         address indexed borrower,
         address indexed debtMarket,
@@ -202,6 +205,14 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         owner = newOwner;
     }
 
+    /// @notice Set the address that receives only the incremental profit from each completed trade.
+    /// @dev The recipient is separate from the flash-loan caller and can be a dedicated treasury wallet.
+    function setProfitRecipient(address newRecipient) external onlyOwner {
+        if (newRecipient == address(0) || newRecipient == address(this)) revert InvalidAddress();
+        emit ProfitRecipientUpdated(profitRecipient, newRecipient);
+        profitRecipient = newRecipient;
+    }
+
     function setOperator(address operator, bool allowed) external onlyOwner {
         if (operator == address(0)) revert InvalidAddress();
         isOperator[operator] = allowed;
@@ -237,7 +248,7 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             address(params.collateralMarket) == address(0) ||
             address(params.debtMarket) == address(params.collateralMarket) ||
             params.repayAmount == 0 ||
-            params.minProfit == 0
+            params.minProfit == 0 || profitRecipient == address(0)
         ) revert InvalidAddress();
 
         if (
@@ -374,6 +385,12 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
             callbackSwapProceeds,
             profit
         );
+
+        // Transfer only this transaction's incremental profit. Pre-existing token
+        // balances are excluded by the startingDebtBalance snapshot above.
+        address recipient = profitRecipient;
+        _safeTransfer(debtToken, recipient, profit);
+        emit ProfitTransferred(debtToken, recipient, profit);
 
         startingDebtBalance = 0;
         startingBorrowerDebt = 0;

@@ -372,3 +372,35 @@ export async function verifyCoreFlashLoanExecutor({rpc,executor,blockTag,unitrol
     actionable:authorized && !flashLoanPaused
   };
 }
+
+
+/**
+ * Verify that the transaction sender is the deployed executor owner or an enabled
+ * operator at the same pinned BNB block. Presence of an address is not authorization.
+ */
+export async function verifyExecutorCaller({rpc,executor,caller,blockTag}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  addr(executor); addr(caller);
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  await codeAt(rpc,executor,blockTag);
+  const ownerData=await call(rpc,executor,selector("owner()"),blockTag);
+  const owner=decodeAddress(ownerData);
+  const operatorData=await call(rpc,executor,selector("isOperator(address)")+encodeAddress(caller),blockTag);
+  const operatorAllowed=decodeBool(decodeWords(operatorData)[0],"isOperator");
+  const callerIsOwner=owner===addr(caller);
+  return {
+    status:"verified",
+    chainId:"56",
+    blockTag,
+    executor:addr(executor),
+    caller:addr(caller),
+    owner,
+    callerIsOwner,
+    operatorAllowed,
+    authorized:callerIsOwner || operatorAllowed
+  };
+}

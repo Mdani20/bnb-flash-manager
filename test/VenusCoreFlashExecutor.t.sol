@@ -250,6 +250,7 @@ contract VenusCoreFlashExecutorTest {
         router.setOutputAmount(420);
 
         executor = new VenusCoreFlashExecutor(address(comptroller), address(liquidator));
+        executor.setProfitRecipient(address(0xBEEF));
         executor.setRouter(address(router), true);
         executor.setTokenAllowed(address(debtToken), true);
         executor.setTokenAllowed(address(collateralToken), true);
@@ -276,7 +277,8 @@ contract VenusCoreFlashExecutorTest {
 
     function testProfitableFlashLiquidationRepaysAndLeavesProfit() public {
         executor.flashLiquidate(_params(415));
-        require(debtToken.balanceOf(address(executor)) == 10, "expected 10 debt-token profit");
+        require(debtToken.balanceOf(address(0xBEEF)) == 10, "recipient should receive incremental debt-token profit");
+        require(debtToken.balanceOf(address(executor)) == 0, "executor should not retain swept profit");
         require(debtMarket.borrowBalanceCurrent(address(executor)) == 0, "executor debt must be zero");
     }
 
@@ -284,7 +286,8 @@ contract VenusCoreFlashExecutorTest {
         VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
         p.flashLoanMarket = IVTokenCoreExecutor(address(flashSourceMarket));
         executor.flashLiquidate(p);
-        require(debtToken.balanceOf(address(executor)) == 10, "alternate source should leave profit");
+        require(debtToken.balanceOf(address(0xBEEF)) == 10, "alternate source should transfer profit to recipient");
+        require(debtToken.balanceOf(address(executor)) == 0, "alternate source executor balance should be zero");
         require(debtMarket.borrowBalanceCurrent(address(borrower)) == 600, "debt market must be liquidated");
         require(debtMarket.balanceOf(address(executor)) == 0, "debt market must not be used for flash repayment");
     }
@@ -313,7 +316,8 @@ contract VenusCoreFlashExecutorTest {
 
         liquidator.setAllowed(borrower, address(executor), true);
         executor.flashLiquidate(p);
-        require(debtToken.balanceOf(address(executor)) == 10, "allowlisted executor should complete");
+        require(debtToken.balanceOf(address(0xBEEF)) == 10, "allowlisted executor should transfer profit");
+        require(debtToken.balanceOf(address(executor)) == 0, "allowlisted executor should not retain profit");
     }
 
     function testRejectsTokenNotOnOwnerAllowlist() public {

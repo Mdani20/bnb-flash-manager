@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, verifyExecutorCaller, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -172,4 +172,50 @@ test("verifies custom executor allowlist independently from the Liquidator proxy
  assert.equal(result.authorized,true);
  assert.equal(result.flashLoanPaused,false);
  assert.equal(result.actionable,true);
+});
+
+
+const IS_OPERATOR_SELECTOR=venusKeccak256Hex("0x"+Buffer.from("isOperator(address)").toString("hex")).slice(0,10);
+const EXECUTOR="0x5555555555555555555555555555555555555555";
+const CALLER="0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const OTHER="0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+function callerRpc({chain="0x38",code="0x6000",owner=OTHER,operator=false,malformed=false}={}) {
+ const calls=[];
+ const rpc=async(method,params)=>{
+  calls.push({method,params});
+  if(method==="eth_chainId") return chain;
+  if(method==="eth_getCode") return code;
+  if(method==="eth_call") {
+   const data=params[0].data;
+   if(data.slice(0,10)==="0x8da5cb5b") return "0x"+addressWord(owner);
+   if(data.slice(0,10)===IS_OPERATOR_SELECTOR) return words(malformed?2n:(operator?1n:0n));
+   throw new Error("Unexpected eth_call selector "+data.slice(0,10));
+  }
+  throw new Error("Unexpected RPC method "+method);
+ };
+ return {rpc,calls};
+}
+test("verifies Executor owner on BNB at the pinned block",async()=>{
+ const {rpc,calls}=callerRpc({owner:CALLER});
+ const result=await verifyExecutorCaller({rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK});
+ assert.equal(result.authorized,true);
+ assert.equal(result.callerIsOwner,true);
+ assert.equal(result.operatorAllowed,false);
+ assert.ok(calls.every(c=>!c.method.includes("send")));
+});
+test("verifies enabled Executor operator when caller is not owner",async()=>{
+ const {rpc}=callerRpc({owner:OTHER,operator:true});
+ const result=await verifyExecutorCaller({rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK});
+ assert.equal(result.authorized,true);
+ assert.equal(result.callerIsOwner,false);
+ assert.equal(result.operatorAllowed,true);
+});
+test("rejects caller who is neither owner nor operator",async()=>{
+ const {rpc}=callerRpc({owner:OTHER,operator:false});
+ const result=await verifyExecutorCaller({rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK});
+ assert.equal(result.authorized,false);
+});
+test("rejects wrong chain and missing Executor bytecode",async()=>{
+ await assert.rejects(verifyExecutorCaller({rpc:callerRpc({chain:"0x1"}).rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK}),/BNB Chain 56/);
+ await assert.rejects(verifyExecutorCaller({rpc:callerRpc({code:"0x"}).rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK}),/code|bytecode|contract/i);
 });
