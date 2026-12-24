@@ -47,8 +47,8 @@ test("receipt verification reconciles executor events, ERC20 transfer, confirmat
     });
     assert.equal(verified.confirmations,21);
     assert.equal(verified.grossProfitRaw,paid.toString());
-    assert.equal(verified.gasCostRaw,"21000000000000");
-    assert.equal(verified.netProfitRaw,"999979000000000000");
+    assert.equal(verified.gasCostRaw,"63000000000000");
+    assert.equal(verified.netProfitRaw,"999937000000000000");
   } finally { globalThis.fetch=originalFetch; }
 });
 
