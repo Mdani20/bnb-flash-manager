@@ -132,7 +132,7 @@ async function persistLogs(db, logs, marketMap) {
 
   let eventsSaved = 0;
   // Insert idempotent event rows first. Only newly inserted rows increment
-  // event_count, avoiding repeated full-history COUNT(*) subqueries.
+  // event_count, avoiding repeated full-history aggregate scans.
   for (let i = 0; i < eventOperations.length; i += 80) {
     const batch = eventOperations.slice(i, i + 80);
     const results = await db.batch(batch.map(item => item.statement));
