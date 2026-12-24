@@ -14,8 +14,12 @@ test("normalizes zero-decimal assets", () => {
   assert.equal(amountToUsdWad(3n, 0, 2n * WAD), 6n * WAD);
 });
 
-test("rejects invalid decimals and negative values", () => {
+test("preserves negative net values for loss screening", () => {
+  assert.equal(amountToUsdWad(-1_250_000n, 6, WAD), -1_250_000_000_000_000_000n);
+});
+
+test("rejects invalid decimals and negative prices", () => {
   assert.throws(() => amountToUsdWad(1n, -1, WAD), /tokenDecimals/);
   assert.throws(() => amountToUsdWad(1n, 37, WAD), /tokenDecimals/);
-  assert.throws(() => amountToUsdWad(-1n, 18, WAD), /non-negative/);
+  assert.throws(() => amountToUsdWad(1n, 18, -WAD), /price must be non-negative/);
 });
