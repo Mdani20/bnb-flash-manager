@@ -1,0 +1,34 @@
+name: Contributor security tests
+
+on:
+  push:
+    branches:
+      - security/device-identity-and-settlement-gates
+  pull_request:
+    paths:
+      - "indexer/contributor-attribution.mjs"
+      - "indexer/contributor-attribution.test.mjs"
+      - "indexer/contributor-coordinator.mjs"
+      - "indexer/contributor-coordinator.test.mjs"
+      - "indexer/worker.js"
+      - ".github/workflows/contributor-security-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contributor-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax checks
+        run: |
+          node --check indexer/contributor-attribution.mjs
+          node --check indexer/contributor-coordinator.mjs
+          node --experimental-default-type=module --check indexer/worker.js
+      - name: Contributor unit tests
+        run: node --experimental-default-type=module --test indexer/contributor-attribution.test.mjs indexer/contributor-coordinator.test.mjs
