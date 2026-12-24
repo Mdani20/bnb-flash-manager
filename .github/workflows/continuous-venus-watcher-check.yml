@@ -28,3 +28,26 @@ jobs:
         run: node --experimental-default-type=module --check indexer/continuous-venus-watcher.js
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/continuous-venus-watcher.test.mjs
+
+      - name: Verify the isolated scheduled watcher is running
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
+          const deadline = Date.now() + 140_000;
+          let last = null;
+          while (Date.now() < deadline) {
+            const healthResponse = await fetch(base + "/health");
+            const health = await healthResponse.json();
+            if (!healthResponse.ok || health.ok !== true || health.d1 !== "not-bound") {
+              throw new Error("Watcher health check failed: " + JSON.stringify(health));
+            }
+            const statusResponse = await fetch(base + "/status");
+            last = await statusResponse.json();
+            if (statusResponse.ok && last.ok === true && last.runs >= 1) {
+              console.log(JSON.stringify(last, null, 2));
+              process.exit(0);
+            }
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+          throw new Error("No successful scheduled watcher cycle was observed within 140 seconds: " + JSON.stringify(last));
+          NODE
