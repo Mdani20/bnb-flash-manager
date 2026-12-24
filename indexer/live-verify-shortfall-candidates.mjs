@@ -234,11 +234,11 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
       releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
     });
     if (/^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || "")) {
-      deepCandidateScreen.executorAuthorization = await verifyCoreFlashLoanExecutor({
+      deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = await verifyCoreFlashLoanExecutor({
         rpc, executor: process.env.EXECUTOR_ADDRESS, blockTag, unitroller: COMPTROLLER
       });
     } else {
-      deepCandidateScreen.executorAuthorization = {
+      deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = {
         status: "not_configured",
         reason: "EXECUTOR_ADDRESS is not configured in this read-only workflow."
       };
