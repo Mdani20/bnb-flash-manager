@@ -696,7 +696,9 @@ export default {
       if (url.pathname === "/scan-position") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
-        const account = String(url.searchParams.get("account") || "").toLowerCase();
+
+        const masterControl = await readMasterAutomationControl(env);
+        if (!masterControl.enabled) return json({ error: "Paused by master control", executionReadiness: buildExecutionReadiness(env, masterControl) }, 423);        const account = String(url.searchParams.get("account") || "").toLowerCase();
         if (!/^0x[0-9a-f]{40}$/.test(account)) return json({ error: "A valid account address is required" }, 400);
         const { latest, safeBlock, blockTag } = await getSafeBlock(env);
         const nativeMarkets = nativeMarketsFromEnv(env);
@@ -719,7 +721,9 @@ export default {
       if (url.pathname === "/scan-health") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
-        const rawLimit = Number(url.searchParams.get("limit") || 25);
+
+        const masterControl = await readMasterAutomationControl(env);
+        if (!masterControl.enabled) return json({ error: "Paused by master control", executionReadiness: buildExecutionReadiness(env, masterControl) }, 423);        const rawLimit = Number(url.searchParams.get("limit") || 25);
         const rawOffset = Number(url.searchParams.get("offset") || 0);
         if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
             !Number.isSafeInteger(rawOffset) || rawOffset < 0) {
@@ -738,7 +742,9 @@ export default {
       if (url.pathname === "/ten-engine-preview") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
-        const limit = Number(url.searchParams.get("limit") || 25);
+
+        const masterControl = await readMasterAutomationControl(env);
+        if (!masterControl.enabled) return json({ error: "Paused by master control", executionReadiness: buildExecutionReadiness(env, masterControl) }, 423);        const limit = Number(url.searchParams.get("limit") || 25);
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json({ error: "limit must be 1..100" }, 400);
         return json(await runTenEngineRuntime({
           env,
@@ -754,7 +760,9 @@ export default {
       if (url.pathname === "/run-once") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
         if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
-        return json(await runOneChunk(env));
+
+        const masterControl = await readMasterAutomationControl(env);
+        if (!masterControl.enabled) return json({ error: "Paused by master control", executionReadiness: buildExecutionReadiness(env, masterControl) }, 423);        return json(await runOneChunk(env));
       }
       return json({ error: "Not found" }, 404);
     } catch (error) {
