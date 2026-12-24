@@ -65,12 +65,12 @@ test("tracks Mint, Redeem and both sides of VToken transfers", () => {
   const logs = [
     {
       address: market, topics: [EVENT_TOPICS.Mint],
-      data: "0x" + addressWord(from) + word(10) + word(20),
+      data: "0x" + addressWord(from) + word(10) + word(20) + word(30),
       blockNumber: "0x64", transactionHash: "0x" + "4".repeat(64), logIndex: "0x0"
     },
     {
       address: market, topics: [EVENT_TOPICS.Redeem],
-      data: "0x" + addressWord(to) + word(10) + word(20),
+      data: "0x" + addressWord(to) + word(10) + word(20) + word(30),
       blockNumber: "0x65", transactionHash: "0x" + "5".repeat(64), logIndex: "0x0"
     },
     {
