@@ -233,7 +233,7 @@ async function scanCandidateHealth(env, limit, offset, suppliedRows = null) {
       const status = accountShortfall > 0n ? "shortfall" : "healthy";
 
       await env.DB.prepare(
-        "INSERT OR REPLACE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
+        "INSERT OR IGNORE INTO indexed_account_positions(address,block_number,debt_market_count,collateral_market_count,positions_json,scanned_at) " +
         "VALUES(?,?,?,?,?,?)"
       ).bind(
         address, safeBlock, debtMarketCount, collateralMarketCount,
@@ -243,7 +243,12 @@ async function scanCandidateHealth(env, limit, offset, suppliedRows = null) {
         "INSERT INTO indexed_account_health(address,block_number,error_code,liquidity_raw,shortfall_raw,health_status,scanned_at) " +
         "VALUES(?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET " +
         "block_number=excluded.block_number,error_code=excluded.error_code,liquidity_raw=excluded.liquidity_raw," +
-        "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status,scanned_at=excluded.scanned_at"
+        "shortfall_raw=excluded.shortfall_raw,health_status=excluded.health_status " +
+        "WHERE indexed_account_health.block_number<>excluded.block_number " +
+        "OR indexed_account_health.error_code<>excluded.error_code " +
+        "OR indexed_account_health.liquidity_raw<>excluded.liquidity_raw " +
+        "OR indexed_account_health.shortfall_raw<>excluded.shortfall_raw " +
+        "OR indexed_account_health.health_status<>excluded.health_status"
       ).bind(
         address, safeBlock, errorCode.toString(), liquidity.toString(),
         accountShortfall.toString(), status, now
