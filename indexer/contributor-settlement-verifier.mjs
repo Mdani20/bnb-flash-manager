@@ -40,9 +40,10 @@ function words(data,count){const s=String(data||"").replace(/^0x/,"");if(s.lengt
  * exact gas conversion at 1:1 with native BNB. Other profit assets fail closed
  * until a same-block, trusted oracle conversion is wired.
  */
-export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,caller,claim,minConfirmations=12}){
+export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,caller,expectedRuntimeCodeHash,claim,minConfirmations=12}){
   if(!/^0x[0-9a-f]{64}$/i.test(String(txHash||"")))throw new Error("Valid transaction hash required");
   if(!/^0x[0-9a-f]{40}$/i.test(String(executor||""))||!/^0x[0-9a-f]{40}$/i.test(String(caller||"")))throw new Error("Verified executor and caller configuration required");
+  if(!/^0x[0-9a-f]{64}$/i.test(String(expectedRuntimeCodeHash||"")))throw new Error("Pinned executor runtime code hash is required");
   if(!rpcUrl)throw new Error("BSC archive/public RPC is not configured");
   if(!/^0x[0-9a-f]{40}$/i.test(String(claim?.profitRecipient||"")))throw new Error("Configured profit recipient is missing or invalid");
   if(!Number.isSafeInteger(Number(minConfirmations))||Number(minConfirmations)<1||Number(minConfirmations)>1000)throw new Error("Settlement confirmation threshold is invalid");
@@ -54,6 +55,10 @@ export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,cal
   ]);
   if(!receipt||!tx)throw new Error("Transaction receipt is not yet available");
   if(BigInt(chainHex)!==56n)throw new Error("Transaction is not on BNB Chain 56");
+  const runtimeCode=await rpc(rpcUrl,"eth_getCode",[executor,"latest"]);
+  if(!runtimeCode||runtimeCode==="0x")throw new Error("Configured executor has no deployed runtime code");
+  const runtimeHash=await rpc(rpcUrl,"web3_sha3",[runtimeCode]);
+  if(String(runtimeHash).toLowerCase()!==expectedRuntimeCodeHash.toLowerCase())throw new Error("Executor runtime bytecode does not match the pinned reviewed hash");
   if(receipt.status!=="0x1")throw new Error("Transaction did not succeed");
   if(String(tx.to||"").toLowerCase()!==executor.toLowerCase())throw new Error("Transaction target is not the configured executor");
   if(String(tx.from||"").toLowerCase()!==caller.toLowerCase())throw new Error("Transaction sender does not match the authorized executor caller");
@@ -73,6 +78,9 @@ export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,cal
   const payment=payments.find(l=>asAddress(l.topics[2])===String(claim.profitRecipient||"").toLowerCase());
   if(!payment)throw new Error("ProfitTransferred event to the configured recipient is missing");
   const profitToken=asAddress(payment.topics[1]), paid=uint(words(payment.data,1)[0]);
+  const underlyingSelector=keccak256("underlying()").slice(0,10);
+  const underlyingResult=await rpc(rpcUrl,"eth_call",[{to:debtMarket,data:underlyingSelector},"0x"+block.toString(16)]);
+  if(!underlyingResult||underlyingResult==="0x"||asAddress(underlyingResult)!==profitToken)throw new Error("Profit token does not match the debt market underlying at the trade block");
   if(paid!==profitBeforeGas)throw new Error("Profit event and recipient transfer amount do not reconcile");
   const tokenTransfers=(receipt.logs||[]).filter(l=>String(l.address).toLowerCase()===profitToken&&l.topics?.[0]===transferTopic&&l.topics.length===3);
   const actualTransfer=tokenTransfers.find(l=>asAddress(l.topics[1])===exec&&asAddress(l.topics[2])===String(claim.profitRecipient||"").toLowerCase()&&uint(words(l.data,1)[0])===paid);
