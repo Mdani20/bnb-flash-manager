@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildExecutionReadiness } from "./execution-readiness.mjs";
+import { runScheduledScanCycle } from "./worker.js";
 
 test("master ON activates readiness pipeline but never enables live submission", () => {
   const result = buildExecutionReadiness({}, { enabled: true });
@@ -33,4 +34,13 @@ test("configured inputs are not mistaken for verified on-chain permissions", () 
   assert.equal(result.stages.find(x => x.id === "dex_router").status, "configured_unverified");
   assert.equal(result.stages.find(x => x.id === "risk_limits").status, "configured");
   assert.equal(result.liveExecutionEnabled, false);
+});
+
+test("scheduled scan cycle is stopped before D1 access when master switch is OFF", async () => {
+  const result = await runScheduledScanCycle({
+    WATCHER_STATE: { async get() { return { monitoringEnabled: false }; } }
+  });
+  assert.equal(result.status, "paused_by_master_control");
+  assert.equal(result.opportunityScreeningEnabled, false);
+  assert.equal(result.execution, "disabled");
 });
