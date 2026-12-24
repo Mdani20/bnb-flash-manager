@@ -640,6 +640,16 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(request.url);
     try {
+      if (url.pathname.startsWith("/contributors/")) {
+        if (!env.CONTRIBUTOR_COORDINATOR) {
+          return json({ ok: false, error: "Contributor coordinator binding is unavailable" }, 503);
+        }
+        const id = env.CONTRIBUTOR_COORDINATOR.idFromName("bnb-contributor-coordinator-v1");
+        const stub = env.CONTRIBUTOR_COORDINATOR.get(id);
+        const coordinatorUrl = new URL(request.url);
+        coordinatorUrl.pathname = url.pathname.slice("/contributors".length);
+        return stub.fetch(new Request(coordinatorUrl, request));
+      }
       if (url.pathname === "/execution-readiness") {
         const control = await readMasterAutomationControl(env);
         return json({
