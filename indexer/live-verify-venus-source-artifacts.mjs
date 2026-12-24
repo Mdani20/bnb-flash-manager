@@ -27,6 +27,16 @@ const artifacts = [
     }
   },
   {
+    name: "VBep20Delegate_VIP567",
+    sourceCommit: "648e794cf1b422650d11c4d0c947ba2aaf1f290d",
+    path: "deployments/bscmainnet/VBep20Delegate.json",
+    expected: {
+      address: "0x33d17f1e6107cd4d711b56eb0094bf39a471a8b5",
+      codeBytes: 23926,
+      keccak256: "0x34d1e67133c52d7f3d088f7ea0a7b839335e902ea70ccd88e3f2989dd236a5af"
+    }
+  },
+  {
     name: "Liquidator_Implementation",
     sourceCommit: SOURCES.coreV10_4,
     // Liquidator has Solidity immutable state; its raw artifact runtime needs linking before hash comparison.
