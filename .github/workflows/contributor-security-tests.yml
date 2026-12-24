@@ -35,3 +35,5 @@ jobs:
           node --experimental-default-type=module --check indexer/worker.js
       - name: Contributor unit tests
         run: node --experimental-default-type=module --test indexer/contributor-attribution.test.mjs indexer/contributor-coordinator.test.mjs indexer/contributor-settlement-verifier.test.mjs
+      - name: Full indexer regression suite
+        run: node --experimental-default-type=module --test indexer/*.test.mjs
