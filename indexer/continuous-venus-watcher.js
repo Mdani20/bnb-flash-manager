@@ -469,7 +469,7 @@ export default {
         checkedAtBlock: item.checkedAtBlock,
         lastEventName: item.lastEventName
       }));
-      return Response.json({
+      return jsonResponse({
         ok: true,
         service: "venus-readonly-continuous-watcher",
         mode: "read-only",
