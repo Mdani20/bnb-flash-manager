@@ -243,3 +243,25 @@ The comparator's limitations text was corrected so it no longer says the MarketF
 ### Immutable-aware Liquidator comparison — 2026-12-25
 
 The pinned Venus v10.4.0 `Liquidator.sol` source declares four immutable state variables: `vBnb`, `comptroller`, `vaiController`, and `wBNB`. Its deployment artifact records constructor arguments for the Unitroller, vBNB and WBNB addresses. A raw compiler artifact hash therefore cannot be treated as a definitive deployed-runtime comparison until Solidity `immutableReferences` are recovered from the compiler output and patched with the verified deployed values (including the implementation's `vaiController()` immutable getter). The comparator now reports `artifact_runtime_immutable_linking_required` for this case. This remains fail-closed: it is neither a runtime match nor proof of a source mismatch. A compiler-reproducible, immutable-linked comparison is still required.
+
+
+### Liquidator immutable-linked runtime verification — successful
+
+The dedicated read-only verifier completed successfully in indexer workflow [run #51677058857](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677058857), at BNB block **141295314** (15-block confirmation offset; latest observed block 141295329).
+
+- Recompiled the pinned Venus v10.4.0 deployment metadata using Solidity **0.8.25+commit.b61c2a91**, optimizer enabled with 200 runs, EVM target Cancun, IPFS metadata hash and literal source content.
+- Compiler output identified 29 immutable reference locations across four immutable declarations.
+- Read the live immutable getter values at the same pinned block:
+  - `comptroller`: `0xfd36e2c2a6789db23113685031d7f16329158384`
+  - `vBnb`: `0xa07c5b74c9b40447a954e1466938b865b6bbea36`
+  - `vaiController`: `0x004065d34c6b18ce4370ced1cebde94865dbfafe`
+  - `wBNB`: `0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c`
+- The artifact's three constructor arguments matched the live `comptroller`, `vBnb` and `wBNB` values.
+- The compiler artifact matched the pinned deployment artifact, and the linked runtime matched the live implementation byte-for-byte:
+  - Code length: **12,296 bytes**
+  - Linked and live Keccak-256: `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`
+  - Final status: `liquidator_immutable_linked_runtime_match`
+
+This supersedes the earlier raw-hash mismatch and the intermediate `artifact_runtime_immutable_linking_required` interpretation. The general artifact comparator intentionally reports the raw unlinked immutable case as requiring linking; the dedicated live verifier now performs that linking and proves exact runtime equivalence.
+
+This establishes the selected official Liquidator artifact/source build as byte-for-byte equivalent to the live implementation after immutable linking at the pinned block. It does **not** establish authorization of the project's custom Executor, borrower allowlisting, current liquidation eligibility, exact transaction gas, or net profitability. Those remain separate hard gates.
