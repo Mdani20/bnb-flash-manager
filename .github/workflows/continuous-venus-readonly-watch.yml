@@ -5,10 +5,13 @@ on:
     branches:
       - feature/watcher-mobile-control
       - feature/unified-venus-master-control
+      - feature/venus-execution-readiness-pipeline
   pull_request:
     paths:
       - "indexer/continuous-venus-watcher.js"
       - "indexer/worker.js"
+      - "indexer/execution-readiness.mjs"
+      - "indexer/execution-readiness.test.mjs"
       - "indexer/master-control.test.mjs"
       - "indexer/wrangler.preview.jsonc"
       - "indexer/continuous-venus-watcher.test.mjs"

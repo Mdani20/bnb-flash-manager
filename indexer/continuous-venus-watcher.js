@@ -437,7 +437,7 @@ export default {
       if (!env.WATCHER_STATE) return jsonResponse({ ok: false, error: "KV binding unavailable" }, 503);
       if (request.method === "GET") {
         const control = await readControl(env);
-        return jsonResponse({ ok: true, ...control, systemEnabled: control.monitoringEnabled, opportunityScreeningEnabled: control.monitoringEnabled, executionEnabled: false });
+        return jsonResponse({ ok: true, ...control, systemEnabled: control.monitoringEnabled, opportunityScreeningEnabled: control.monitoringEnabled, executionPipelineEnabled: control.monitoringEnabled, liveExecutionEnabled: false, executionEnabled: false });
       }
       if (request.method !== "POST") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
       if (!authorizedControlRequest(request, env)) {
@@ -454,7 +454,7 @@ export default {
       }
       const control = { monitoringEnabled: enabled, updatedAt: new Date().toISOString() };
       await env.WATCHER_STATE.put(CONTROL_KEY, JSON.stringify(control));
-      return jsonResponse({ ok: true, ...control, systemEnabled: enabled, opportunityScreeningEnabled: enabled, executionEnabled: false });
+      return jsonResponse({ ok: true, ...control, systemEnabled: enabled, opportunityScreeningEnabled: enabled, executionPipelineEnabled: enabled, liveExecutionEnabled: false, executionEnabled: false });
     }
     if (request.method !== "GET") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
     if (url.pathname === "/health") {
@@ -477,6 +477,10 @@ export default {
         service: "venus-readonly-continuous-watcher",
         mode: "read-only",
         monitoringEnabled: control.monitoringEnabled,
+        systemEnabled: control.monitoringEnabled,
+        opportunityScreeningEnabled: control.monitoringEnabled,
+        executionPipelineEnabled: control.monitoringEnabled,
+        liveExecutionEnabled: false,
         controlUpdatedAt: control.updatedAt,
         executionEnabled: false,
         cursorBlock: state.cursorBlock,

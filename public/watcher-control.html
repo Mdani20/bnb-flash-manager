@@ -28,7 +28,7 @@ button,input{font:inherit;border-radius:10px;padding:13px;border:1px solid #4560
 <div class="card danger">
 <strong>اجرای معاملهٔ واقعی</strong>
 <p class="locked">قفل و غیرفعال</p>
-<p class="small">این کلید اسکن و غربال فرصت را کنترل می‌کند؛ ارسال معامله همچنان قفل است تا مجوز Executor در Venus، شبیه‌سازی دقیق و سقف ریسک تأیید شوند.</p>
+<p class="small">با روشن بودن کلید مرکزی، پایش، غربال فرصت و خط لولهٔ آماده‌سازی معامله فعال‌اند. مرحلهٔ امضای امن و ارسال واقعی تا تأیید استقرار Executor، مجوزهای زنجیره، شبیه‌سازی دقیق و سقف ریسک قفل می‌ماند.</p>
 </div>
 <script>
 const API="https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
@@ -40,8 +40,8 @@ async function refreshStatus(){
   const r=await fetch(API+"/control",{cache:"no-store"}),d=await r.json();
   if(!r.ok||!d.ok)throw new Error(d.error||"پاسخ سرویس نامعتبر است");
   enabled=!!d.systemEnabled;state.textContent=enabled?"روشن":"خاموش";state.className="state "+(enabled?"on":"off");
-  document.getElementById("meta").textContent="آخرین تغییر: "+(d.updatedAt||"ثبت نشده")+" | پایش + غربال فرصت: "+(d.opportunityScreeningEnabled?"فعال":"متوقف")+" | معاملهٔ واقعی: قفل";
-  btn.textContent=enabled?"خاموش کردن پایش":"روشن کردن پایش";btn.disabled=false;
+  document.getElementById("meta").textContent="آخرین تغییر: "+(d.updatedAt||"ثبت نشده")+" | پایش + غربال فرصت: "+(d.opportunityScreeningEnabled?"فعال":"متوقف")+" | خط لولهٔ آماده‌سازی معامله: "+(d.executionPipelineEnabled?"فعال":"متوقف")+" | ارسال واقعی: قفل";
+  btn.textContent=enabled?"خاموش کردن سیستم":"روشن کردن سیستم";btn.disabled=false;
  }catch(e){state.textContent="عدم دسترسی";state.className="state off";msg.textContent=e.message;enabled=null;}
 }
 async function toggleMonitoring(){
@@ -51,7 +51,7 @@ async function toggleMonitoring(){
  try{
   const r=await fetch(API+"/control",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({systemEnabled:!enabled})});
   const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"ثبت تغییر ناموفق بود");
-  enabled=!!d.monitoringEnabled;msg.textContent="وضعیت پایش تغییر کرد.";document.getElementById("token").value="";await refreshStatus();
+  enabled=!!d.monitoringEnabled;msg.textContent="وضعیت سیستم و خط لولهٔ آماده‌سازی تغییر کرد؛ ارسال واقعی همچنان قفل است.";document.getElementById("token").value="";await refreshStatus();
  }catch(e){msg.textContent=e.message;btn.disabled=false;}
 }
 refreshStatus();setInterval(refreshStatus,30000);
