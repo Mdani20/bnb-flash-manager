@@ -107,6 +107,12 @@ if (priority.length) {
     });
     const liquidatorSnapshot = await verifyVenusLiquidator({ rpc, blockTag });
     const priceOf = market => BigInt(marketSnapshot.oraclePrices?.[market.toLowerCase()]?.raw || "0");
+    const gasPriceWei = BigInt(await rpc("eth_gasPrice", []));
+    const bnbOraclePriceWad = BigInt(
+      oraclePrices?.prices?.[VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()] || "0"
+    );
+    // 21,000 gas is only the protocol intrinsic floor; contract execution costs more.
+    const intrinsicGasFloorUsdWad = gasPriceWei * 21000n * bnbOraclePriceWad / WAD;
     const debts = lead.debtPositions
       .filter(position => BigInt(position.borrowBalanceRaw) > 0n)
       .sort((a, b) => {
@@ -192,6 +198,11 @@ if (priority.length) {
           preGasAfterFlashFeeRaw: preGasAfterFlashFee?.toString() ?? null,
           preGasAfterFlashFeeUsdWad: preGasAfterFlashFee !== null
             ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD).toString() : null,
+          gasPriceWei: gasPriceWei.toString(),
+          intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
+          afterIntrinsicGasFloorUsdWad: preGasAfterFlashFee !== null
+            ? (preGasAfterFlashFee * priceOf(debtMarket) / WAD - intrinsicGasFloorUsdWad).toString() : null,
+          intrinsicGasFloorOnly: true,
           executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
           executorAuthorization: "not_verified_without_project_executor_address",
           gasEstimate: "not_available_without_exact_executor_transaction"
@@ -209,6 +220,10 @@ if (priority.length) {
       evaluatedAtBlock: blockNumber,
       debtMarketsChecked: debts.length,
       collateralMarketsChecked: collaterals.length,
+      gasPriceWei: gasPriceWei.toString(),
+      bnbOraclePriceWad: bnbOraclePriceWad.toString(),
+      intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
+      gasFloorNote: "21,000 gas intrinsic minimum only; actual contract transaction gas is higher.",
       pairChecks,
       releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
     };
