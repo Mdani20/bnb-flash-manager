@@ -29,6 +29,8 @@ const artifacts = [
   {
     name: "Liquidator_Implementation",
     sourceCommit: SOURCES.coreV10_4,
+    // Liquidator has Solidity immutable state; its raw artifact runtime needs linking before hash comparison.
+    immutableRuntime: true,
     path: "deployments/bscmainnet/Liquidator_Implementation.json",
     expected: {
       address: "0xc8c6f55debb47f724761920b79dc3ab5399dbc62",
@@ -58,7 +60,11 @@ async function loadArtifact({ sourceCommit, path }) {
 const results = [];
 for (const spec of artifacts) {
   const artifact = await loadArtifact(spec);
-  const comparison = inspectVenusArtifactRuntime({ artifact, expected: spec.expected });
+  const comparison = inspectVenusArtifactRuntime({
+    artifact,
+    expected: spec.expected,
+    immutableRuntime: spec.immutableRuntime === true
+  });
   results.push({
     name: spec.name,
     sourceCommit: spec.sourceCommit,
@@ -74,14 +80,17 @@ const counts = results.reduce((out, item) => {
 console.log(JSON.stringify({
   status: results.some(item => item.status === "artifact_runtime_mismatch")
     ? "artifact_runtime_mismatch_detected"
-    : "artifact_comparison_completed",
+    : (results.some(item => item.status === "artifact_runtime_immutable_linking_required")
+      ? "artifact_runtime_immutable_linking_required"
+      : "artifact_comparison_completed"),
   chainId: "56",
   liveSnapshotBlock: SNAPSHOT_BLOCK,
   counts,
   artifacts: results,
   limitations: [
     "A matching official deployedBytecode artifact hash is strong runtime-to-artifact evidence, but this script does not independently rebuild Solidity source.",
-    "Liquidator artifact mismatch must be resolved; matching address and byte length do not override a Keccak mismatch.",
+    "Liquidator exposes Solidity immutable state; its raw artifact hash is not comparable to deployed runtime until immutable references are linked using compiler reference offsets and verified constructor/getter values.",
+    "The Liquidator immutable-linking status is unresolved, not a runtime match and not proof of a source mismatch.",
     "MarketFacet runtime now matches the pinned official v10.4.0 deployedBytecode artifact at the captured block.",
     "No result proves project Executor authorization, liquidation eligibility, transaction gas, or net profitability."
   ]
