@@ -175,6 +175,7 @@ export class ContributorCoordinator {
         const contributorShareBps = Number(this.env.CONTRIBUTOR_SHARE_BPS || 1000);
         const verified = await verifyRealizedContributorTrade({
           rpcUrl, txHash, executor, caller,
+          expectedRuntimeCodeHash: String(this.env.EXECUTOR_RUNTIME_CODE_HASH || ""),
           claim: { ...claim, profitRecipient },
           minConfirmations: Number(this.env.SETTLEMENT_MIN_CONFIRMATIONS || 12)
         });
