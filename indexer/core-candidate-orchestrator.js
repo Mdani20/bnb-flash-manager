@@ -17,7 +17,8 @@ import {
 import { verifyPancakeFlashSwapExecutor } from "./pancake-flashswap-adapter.js";
 import {
   quoteV2ExactInputAtBlock,
-  estimateTransactionGasAtBlock
+  estimateTransactionGasAtBlock,
+  simulateTransactionAtBlock
 } from "./pinned-dex-gas-adapters.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -32,7 +33,8 @@ const DEFAULT_READERS = {
   readCoreBorrowerPolicy,
   screenVerifiedCoreOpportunity,
   quoteV2ExactInputAtBlock,
-  estimateTransactionGasAtBlock
+  estimateTransactionGasAtBlock,
+  simulateTransactionAtBlock
 };
 const reject = (reason, blockTag) => ({
   status: "rejected",
@@ -231,6 +233,14 @@ export async function screenBnbCoreCandidate({
     if (nativePrice?.status !== "ok" || !nativePrice.raw || BigInt(nativePrice.raw) <= 0n) {
       throw new Error("Pinned BNB native-asset oracle price is unavailable");
     }
+    const exactSimulation = await readers.simulateTransactionAtBlock({
+      rpc, transaction, blockTag, maxFeePerGasWei, maxGasLimit
+    });
+    if (exactSimulation.status !== "simulated_success" ||
+        exactSimulation.blockTag !== blockTag ||
+        exactSimulation.to?.toLowerCase() !== executor.toLowerCase()) {
+      throw new Error("Exact executor transaction did not pass same-block EVM simulation");
+    }
     const gasQuote = await readers.estimateTransactionGasAtBlock({
       rpc, transaction, blockTag, maxFeePerGasWei, gasBufferBps,
       nativePriceSnapshot: {
@@ -258,7 +268,7 @@ export async function screenBnbCoreCandidate({
     const result = readers.screenVerifiedCoreOpportunity({
       blockTag, borrower, borrowedMarket, collateralMarket, executor,
       positions, pair, marketSnapshot, liquidatorSnapshot, prices,
-      borrowerPolicy, executorAuthorization, swapQuote, gasQuote, fundingMode, fundingQuote,
+      borrowerPolicy, executorAuthorization, swapQuote, exactSimulation, gasQuote, fundingMode, fundingQuote,
       minimumProfitUsdWad, maxGasLimit, maxRepayUsdWad
     });
     return {
@@ -267,6 +277,7 @@ export async function screenBnbCoreCandidate({
       alertEligible: false,
       orchestration: "read-only fixed-block candidate pipeline",
       transactionBuiltForGasEstimationOnly: true,
+      exactTransactionSimulation: exactSimulation,
       transactionSubmitted: false
     };
   } catch (error) {
