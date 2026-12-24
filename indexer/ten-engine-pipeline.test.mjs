@@ -29,6 +29,13 @@ test("screening-only output cannot unlock fork or alerts", async () => {
   assert.equal(result.stages[6].status, "not_verified");
   assert.equal(result.stages[7].status, "blocked"); assert.equal(result.stages[9].status, "blocked");
 });
+test("preserves explicit not_configured adapter status", async () => {
+  const adapters = { ...allSuccess, liquidation_policy: async () => ({ status: "not_configured", missing: ["EXECUTOR_ADDRESS"] }) };
+  const result = await runTenEnginePipeline({ adapters });
+  assert.equal(result.stages[3].status, "not_configured");
+  assert.equal(result.stages[4].status, "blocked");
+});
+
 test("exceptions fail closed", async () => {
   const adapters = { ...allSuccess, liquidation_policy: async () => { throw new Error("policy RPC unavailable"); } };
   const result = await runTenEnginePipeline({ adapters });
