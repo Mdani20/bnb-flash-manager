@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate checks now include vBNB native-market metadata and same-block oracle reconciliation.
+# Candidate checks now include top-candidate seize math and Pancake V2 quote preflight.
 
 on:
   workflow_dispatch:
