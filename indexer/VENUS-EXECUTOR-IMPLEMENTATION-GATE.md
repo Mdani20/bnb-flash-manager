@@ -194,3 +194,13 @@ The project's custom Executor is still undeployed. Its actual Core `authorizedFl
 - Do not use the generic `VBep20Delegate.json` artifact for `0xcdfea...` as a substitute for `0xb25b...`. Keep `0xb25b...` **UNVERIFIED for source/runtime equivalence** until its exact explorer source bundle/build metadata is reconstructed, immutable/library links (if any) are resolved, and the resulting runtime is compared with live code at a pinned block.
 
 Official Venus documentation: https://docs-v4.venus.io/technical-reference/reference-technical-articles/flashloan-core-pool (technical version map and required per-market checks). Explorer: https://bscscan.com/address/0xb25b57599ba969c4829699f7e4fc4076d14745e1.
+
+
+### 2026-12-25: exact official deployment artifact located for vToken delegate `0xb25b...`
+
+A repository-history lookup resolved the missing artifact provenance. Venus commit `c88b6e4065d8b7ff041b12410a730e7098c5598a` is titled **"chore(deploy): deploy VBep20Delegate to BSC mainnet"** and its `deployments/bscmainnet/VBep20Delegate.json` explicitly names implementation address `0xb25b57599ba969c4829699f7e4fc4076d14745e1`. The artifact includes the complete compiler metadata/source bundle, ABI, creation bytecode and deployed bytecode; compiler metadata identifies Solidity `0.8.25+commit.b61c2a91`. Its source bundle is therefore now reproducibly locatable from the official Venus repository, rather than needing to be reconstructed from BscScan alone.
+
+This closes the **artifact provenance/source-bundle discovery** gap, but not the **live runtime equivalence** gate: the deployed bytecode still must be rebuilt from this exact artifact metadata (including any immutable/library linking, if present) and compared byte-for-byte with `eth_getCode(0xb25b...)` at a pinned BNB block. The official artifact at this deployment commit must be used; do not substitute the later generic `VBep20Delegate.json` artifact for `0xcdfea...`.
+
+Source artifact: https://github.com/VenusProtocol/venus-protocol/blob/c88b6e4065d8b7ff041b12410a730e7098c5598a/deployments/bscmainnet/VBep20Delegate.json
+Deployment commit: https://github.com/VenusProtocol/venus-protocol/commit/c88b6e4065d8b7ff041b12410a730e7098c5598a
