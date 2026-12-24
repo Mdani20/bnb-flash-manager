@@ -34,13 +34,49 @@ async function rpc(url, method, params=[]){
 }
 function words(data,count){const s=String(data||"").replace(/^0x/,"");if(s.length!==count*64)throw new Error("Unexpected event data length");return Array.from({length:count},(_,i)=>s.slice(i*64,(i+1)*64));}
 
+async function callUint(rpcUrl,to,signature,blockTag){
+  const result=await rpc(rpcUrl,"eth_call",[{to,data:keccak256(signature).slice(0,10)},blockTag]);
+  if(!result||result==="0x")throw new Error("Missing on-chain read: "+signature);
+  return BigInt(result);
+}
+async function readUsdFeed(rpcUrl,feed,blockTag,blockTimestamp,maxAge){
+  if(!/^0x[0-9a-f]{40}$/i.test(String(feed||"")))throw new Error("Trusted USD price feed is not configured");
+  const [decimals,round]=await Promise.all([
+    callUint(rpcUrl,feed,"decimals()",blockTag),
+    rpc(rpcUrl,"eth_call",[{to:feed,data:keccak256("latestRoundData()").slice(0,10)},blockTag])
+  ]);
+  const values=words(round,5).map(uint);
+  const answer=BigInt.asIntN(256,values[1]);
+  const updatedAt=values[3];
+  if(answer<=0n||updatedAt===0n||updatedAt>BigInt(blockTimestamp)||BigInt(blockTimestamp)-updatedAt>BigInt(maxAge)){
+    throw new Error("Trusted USD feed answer is invalid or stale at the trade block");
+  }
+  return {answer,decimals,updatedAt};
+}
+async function calculateGasCostInProfitToken({rpcUrl,profitToken,gasCostWei,blockNumber,blockTimestamp,bnbUsdFeed,profitTokenUsdFeeds,maxOracleAgeSeconds=3600}){
+  const WBNB="0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+  if(profitToken===WBNB)return gasCostWei;
+  const tokenFeed=profitTokenUsdFeeds?.[profitToken];
+  if(!tokenFeed)throw new Error("No trusted USD price feed is configured for the realized profit token");
+  const blockTag="0x"+BigInt(blockNumber).toString(16);
+  const [bnb,token,tokenDecimals]=await Promise.all([
+    readUsdFeed(rpcUrl,bnbUsdFeed,blockTag,blockTimestamp,maxOracleAgeSeconds),
+    readUsdFeed(rpcUrl,tokenFeed,blockTag,blockTimestamp,maxOracleAgeSeconds),
+    callUint(rpcUrl,profitToken,"decimals()",blockTag)
+  ]);
+  if(bnb.decimals>36n||token.decimals>36n||tokenDecimals>36n)throw new Error("Unsupported oracle/token decimals");
+  const numerator=gasCostWei*bnb.answer*(10n**(token.decimals+tokenDecimals));
+  const denominator=(10n**18n)*token.answer*(10n**bnb.decimals);
+  return (numerator+denominator-1n)/denominator;
+}
+
 /**
  * Independently verifies one BNB Core executor transaction.
  * Net profit is only computed when the realized debt token is WBNB, allowing
  * exact gas conversion at 1:1 with native BNB. Other profit assets fail closed
  * until a same-block, trusted oracle conversion is wired.
  */
-export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,caller,expectedRuntimeCodeHash,claim,minConfirmations=12}){
+export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,caller,expectedRuntimeCodeHash,bnbUsdFeed,profitTokenUsdFeeds={},claim,minConfirmations=12,maxOracleAgeSeconds=3600}){
   if(!/^0x[0-9a-f]{64}$/i.test(String(txHash||"")))throw new Error("Valid transaction hash required");
   if(!/^0x[0-9a-f]{40}$/i.test(String(executor||""))||!/^0x[0-9a-f]{40}$/i.test(String(caller||"")))throw new Error("Verified executor and caller configuration required");
   if(!/^0x[0-9a-f]{64}$/i.test(String(expectedRuntimeCodeHash||"")))throw new Error("Pinned executor runtime code hash is required");
@@ -88,9 +124,13 @@ export async function verifyRealizedContributorTrade({rpcUrl,txHash,executor,cal
   const gasUsed=BigInt(receipt.gasUsed), gasPrice=BigInt(receipt.effectiveGasPrice||tx.gasPrice||"0");
   if(gasUsed<=0n||gasPrice<=0n)throw new Error("Actual gas expenditure is unavailable");
   const gasCostWei=gasUsed*gasPrice;
-  const WBNB="0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
-  if(profitToken!==WBNB)throw new Error("Net settlement is locked for non-WBNB profit tokens until a trusted same-block gas conversion oracle is configured");
-  const netProfitRaw=paid-gasCostWei;
+  const blockData=await rpc(rpcUrl,"eth_getBlockByNumber",[receipt.blockNumber,false]);
+  if(!blockData?.timestamp)throw new Error("Trade block timestamp is unavailable");
+  const gasCostRaw=await calculateGasCostInProfitToken({
+    rpcUrl,profitToken,gasCostWei,blockNumber:block,blockTimestamp:BigInt(blockData.timestamp),
+    bnbUsdFeed,profitTokenUsdFeeds,maxOracleAgeSeconds
+  });
+  const netProfitRaw=paid-gasCostRaw;
   if(netProfitRaw<=0n)throw new Error("Realized net profit is not positive after actual BNB gas cost");
-  return Object.freeze({chainId:56,txHash:txHash.toLowerCase(),blockNumber:Number(block),confirmations:Number(head-block+1n),executor:exec,caller:caller.toLowerCase(),borrower,debtMarket,collateralMarket,profitToken,profitRecipient:String(claim.profitRecipient).toLowerCase(),grossProfitRaw:paid.toString(),gasUsed:gasUsed.toString(),effectiveGasPriceWei:gasPrice.toString(),gasCostRaw:gasCostWei.toString(),netProfitRaw:netProfitRaw.toString(),tradeStatus:"confirmed"});
+  return Object.freeze({chainId:56,txHash:txHash.toLowerCase(),blockNumber:Number(block),confirmations:Number(head-block+1n),executor:exec,caller:caller.toLowerCase(),borrower,debtMarket,collateralMarket,profitToken,profitRecipient:String(claim.profitRecipient).toLowerCase(),grossProfitRaw:paid.toString(),gasUsed:gasUsed.toString(),effectiveGasPriceWei:gasPrice.toString(),gasCostRaw:gasCostRaw.toString(),netProfitRaw:netProfitRaw.toString(),tradeStatus:"confirmed"});
 }
