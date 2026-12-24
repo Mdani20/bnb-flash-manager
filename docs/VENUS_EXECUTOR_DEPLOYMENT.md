@@ -97,3 +97,12 @@ Five delegate runtime fingerprints captured at the same block:
 **Current result: runtime fingerprints captured; source/runtime equivalence and deployment readiness remain BLOCKED.** The hashes have not yet been compared against reproducible builds from exact Venus source revisions and compiler settings. Exact deployed callback ABI, unresolved market configuration reads, custom Executor authorization, transaction-level gas, and positive net profit remain unproven. Do not deploy or broadcast.
 
 The workflow uses read-only RPC methods only for the live verification. It never signs or submits a transaction.
+
+
+## Per-market flash-loan configuration audit — added 2026-12-25
+
+Added `indexer/live-verify-venus-flashloan-markets.mjs` and wired it into the manual `workflow_dispatch` path of `.github/workflows/venus-indexer-tests.yml`.
+
+The audit selects one BNB block (latest minus 15), discovers Core markets directly from Unitroller `getAllMarkets()`, resolves each ERC-20 vToken's `implementation()` and runtime fingerprint, then reads `isFlashLoanEnabled()`, `flashLoanFeeMantissa()`, `flashLoanProtocolShareMantissa()`, and `getCash()` at that same block. VBNB is classified separately as excluded by VIP-567. Getter reverts or malformed data are explicitly classified as unreadable, not silently treated as disabled or enabled.
+
+CI run [#1216 / 51672921482](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51672921482) passed syntax and unit tests after this addition. Its live read-only steps were skipped because the run was triggered by push. The new per-market live audit has therefore **not yet run**; its output is pending a manual workflow dispatch. The script performs read-only RPC calls only and does not sign or submit transactions.
