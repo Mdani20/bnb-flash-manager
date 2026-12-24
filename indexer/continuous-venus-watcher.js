@@ -161,8 +161,8 @@ export async function runWatchCycle(env) {
     comptroller: COMPTROLLER,
     blockTag
   });
-  if (markets.length !== 55) {
-    throw new Error("Expected 55 BNB Core markets; received " + markets.length + ". Cursor was not advanced.");
+  if (!Array.isArray(markets) || markets.length < 1 || markets.length > 100) {
+    throw new Error("Comptroller returned an invalid Core market set; cursor was not advanced.");
   }
 
   const fromBlock = state.cursorBlock + 1;
