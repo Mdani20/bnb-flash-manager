@@ -1,0 +1,48 @@
+name: Continuous Venus watcher checks
+
+on:
+  push:
+    branches:
+      - feature/continuous-venus-readonly-watcher
+  pull_request:
+    paths:
+      - "indexer/continuous-venus-watcher.js"
+      - "indexer/continuous-venus-watcher.test.mjs"
+      - "indexer/vtoken-events.js"
+      - "indexer/venus-market-discovery.js"
+      - "indexer/venus-liquidator-verifier.js"
+      - ".github/workflows/continuous-venus-watcher-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check
+        run: node --experimental-default-type=module --check indexer/continuous-venus-watcher.js
+      - name: Unit tests
+        run: node --experimental-default-type=module --test indexer/continuous-venus-watcher.test.mjs
+
+      - name: Smoke-test the isolated watcher HTTP endpoints
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
+          const healthResponse = await fetch(base + "/health");
+          const health = await healthResponse.json();
+          if (!healthResponse.ok || health.ok !== true || health.d1 !== "not-bound") {
+            throw new Error("Watcher health check failed: " + JSON.stringify(health));
+          }
+          const statusResponse = await fetch(base + "/status");
+          const status = await statusResponse.json();
+          if (!statusResponse.ok || status.ok !== true || status.d1Reads !== 0 ||
+              status.d1Writes !== 0 || status.transactionsSubmitted !== 0) {
+            throw new Error("Watcher status/safety check failed: " + JSON.stringify(status));
+          }
+          console.log(JSON.stringify({health, status}, null, 2));
+          NODE

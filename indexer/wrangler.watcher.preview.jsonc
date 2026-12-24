@@ -1,0 +1,19 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bnb-liquidation-watcher-preview",
+  "main": "continuous-venus-watcher.js",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": true,
+  "kv_namespaces": [
+    {
+      "binding": "WATCHER_STATE",
+      "id": "7367a742a3464fc6b398884cda8c4cd8"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/2 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
