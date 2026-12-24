@@ -52,6 +52,7 @@ contract PancakeV2FlashSwapExecutor {
     }
 
     address public owner;
+    address public profitRecipient;
     IComptrollerCoreExecutor public immutable comptroller;
     ILiquidatorCoreExecutor public immutable liquidator;
     mapping(address => bool) public operators;
@@ -94,6 +95,8 @@ contract PancakeV2FlashSwapExecutor {
     error Reentrancy();
 
     event OperatorSet(address indexed account, bool allowed);
+    event ProfitRecipientUpdated(address indexed previousRecipient, address indexed newRecipient);
+    event ProfitTransferred(address indexed token, address indexed recipient, uint256 amount);
     event FactorySet(address indexed factory, bool allowed);
     event RouterSet(address indexed router, bool allowed);
     event TokenSet(address indexed token, bool allowed);
@@ -133,6 +136,11 @@ contract PancakeV2FlashSwapExecutor {
         owner = msg.sender;
     }
 
+    function setProfitRecipient(address account) external onlyOwner {
+        if (account == address(0) || account == address(this)) revert InvalidAddress();
+        emit ProfitRecipientUpdated(profitRecipient, account);
+        profitRecipient = account;
+    }
     function setOperator(address account, bool allowed) external onlyOwner {
         if (account == address(0)) revert InvalidAddress();
         operators[account] = allowed; emit OperatorSet(account, allowed);
@@ -167,7 +175,8 @@ contract PancakeV2FlashSwapExecutor {
         if (p.borrower == address(0) || p.borrower == address(this) ||
             address(p.debtMarket) == address(0) || address(p.collateralMarket) == address(0) ||
             address(p.debtMarket) == address(p.collateralMarket) || p.pairToken == address(0) ||
-            p.repayAmount == 0 || p.minProfit == 0 || p.amountOutMin == 0) revert InvalidAmount();
+            p.repayAmount == 0 || p.minProfit == 0 || p.amountOutMin == 0 ||
+            profitRecipient == address(0)) revert InvalidAmount();
         if (address(p.debtMarket).code.length == 0 || address(p.collateralMarket).code.length == 0 ||
             p.debtMarket.comptroller() != address(comptroller) ||
             p.collateralMarket.comptroller() != address(comptroller)) revert InvalidMarket();
@@ -233,6 +242,9 @@ contract PancakeV2FlashSwapExecutor {
         if (profit < p.minProfit) revert InsufficientSwapOutput(profit, p.minProfit);
         emit FlashSwapLiquidation(p.borrower, pair, debtToken, p.repayAmount,
             requiredPairRepayment(p.repayAmount), callbackSeizedVTokens, callbackCollateralOut, profit);
+        address recipient = profitRecipient;
+        _safeTransfer(debtToken, recipient, profit);
+        emit ProfitTransferred(debtToken, recipient, profit);
         startingDebtBalance = 0;
         startingBorrowerDebt = 0;
         expectedSeizeTokens = 0;

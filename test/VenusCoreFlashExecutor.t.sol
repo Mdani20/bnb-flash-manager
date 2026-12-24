@@ -355,6 +355,15 @@ contract VenusCoreFlashExecutorTest {
         require(!ok, "partial repayment debt must revert");
     }
 
+    function testRejectsPartialSettlementDebtOnAlternateFlashSource() public {
+        comptroller.setSettlementShortfall(1);
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        p.flashLoanMarket = IVTokenCoreExecutor(address(flashSourceMarket));
+        (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!ok, "alternate flash source debt must revert");
+        require(flashSourceMarket.borrowBalanceCurrent(address(executor)) == 0, "atomic rollback must clear flash-source debt");
+    }
+
     function testPreexistingDebtTokenInventoryCannotBackfillUnderwaterSwap() public {
         debtToken.mint(address(executor), 100);
         router.setOutputAmount(414);

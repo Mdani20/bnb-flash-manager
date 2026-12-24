@@ -165,6 +165,7 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         factory=new FlashMockFactory(); router=new FlashMockRouter();
         pair=FlashMockPair(factory.createPair(address(debt),address(wbnb)));
         executor=new PancakeV2FlashSwapExecutor(address(comptroller),address(liquidator));
+        executor.setProfitRecipient(address(0xBEEF));
         executor.setFactory(address(factory),true);
         executor.setRouter(address(router),true);
         executor.setToken(address(debt),true); executor.setToken(address(collateral),true); executor.setToken(address(wbnb),true);
@@ -195,7 +196,8 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
 
     function testSuccessfulFlashSwapLiquidationAndProfit() public {
         executor.flashLiquidate(address(factory),_params(1_100,100));
-        require(debt.balanceOf(address(executor))==197,"PROFIT");
+        require(debt.balanceOf(address(0xBEEF))==197,"PROFIT_RECIPIENT");
+        require(debt.balanceOf(address(executor))==0,"EXECUTOR_PROFIT_BALANCE");
         require(vDebt.debts(BORROWER)==0,"BORROWER_DEBT");
         require(debt.balanceOf(address(pair))==1_000_003,"PAIR_REPAID");
         require(vCollateral.balanceOf(address(executor))==0,"VIRTUAL_COLLATERAL");
@@ -237,7 +239,8 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
         liquidator.setRestricted(BORROWER,true);
         liquidator.setAllowed(BORROWER,address(executor),true);
         executor.flashLiquidate(address(factory),_params(1_100,100));
-        require(debt.balanceOf(address(executor))==197,"ALLOWED_EXECUTOR_PROFIT");
+        require(debt.balanceOf(address(0xBEEF))==197,"ALLOWED_EXECUTOR_PROFIT");
+        require(debt.balanceOf(address(executor))==0,"ALLOWED_EXECUTOR_RETAINED_PROFIT");
     }
 
     function testRejectsLiquidatorThatReducesLessDebtThanRequested() public {
@@ -287,9 +290,9 @@ contract PancakeV2FlashSwapExecutorIntegrationTest {
 
     function testRejectsWrongPairTokenAndPath() public {
         PancakeV2FlashSwapExecutor.Params memory p=_params(1_100,100);
-        p.path[1]=address(0x1234);
+        p.path[0]=address(wbnb);
         (bool ok,)=address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector,address(factory),p));
-        require(!ok,"PATH_MUST_REVERT");
+        require(!ok,"PATH_ENDPOINTS_MUST_MATCH_COLLATERAL_AND_DEBT");
     }
 
     function testRejectsSeizeQuoteError() public {
