@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate checks expose failing call targets and selectors; both public endpoints are checked.
+# Candidate checks now include vBNB native-market metadata and same-block oracle reconciliation.
 
 on:
   workflow_dispatch:
