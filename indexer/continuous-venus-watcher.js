@@ -5,6 +5,14 @@ const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
+const MAX_BLOCK_RANGE = 360;
+
+export function getScanRange(cursorBlock, safeBlock, maxRange = MAX_BLOCK_RANGE) {
+  if (!Number.isSafeInteger(cursorBlock) || !Number.isSafeInteger(safeBlock) ||
+      !Number.isSafeInteger(maxRange) || maxRange < 1) throw new Error("Invalid watcher scan range");
+  const fromBlock = cursorBlock + 1;
+  return { fromBlock, toBlock: Math.min(safeBlock, fromBlock + maxRange - 1) };
+}
 const DEFAULT_RPCS = [
   // Public endpoints with documented BNB support and event/log RPC coverage.
   // Official BNB public dataseeds are excluded because eth_getLogs is disabled there.
@@ -211,13 +219,12 @@ export async function runWatchCycle(env) {
     throw new Error("Comptroller returned an invalid Core market set; cursor was not advanced.");
   }
 
-  const fromBlock = state.cursorBlock + 1;
-  const toBlock = Math.min(safeBlock, fromBlock + 119);
+  const { fromBlock, toBlock } = getScanRange(state.cursorBlock, safeBlock);
   let discovered = [];
   let logsReturned = 0;
   let nextCursor = state.cursorBlock;
   if (fromBlock <= toBlock) {
-    const topics = [[EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow]];
+    const topics = [[EVENT_TOPICS.Mint, EVENT_TOPICS.Redeem, EVENT_TOPICS.Borrow, EVENT_TOPICS.RepayBorrow, EVENT_TOPICS.Transfer]];
     const logs = await rpc(env, "eth_getLogs", [{
       address: markets,
       fromBlock: "0x" + fromBlock.toString(16),
