@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
+import { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -175,4 +175,12 @@ test("does not enqueue vToken market contracts as borrower accounts", () => {
   assert.deepEqual(decodeBorrowerEvents([log], 100, 100, [market]), [
     { address: user, lastEventBlock: 100, lastEventName: "Transfer" }
   ]);
+});
+
+test("chunks all 55 Core markets into bounded batches of at most 10", () => {
+  const markets = Array.from({length:55}, (_, i) => "0x" + String(i + 1).padStart(40, "0"));
+  const chunks = chunkAddresses(markets, 10);
+  assert.deepEqual(chunks.map(chunk => chunk.length), [10, 10, 10, 10, 10, 5]);
+  assert.deepEqual(chunks.flat(), markets);
+  assert.throws(() => chunkAddresses(markets, 0), /invalid/i);
 });
