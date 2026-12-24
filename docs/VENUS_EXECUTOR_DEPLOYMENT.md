@@ -225,3 +225,16 @@ These are market-level configuration readings only. They do not prove that a spe
 5. Exact current-block fork transaction gas and positive net profit after all fees, slippage, premium and gas remain unproven.
 
 The source-artifact comparison remains a deployedBytecode artifact-to-live-runtime comparison, not a clean independent Solidity rebuild. No deployment, transaction signing/broadcast, Production Worker/D1 mutation, or PR merge occurred. PR #181 remains Draft.
+
+
+### Follow-up comparator CI — verified
+
+The updated pinned comparator ran in indexer workflow [#1236 / 51675623985](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51675623985) and completed successfully:
+- Syntax checks passed.
+- **208/208** unit tests passed.
+- Artifact comparison reported **3 exact matches and 1 mismatch**:
+  - Exact: FlashLoanFacet, VBep20Delegate `0xcdfea...`, MarketFacet.
+  - Mismatch: Liquidator implementation only.
+- Live RPC checks were skipped in this pull_request-triggered run by design; the manual live checks were completed successfully in run #1234.
+
+The comparator's limitations text was corrected so it no longer says the MarketFacet fingerprint is pending. The remaining mismatch is the Liquidator artifact hash only.
