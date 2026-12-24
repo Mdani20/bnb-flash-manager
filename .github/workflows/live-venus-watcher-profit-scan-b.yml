@@ -1,0 +1,42 @@
+name: Read-only live Venus watcher candidate profit scan batch 2
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/live-venus-watcher-profit-scan.yml"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
+      - "indexer/venus-market-inspector.js"
+      - "indexer/pinned-dex-gas-adapters.js"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BSC_RPC_URLS: https://bsc.api.pocket.network,https://bnb.api.onfinality.io/public,https://bsc-rpc.publicnode.com
+      VENUS_CANDIDATES_JSON: '["0xb8e50fb14083a40ed84ad7c31c941661126f50d1","0xbae7b4eeaae71f6fd1dfd8ac9d4f8681bde849c9","0x8123cafca48b37e0f4936b2388d6b8a29f8f0da5","0x6aed27d660aa02dae6bd2abcda3febd5a7356710","0x299d9be7cefff91c68f13f267d525cfc18e965ef","0x8aed8e1c87912794abd9c87b91e788af1537f0f2","0x6ab20793d0fd05e73e4c31a6410ff88adfe71a4b","0x69460570c93f9de5e2edbc3052bf10125f0ca22d","0x23ea15135047e7a369f6f7dde640fe60c928c4af","0xa54891bed20050392bdf789626b41540dd47139e","0x40d960e6d36bc524af7169c5bff620729e9d445e","0x8a502695490b36d681d491ddc9176122cb340d6b","0x3346c0bb84e20aca9095b94bcddc79302dc1ea6e","0xbcf21c64518a39e2594f647063b11b1bf9598c9e","0xfa0132fcdfeb044170c5366421cbcde2d819b715","0x4e0412ec51a7e9ea72267f63f517ed73e8283eee","0xf76d9cfd08df91491680313b1a5b44307129cda9","0x00d7459ac31bbd21310c09cd21826d57775aac86","0x6725b38c20eab5cc6974ef4973153099ecfc33f2","0xa250b8873a02b67f21ccea0f76821e5b3712469b","0x1be5f63503530bb76856d1178f51649271e9b88d","0x5cef1c4c6febf3846b3932cd27911320b612bda1","0x764ab380763533775f2602c86bf21f1f0c262efa","0xfbe73531fd974efba381483a1e83b63d819ff6b4","0x8abb8fd8ce79792fda8f8a9b237b2a66dde5e10f"]'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run pinned-block read-only health, liquidation-pair and DEX quote screen
+        run: node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs > venus-profit-screen.json
+      - name: Publish compact scan summary
+        if: always()
+        run: |
+          if [ -f venus-profit-screen.json ]; then
+            node -e "const r=require('./venus-profit-screen.json'); const d=r.deepCandidateScreen||{}; const pairs=d.pairChecks||[]; const positive=pairs.filter(x=>BigInt(x.preGasAfterFlashFeeRaw||'0')>0n); console.log('evaluatedAtBlock:',r.evaluatedAtBlock); console.log('scanned:',r.scanned,'errors:',r.errors,'shortfall:',r.shortfallCandidates?.length||0,'reconciled:',r.reconciledShortfallAccounts||0); console.log('deepScreen:',d.status,'pairs:',pairs.length,'preGasPositive:',positive.length); console.log('executor:',d.executorAuthorization?.status||'not_checked'); console.log('');" >> "$GITHUB_STEP_SUMMARY"
+            cat venus-profit-screen.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: venus-live-profit-screen-batch-2
+          path: venus-profit-screen.json
+          if-no-files-found: ignore
