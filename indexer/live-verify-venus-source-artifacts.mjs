@@ -4,7 +4,7 @@ const SOURCES = Object.freeze({
   flashLoanV10_3: "46afc66b1dbd61a707d0a3492b3ec21bf90fc17a",
   coreV10_4: "d3de3bea5474df67d2d60eab29da0a08095857d4"
 });
-const SNAPSHOT_BLOCK = "141290840";
+const SNAPSHOT_BLOCK = "141293818";
 const artifacts = [
   {
     name: "FlashLoanFacet",
@@ -42,7 +42,8 @@ const artifacts = [
     path: "deployments/bscmainnet/MarketFacet.json",
     expected: {
       address: "0x935905a58e91a406eead60cd9aabc7a64edae264",
-      codeBytes: 14782
+      codeBytes: 14782,
+      keccak256: "0x11bd23d4ebcd22bab0a38230f6d1b5dca2ab895d8eb714ea8bd5153547f5e04d"
     }
   }
 ];
