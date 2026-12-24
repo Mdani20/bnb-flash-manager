@@ -406,9 +406,23 @@ export async function runWatchCycle(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    const corsHeaders = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Accept, Content-Type",
+      "Cache-Control": "no-store"
+    };
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+    if (request.method !== "GET") {
+      return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+    }
     if (url.pathname === "/health") {
-      return Response.json({ ok: true, service: "venus-readonly-continuous-watcher", chainId: 56, d1: "not-bound" });
+      return Response.json(
+        { ok: true, service: "venus-readonly-continuous-watcher", chainId: 56, d1: "not-bound" },
+        { headers: corsHeaders }
+      );
     }
     if (url.pathname === "/status" || url.pathname === "/candidates") {
       if (!env.WATCHER_STATE) return Response.json({ ok: false, error: "KV binding unavailable" }, { status: 503 });
@@ -439,9 +453,9 @@ export default {
         d1Reads: 0,
         d1Writes: 0,
         transactionsSubmitted: 0
-      });
+      }, { headers: corsHeaders });
     }
-    return new Response("Not found", { status: 404 });
+    return new Response("Not found", { status: 404, headers: corsHeaders });
   },
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runWatchCycle(env).then(result => {
