@@ -13,10 +13,6 @@
   "triggers": {
     "crons": ["*/2 * * * *"]
   },
-  "limits": {
-    "cpu_ms": 10,
-    "subrequests": 50
-  },
   "observability": {
     "enabled": true
   }
