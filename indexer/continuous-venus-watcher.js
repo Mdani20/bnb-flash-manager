@@ -446,12 +446,15 @@ export default {
       }
       let body;
       try { body = await request.json(); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400); }
-      if (typeof body?.monitoringEnabled !== "boolean") {
-        return jsonResponse({ ok: false, error: "monitoringEnabled must be boolean" }, 400);
+      const enabled = body?.systemEnabled ?? body?.monitoringEnabled;
+      if (typeof enabled !== "boolean" ||
+          (body?.systemEnabled !== undefined && typeof body.systemEnabled !== "boolean") ||
+          (body?.monitoringEnabled !== undefined && typeof body.monitoringEnabled !== "boolean")) {
+        return jsonResponse({ ok: false, error: "systemEnabled must be boolean" }, 400);
       }
-      const control = { monitoringEnabled: body.monitoringEnabled, updatedAt: new Date().toISOString() };
+      const control = { monitoringEnabled: enabled, updatedAt: new Date().toISOString() };
       await env.WATCHER_STATE.put(CONTROL_KEY, JSON.stringify(control));
-      return jsonResponse({ ok: true, ...control, executionEnabled: false });
+      return jsonResponse({ ok: true, ...control, systemEnabled: enabled, opportunityScreeningEnabled: enabled, executionEnabled: false });
     }
     if (request.method !== "GET") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
     if (url.pathname === "/health") {
