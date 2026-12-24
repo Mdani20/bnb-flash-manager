@@ -153,3 +153,18 @@ Read-only Cloudflare inspection at approximately 14:55 UTC:
 - No executor deployment, live authorization, real trade, realized profit, or wallet deposit has been observed.
 
 **Operational decision:** keep the existing two-minute read-only watcher running; do not turn on the stale D1 indexer Cron. First build/enable a bounded, fresh-block opportunity scan over the watcher's active borrower set, refresh the 23 historical shortfall rows, and require a positive current-block net-profit result plus a pinned-fork simulation before any live-execution review.
+
+
+## Gas measurement update — 2026-12-24
+
+A new mock-only benchmark was added at `test/PancakeExecutorGasBenchmark.t.sol`. It compiles and passes in the Foundry workflow; Foundry reports **7,690,575 gas** for the test function, including only the measured executor call in its internal `gasleft()` event, while the test-runner summary includes test overhead. Because all Venus, pair, token and router dependencies are mocks, this number is **not** a mainnet estimate and must not be used to fund a wallet.
+
+The existing pinned BNB fork simulation at block **139,735,702** provides a more relevant historical estimate for the Venus Core route:
+- `gasUsedUpperBound`: **3,039,066**
+- simulated gas price: **100,000,000 wei = 0.1 Gwei**
+- execution gas cost: **0.0003039066 BNB**
+- 120% gas reserve: **0.00036468792 BNB**
+
+This is a historical fork estimate for one Venus candidate, not a current transaction quote. The candidate was rejected because its gross realized profit did not cover estimated gas and reserve; net profit after reserve was zero. Gas cost scales linearly with gas price (before any chain-specific fee adjustments). The Pancake V2 liquidation path has not yet been measured in a full pinned BNB fork execution.
+
+**Funding decision:** do not ask the user to deposit BNB yet. First obtain a fresh candidate and re-run `eth_estimateGas`/fork simulation against the current block and actual calldata, then calculate the exact gas reserve at the live gas price. Contract deployment and owner configuration are separate transactions and are not included in the execution estimate above.

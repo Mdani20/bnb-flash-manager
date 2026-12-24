@@ -4,6 +4,7 @@ import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomo
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
 import { buildExecutionReadiness } from "./execution-readiness.mjs";
+import { screenWatcherCandidateBatch } from "./fresh-watchlist-screen.js";
 export { ContributorCoordinator } from "./contributor-coordinator.mjs";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const MASTER_CONTROL_KEY = "venus-readonly-watcher-v1:control";
@@ -426,7 +427,7 @@ async function runOneChunk(env) {
 }
 
 
-async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
+async function runOpportunityScan(env, blockNumber, candidateLimit = 3, suppliedCandidates = null) {
   const missing = [];
   const fundingMode = String(env.OPPORTUNITY_FUNDING_MODE || "venus_flashloan").trim().toLowerCase();
   if (fundingMode !== "venus_flashloan" && fundingMode !== "pancake_v2_flashswap") missing.push("OPPORTUNITY_FUNDING_MODE must be venus_flashloan or pancake_v2_flashswap");
@@ -455,23 +456,31 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   const bridges = parseAddressListJson(env.DEX_BRIDGE_TOKENS_JSON || "[]", "DEX_BRIDGE_TOKENS_JSON");
   if (!routers.length) return { status: "not_configured", missing: ["at least one reviewed DEX router"], execution: "disabled", checked: 0 };
   const blockTag = "0x" + Number(blockNumber).toString(16);
-  const storedOffset = Math.max(0, Number(await getState(env.DB, "opportunity_scan_offset") || 0));
-  const readCandidates = offset => env.DB.prepare(
-    "SELECT h.address FROM indexed_account_health h " +
-    "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
-    "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
-    "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
-  ).bind(blockNumber, candidateLimit, offset).all();
-  let offset = storedOffset;
-  let rows = await readCandidates(offset);
-  if (!(rows.results || []).length && offset > 0) { offset = 0; rows = await readCandidates(offset); }
-  const candidates = (rows.results || []).map(row => row.address);
+  let candidates = [];
+  let window = null;
+  if (Array.isArray(suppliedCandidates)) {
+    candidates = [...new Set(suppliedCandidates.map(value => String(value).toLowerCase()))]
+      .filter(value => /^0x[a-f0-9]{40}$/.test(value))
+      .slice(0, candidateLimit);
+  } else {
+    const storedOffset = Math.max(0, Number(await getState(env.DB, "opportunity_scan_offset") || 0));
+    const readCandidates = offset => env.DB.prepare(
+      "SELECT h.address FROM indexed_account_health h " +
+      "JOIN indexed_account_positions p ON p.address=h.address AND p.block_number=h.block_number " +
+      "WHERE h.block_number=? AND h.health_status='shortfall' AND p.debt_market_count>0 AND p.collateral_market_count>0 " +
+      "ORDER BY h.scanned_at ASC, h.address ASC LIMIT ? OFFSET ?"
+    ).bind(blockNumber, candidateLimit, offset).all();
+    let offset = storedOffset;
+    let rows = await readCandidates(offset);
+    if (!(rows.results || []).length && offset > 0) { offset = 0; rows = await readCandidates(offset); }
+    candidates = (rows.results || []).map(row => row.address);
+    window = { offset, limit: candidates.length,
+      nextOffset: candidates.length < candidateLimit ? 0 : offset + candidates.length };
+  }
   if (!candidates.length) {
-    await setState(env.DB, "opportunity_scan_offset", 0);
+    if (!Array.isArray(suppliedCandidates)) await setState(env.DB, "opportunity_scan_offset", 0);
     return { status: "no_shortfall_candidates", blockNumber, candidates: 0, checked: 0, execution: "disabled" };
   }
-  const window = { offset, limit: candidates.length,
-    nextOffset: candidates.length < candidateLimit ? 0 : offset + candidates.length };
   const maxChecksValue = Number(env.MAX_OPPORTUNITY_CHECKS || 10);
   const maxChecks = Number.isInteger(maxChecksValue) ? Math.max(1, Math.min(100, maxChecksValue)) : 10;
   const slippageValue = Number(env.SLIPPAGE_BPS || 100);
@@ -526,11 +535,11 @@ async function runOpportunityScan(env, blockNumber, candidateLimit = 3) {
   for (let i = 0; i < statements.length; i += 80) {
     await env.DB.batch(statements.slice(i, i + 80));
   }
-  await setState(env.DB, "opportunity_scan_offset", window.nextOffset);
+  if (window) await setState(env.DB, "opportunity_scan_offset", window.nextOffset);
   await setState(env.DB, "last_opportunity_scan_at", now);
   return {
     ...result,
-    candidateWindow: { pageCount: candidates.length, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset },
+    candidateWindow: window ? { pageCount: candidates.length, offset: window.offset, requested: window.limit, nextOffset: window.nextOffset } : { source: "fresh_watcher_kv", pageCount: candidates.length },
     persisted: statements.length
   };
 }
@@ -703,6 +712,41 @@ export default {
           "ORDER BY h.block_number DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, debtCandidates: rows.results || [], note: "Every returned account has positive accrued debt, a positive collateral position and a Comptroller shortfall at the same pinned block. This is still not final transaction authorization or profitability proof." });
+      }
+      if (url.pathname === "/scan-watcher-candidates") {
+        if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+        if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== "Bearer " + env.ADMIN_TOKEN) return json({ error: "Unauthorized" }, 401);
+        const masterControl = await readMasterAutomationControl(env);
+        if (!masterControl.enabled) return json({ error: "Paused by master control", executionReadiness: buildExecutionReadiness(env, masterControl) }, 423);
+        if (!env.WATCHER_STATE) return json({ error: "WATCHER_STATE binding is missing" }, 503);
+        const rawLimit = Number(url.searchParams.get("limit") || 20);
+        if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 25) return json({ error: "limit must be 1..25" }, 400);
+        const watcherState = await env.WATCHER_STATE.get("venus-readonly-watcher-v1", "json");
+        if (!watcherState || watcherState.version !== 1) return json({ error: "Watcher state is not initialized" }, 503);
+        const { latest, safeBlock } = await getSafeBlock(env);
+        const health = await screenWatcherCandidateBatch({
+          rpc: (method, params) => rpc(env, method, params),
+          state: watcherState,
+          blockNumber: safeBlock,
+          limit: rawLimit,
+          concurrency: 2,
+          nativeMarkets: nativeMarketsFromEnv(env)
+        });
+        const opportunities = health.shortfallCandidates.length
+          ? await runOpportunityScan(env, safeBlock, Math.min(health.shortfallCandidates.length, 25), health.shortfallCandidates)
+          : { status: "no_fresh_shortfall_candidates", checked: 0, execution: "disabled" };
+        return json({
+          status: "fresh_watcher_candidate_scan",
+          latestBlock: latest,
+          evaluatedAtBlock: safeBlock,
+          health,
+          opportunities,
+          d1HealthReads: 0,
+          d1HealthWrites: 0,
+          d1OpportunityWrites: opportunities.persisted || 0,
+          execution: "disabled",
+          note: "Fresh KV watchlist only; every health/position read is pinned to one safe block. Historical D1 shortfall rows are not used."
+        });
       }
       if (url.pathname === "/scan-position") {
         if (request.method !== "POST") return json({ error: "Use POST" }, 405);
