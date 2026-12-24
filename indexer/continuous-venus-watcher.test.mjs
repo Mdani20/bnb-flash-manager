@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { decodeAccountLiquidity, decodeBorrowerEvents } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
+// The watcher deliberately tests only read-only event and health decoding.
+
 const word = value => BigInt(value).toString(16).padStart(64, "0");
 const addressWord = address => address.slice(2).toLowerCase().padStart(64, "0");
 
