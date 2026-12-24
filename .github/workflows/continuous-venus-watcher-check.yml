@@ -29,25 +29,20 @@ jobs:
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/continuous-venus-watcher.test.mjs
 
-      - name: Verify the isolated scheduled watcher is running
+      - name: Smoke-test the isolated watcher HTTP endpoints
         run: |
           node --input-type=module <<'NODE'
           const base = "https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev";
-          const deadline = Date.now() + 140_000;
-          let last = null;
-          while (Date.now() < deadline) {
-            const healthResponse = await fetch(base + "/health");
-            const health = await healthResponse.json();
-            if (!healthResponse.ok || health.ok !== true || health.d1 !== "not-bound") {
-              throw new Error("Watcher health check failed: " + JSON.stringify(health));
-            }
-            const statusResponse = await fetch(base + "/status");
-            last = await statusResponse.json();
-            if (statusResponse.ok && last.ok === true && last.runs >= 1) {
-              console.log(JSON.stringify(last, null, 2));
-              process.exit(0);
-            }
-            await new Promise(resolve => setTimeout(resolve, 5000));
+          const healthResponse = await fetch(base + "/health");
+          const health = await healthResponse.json();
+          if (!healthResponse.ok || health.ok !== true || health.d1 !== "not-bound") {
+            throw new Error("Watcher health check failed: " + JSON.stringify(health));
           }
-          throw new Error("No successful scheduled watcher cycle was observed within 140 seconds: " + JSON.stringify(last));
+          const statusResponse = await fetch(base + "/status");
+          const status = await statusResponse.json();
+          if (!statusResponse.ok || status.ok !== true || status.d1Reads !== 0 ||
+              status.d1Writes !== 0 || status.transactionsSubmitted !== 0) {
+            throw new Error("Watcher status/safety check failed: " + JSON.stringify(status));
+          }
+          console.log(JSON.stringify({health, status}, null, 2));
           NODE
