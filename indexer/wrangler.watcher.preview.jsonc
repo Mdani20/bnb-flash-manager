@@ -7,7 +7,7 @@
   "kv_namespaces": [
     {
       "binding": "WATCHER_STATE",
-      "id": "REPLACE_WITH_DEDICATED_WATCHER_KV_NAMESPACE_ID"
+      "id": "7367a742a3464fc6b398884cda8c4cd8"
     }
   ],
   "triggers": {
