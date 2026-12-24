@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeAccountLiquidity, decodeBorrowerEvents } from "./continuous-venus-watcher.js";
+import { decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -68,4 +68,11 @@ test("refuses logs outside the requested range", () => {
     logIndex: "0x0"
   };
   assert.throws(() => decodeBorrowerEvents([log], 101, 102), /outside/i);
+});
+
+test("decodes the live Core market list and rejects malformed addresses", () => {
+  const market = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const encoded = "0x" + word(32) + word(1) + addressWord(market);
+  assert.deepEqual(decodeMarketAddresses(encoded), [market]);
+  assert.throws(() => decodeMarketAddresses("0x1234"), /malformed/i);
 });
