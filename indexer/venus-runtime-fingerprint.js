@@ -20,3 +20,13 @@ export function decodeRuntimeAddress(data, label = "implementation") {
   if (address === "0x" + "0".repeat(40)) throw new Error("Zero " + label + " address");
   return address;
 }
+
+// Venus Diamond returns a FacetAddressAndPosition struct, not a bare address.
+export function decodeFacetAddressResult(data) {
+  if (typeof data !== "string" || !/^0x[0-9a-fA-F]{128}$/.test(data)) {
+    throw new Error("Malformed facetAddress(bytes4) ABI struct return data");
+  }
+  const facetAddress = decodeRuntimeAddress("0x" + data.slice(2, 66), "facetAddress");
+  const selectorPosition = BigInt("0x" + data.slice(66));
+  return { facetAddress, selectorPosition: selectorPosition.toString() };
+}
