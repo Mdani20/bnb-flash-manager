@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
+import watcher, { chunkAddresses, decodeAccountLiquidity, decodeBorrowerEvents, decodeMarketAddresses, getScanRange, rpc } from "./continuous-venus-watcher.js";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 // The watcher deliberately tests only read-only event and health decoding.
@@ -183,4 +183,58 @@ test("chunks all 55 Core markets into bounded batches of at most 10", () => {
   assert.deepEqual(chunks.map(chunk => chunk.length), [10, 10, 10, 10, 10, 5]);
   assert.deepEqual(chunks.flat(), markets);
   assert.throws(() => chunkAddresses(markets, 0), /invalid/i);
+});
+
+
+test("control endpoint is read-only by default and requires a strong bearer secret", async () => {
+  const values = new Map();
+  const env = {
+    WATCHER_STATE: {
+      async get(key, type) { const value = values.get(key); return value ? (type === "json" ? JSON.parse(value) : value) : null; },
+      async put(key, value) { values.set(key, value); }
+    }
+  };
+  const get = await watcher.fetch(new Request("https://watcher.example/control"), env);
+  assert.equal(get.status, 200);
+  assert.equal((await get.json()).monitoringEnabled, true);
+  assert.equal(values.size, 0, "GET must not write KV");
+
+  const unconfigured = await watcher.fetch(new Request("https://watcher.example/control", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ monitoringEnabled: false })
+  }), env);
+  assert.equal(unconfigured.status, 503);
+
+  env.WATCHER_CONTROL_TOKEN = "x".repeat(40);
+  const unauthorized = await watcher.fetch(new Request("https://watcher.example/control", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer wrong" },
+    body: JSON.stringify({ monitoringEnabled: false })
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const changed = await watcher.fetch(new Request("https://watcher.example/control", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.WATCHER_CONTROL_TOKEN },
+    body: JSON.stringify({ monitoringEnabled: false })
+  }), env);
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json()).monitoringEnabled, false);
+  assert.equal((await watcher.fetch(new Request("https://watcher.example/control"), env)).status, 200);
+  const status = await watcher.fetch(new Request("https://watcher.example/status"), env);
+  const statusBody = await status.json();
+  assert.equal(statusBody.monitoringEnabled, false);
+  assert.equal(statusBody.executionEnabled, false);
+  assert.equal(statusBody.d1Writes, 0);
+});
+
+test("control endpoint rejects non-boolean monitoring values", async () => {
+  const env = {
+    WATCHER_CONTROL_TOKEN: "s".repeat(40),
+    WATCHER_STATE: { async get() { return null; }, async put() { throw new Error("must not write"); } }
+  };
+  const response = await watcher.fetch(new Request("https://watcher.example/control", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + env.WATCHER_CONTROL_TOKEN },
+    body: JSON.stringify({ monitoringEnabled: "false" })
+  }), env);
+  assert.equal(response.status, 400);
 });

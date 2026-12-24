@@ -1,7 +1,16 @@
 name: Venus regression checks and manual live verification
 
 on:
-  # Live RPC checks are manual; periodic CI must not be mistaken for opportunity monitoring.
+  push:
+    branches:
+      - feature/watcher-mobile-control
+  pull_request:
+    paths:
+      - "indexer/continuous-venus-watcher.js"
+      - "indexer/continuous-venus-watcher.test.mjs"
+      - "indexer/vtoken-events.js"
+      - ".github/workflows/continuous-venus-readonly-watch.yml"
+  # Live RPC checks remain manual; CI runs only syntax and local unit tests.
   workflow_dispatch:
 
 permissions:

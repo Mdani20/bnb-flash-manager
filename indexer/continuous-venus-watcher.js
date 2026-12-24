@@ -403,16 +403,64 @@ export async function runWatchCycle(env) {
   };
 }
 
+const CONTROL_KEY = STATE_KEY + ":control";
+
+function controlCors() {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "600"
+  };
+}
+
+function jsonResponse(body, status = 200) {
+  return Response.json(body, { status, headers: controlCors() });
+}
+
+function authorizedControlRequest(request, env) {
+  const expected = String(env.WATCHER_CONTROL_TOKEN || "");
+  const supplied = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  return expected.length >= 32 && supplied.length === expected.length && supplied === expected;
+}
+
+async function readControl(env) {
+  const saved = await env.WATCHER_STATE.get(CONTROL_KEY, "json");
+  return { monitoringEnabled: saved?.monitoringEnabled !== false, updatedAt: saved?.updatedAt || null };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: controlCors() });
+    if (url.pathname === "/control") {
+      if (!env.WATCHER_STATE) return jsonResponse({ ok: false, error: "KV binding unavailable" }, 503);
+      if (request.method === "GET") {
+        const control = await readControl(env);
+        return jsonResponse({ ok: true, ...control, executionEnabled: false });
+      }
+      if (request.method !== "POST") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+      if (!authorizedControlRequest(request, env)) {
+        const configured = String(env.WATCHER_CONTROL_TOKEN || "").length >= 32;
+        return jsonResponse({ ok: false, error: configured ? "Unauthorized" : "Control token is not configured" }, configured ? 401 : 503);
+      }
+      let body;
+      try { body = await request.json(); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400); }
+      if (typeof body?.monitoringEnabled !== "boolean") {
+        return jsonResponse({ ok: false, error: "monitoringEnabled must be boolean" }, 400);
+      }
+      const control = { monitoringEnabled: body.monitoringEnabled, updatedAt: new Date().toISOString() };
+      await env.WATCHER_STATE.put(CONTROL_KEY, JSON.stringify(control));
+      return jsonResponse({ ok: true, ...control, executionEnabled: false });
+    }
+    if (request.method !== "GET") return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
     if (url.pathname === "/health") {
-      return Response.json({ ok: true, service: "venus-readonly-continuous-watcher", chainId: 56, d1: "not-bound" });
+      return jsonResponse({ ok: true, service: "venus-readonly-continuous-watcher", chainId: 56, d1: "not-bound" });
     }
     if (url.pathname === "/status" || url.pathname === "/candidates") {
       if (!env.WATCHER_STATE) return Response.json({ ok: false, error: "KV binding unavailable" }, { status: 503 });
       const state = normalizeState(await env.WATCHER_STATE.get(STATE_KEY, "json"), 0);
+      const control = await readControl(env);
       const candidates = state.candidates.map(item => ({
         address: item.address,
         shortfallRaw: item.shortfallRaw,
@@ -421,10 +469,13 @@ export default {
         checkedAtBlock: item.checkedAtBlock,
         lastEventName: item.lastEventName
       }));
-      return Response.json({
+      return jsonResponse({
         ok: true,
         service: "venus-readonly-continuous-watcher",
         mode: "read-only",
+        monitoringEnabled: control.monitoringEnabled,
+        controlUpdatedAt: control.updatedAt,
+        executionEnabled: false,
         cursorBlock: state.cursorBlock,
         lastRunAt: state.lastRunAt,
         runs: state.runs,
@@ -444,8 +495,14 @@ export default {
     return new Response("Not found", { status: 404 });
   },
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runWatchCycle(env).then(result => {
+    ctx.waitUntil(readControl(env).then(control => {
+      if (!control.monitoringEnabled) {
+        console.log("VENUS_WATCH_CYCLE_SKIPPED", "monitoring disabled by user");
+        return null;
+      }
+      return runWatchCycle(env).then(result => {
       console.log("VENUS_WATCH_CYCLE", JSON.stringify(result));
+      });
     }).catch(error => {
       console.error("VENUS_WATCH_CYCLE_FAILED", String(error?.message || error));
     }));
