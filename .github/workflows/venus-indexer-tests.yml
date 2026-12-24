@@ -41,6 +41,8 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-runtime-fingerprint.js
           node --experimental-default-type=module --check indexer/live-verify-venus-runtime.mjs
           node --experimental-default-type=module --check indexer/live-verify-venus-flashloan-markets.mjs
+          node --experimental-default-type=module --check indexer/venus-source-runtime-manifest.js
+          node --experimental-default-type=module --check indexer/live-verify-venus-source-artifacts.mjs
           node --experimental-default-type=module --check indexer/venus-market-discovery.js
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
@@ -48,6 +50,8 @@ jobs:
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
+      - name: Compare pinned Venus deployment artifacts with captured runtime fingerprints
+        run: node --experimental-default-type=module indexer/live-verify-venus-source-artifacts.mjs
       - name: Read-only BNB Core Unitroller verification
         if: github.event_name == 'workflow_dispatch'
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
