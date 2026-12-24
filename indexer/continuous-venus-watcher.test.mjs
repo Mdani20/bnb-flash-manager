@@ -139,3 +139,24 @@ test("watcher scan window covers 360 blocks and never passes the safe block", ()
   assert.deepEqual(getScanRange(1000, 1100), { fromBlock: 1001, toBlock: 1100 });
   assert.throws(() => getScanRange(1000, 1100, 0), /invalid/i);
 });
+
+test("fails over after an endpoint-specific HTTP 400 response", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (String(url).includes("bad-request.example")) return new Response("Bad Request", { status: 400 });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: "0x38" });
+  };
+  try {
+    const result = await rpc(
+      { BSC_RPC_URLS: "https://bad-request.example,https://healthy.example" },
+      "eth_chainId",
+      []
+    );
+    assert.equal(result, "0x38");
+    assert.deepEqual(calls, ["https://bad-request.example", "https://healthy.example"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
