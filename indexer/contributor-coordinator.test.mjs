@@ -48,8 +48,10 @@ test("task lease is exclusive and fencing token increases after expiry", async (
 
 test("first valid device discovery wins and duplicate devices cannot replace it", async () => {
   const { call } = makeCoordinator();
-  const first = await (await call("/claim", discovery)).json();
-  const second = await (await call("/claim", { ...discovery, deviceId: "device_abcdef", accountId: "account_5678" })).json();
+  const lease = await (await call("/lease/acquire", { taskKey: "venus:health:batch01", deviceId: discovery.deviceId, ttlSeconds: 30 })).json();
+  const claimPayload = { ...discovery, taskKey: "venus:health:batch01", fencingToken: lease.lease.fencingToken };
+  const first = await (await call("/claim", claimPayload)).json();
+  const second = await (await call("/claim", claimPayload)).json();
   assert.equal(first.accepted, true);
   assert.equal(second.accepted, false);
   assert.equal(second.claim.deviceId, "device_123456");
@@ -57,7 +59,8 @@ test("first valid device discovery wins and duplicate devices cannot replace it"
 
 test("only the first claimant can create a realized-net-profit ledger entry", async () => {
   const { call } = makeCoordinator();
-  const claim = await (await call("/claim", discovery)).json();
+  const lease = await (await call("/lease/acquire", { taskKey: "venus:health:batch01", deviceId: discovery.deviceId, ttlSeconds: 30 })).json();
+  const claim = await (await call("/claim", { ...discovery, taskKey: "venus:health:batch01", fencingToken: lease.lease.fencingToken })).json();
   const settlement = {
     tradeId: "trade_123456", opportunityKey: claim.claim.opportunityKey,
     deviceId: discovery.deviceId, accountId: discovery.accountId, profitToken: token,
