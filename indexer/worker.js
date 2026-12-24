@@ -4,6 +4,7 @@ import { scanAutonomousOpportunityBatch, parseAddressListJson } from "./autonomo
 import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
 import { buildExecutionReadiness } from "./execution-readiness.mjs";
+export { ContributorCoordinator } from "./contributor-coordinator.mjs";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const MASTER_CONTROL_KEY = "venus-readonly-watcher-v1:control";
 

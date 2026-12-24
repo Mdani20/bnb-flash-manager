@@ -4,6 +4,14 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-18",
   "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "CONTRIBUTOR_COORDINATOR", "class_name": "ContributorCoordinator" }
+    ]
+  },
+  "migrations": [
+    { "tag": "contributor-coordinator-v1", "new_sqlite_classes": ["ContributorCoordinator"] }
+  ],
   "kv_namespaces": [
     {
       "binding": "WATCHER_STATE",
