@@ -4,6 +4,12 @@ import { readFile } from "node:fs/promises";
 
 test("scheduled scan paths use bounded candidate pages instead of full-table counts", async () => {
   const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
+  const persistStart = source.indexOf("async function persistLogs");
+  const persistEnd = source.indexOf("\\nasync function getSafeBlock", persistStart);
+  const persist = source.slice(persistStart, persistEnd);
+  assert.doesNotMatch(persist, /COUNT\\s*\\(\\s*\\*\\s*\\)/i);
+  assert.match(persist, /eventCountDelta/);
+  assert.match(persist, /event_count=indexed_accounts\\.event_count\\+excluded\\.event_count/);
   const opportunityStart = source.indexOf("async function runOpportunityScan");
   const scheduledStart = source.indexOf("export async function runScheduledScanCycle");
   const scheduledEnd = source.indexOf("\n}\n", scheduledStart);
