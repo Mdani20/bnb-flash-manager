@@ -22,7 +22,9 @@ async function rpc(method, params) {
     try {
       const result = await jsonRpc(url, method, params);
       if (method === "eth_call" && (typeof result !== "string" || result === "0x")) {
-        throw new Error("Malformed eth_call result");
+        const target = params?.[0]?.to || "unknown-target";
+        const selector = String(params?.[0]?.data || "").slice(0, 10) || "unknown-selector";
+        throw new Error("Malformed eth_call result for " + target + " selector " + selector);
       }
       return result;
     } catch (error) {
