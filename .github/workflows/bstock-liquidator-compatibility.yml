@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate report now exports top-candidate seize math and Pancake V2 quote preflight.
+# Candidate report checks every collateral market for the lead borrower at the pinned block.
 
 on:
   workflow_dispatch:
