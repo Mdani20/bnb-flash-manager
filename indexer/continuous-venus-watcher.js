@@ -133,7 +133,7 @@ function mergePending(existing, discovered) {
 
 export async function rpc(env, method, params) {
   const configured = String(env.BSC_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean);
-  const endpoints = [...new Set([...configured, ...DEFAULT_RPCS])].slice(0, 5);
+  const endpoints = [...new Set([...configured, ...DEFAULT_RPCS])].slice(0, 3);
   const failures = [];
   for (const endpoint of endpoints) {
     try {
