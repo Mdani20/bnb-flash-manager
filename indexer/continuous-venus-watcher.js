@@ -1,7 +1,7 @@
-import { getCoreMarketAddressesFromComptroller } from "./venus-market-discovery.js";
 import { EVENT_TOPICS, decodeVTokenEventAccount, validateVTokenEventLog } from "./vtoken-events.js";
 
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const GET_ALL_MARKETS_SELECTOR = "0xb0772d0b";
 const LIQUIDITY_SELECTOR = "0x5ec88c79";
 const STATE_KEY = "venus-readonly-watcher-v1";
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -27,6 +27,30 @@ function parseWord(data, index) {
   const value = body.slice(start, start + 64);
   if (value.length !== 64) throw new Error("Truncated ABI word");
   return BigInt("0x" + value);
+}
+
+export function decodeMarketAddresses(data) {
+  if (typeof data !== "string" || !/^0x(?:[0-9a-f]{64})+$/i.test(data)) throw new Error("Malformed getAllMarkets ABI data");
+  const words = data.slice(2).match(/.{64}/g) || [];
+  const offsetBytes = BigInt("0x" + words[0]);
+  if (offsetBytes % 32n !== 0n) throw new Error("Unaligned getAllMarkets offset");
+  const offset = Number(offsetBytes / 32n);
+  if (!Number.isSafeInteger(offset) || offset < 1 || offset >= words.length) throw new Error("Invalid getAllMarkets offset");
+  const length = Number(BigInt("0x" + words[offset]));
+  if (!Number.isSafeInteger(length) || length < 1 || length > 100 || offset + length >= words.length + 1) {
+    throw new Error("Invalid getAllMarkets length");
+  }
+  const markets = [];
+  const seen = new Set();
+  for (let i = 0; i < length; i++) {
+    const value = words[offset + 1 + i];
+    if (!/^0{24}[0-9a-f]{40}$/i.test(value)) throw new Error("Malformed market address");
+    const address = "0x" + value.slice(-40).toLowerCase();
+    if (address === ZERO || seen.has(address)) throw new Error("Zero or duplicate market address");
+    seen.add(address);
+    markets.push(address);
+  }
+  return markets;
 }
 
 export function decodeAccountLiquidity(data) {
@@ -156,11 +180,8 @@ export async function runWatchCycle(env) {
   const blockTag = "0x" + safeBlock.toString(16);
   const stored = await env.WATCHER_STATE.get(STATE_KEY, "json");
   const state = normalizeState(stored, safeBlock);
-  const markets = await getCoreMarketAddressesFromComptroller({
-    rpc: (method, params) => rpc(env, method, params),
-    comptroller: COMPTROLLER,
-    blockTag
-  });
+  const marketData = await rpc(env, "eth_call", [{ to: COMPTROLLER, data: GET_ALL_MARKETS_SELECTOR }, blockTag]);
+  const markets = decodeMarketAddresses(marketData);
   if (!Array.isArray(markets) || markets.length < 1 || markets.length > 100) {
     throw new Error("Comptroller returned an invalid Core market set; cursor was not advanced.");
   }
