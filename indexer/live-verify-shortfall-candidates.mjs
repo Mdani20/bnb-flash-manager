@@ -1,6 +1,10 @@
 import { scanCandidatesAtBlock, jsonRpc } from "./scan-candidate-health.mjs";
 import { readCoreMarketPrices } from "./liquidation-engine.js";
+import { VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
+const NATIVE_MARKETS = {
+  [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
+};
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const WAD = 10n ** 18n;
 
@@ -41,7 +45,7 @@ const confirmationOffset = 15n;
 if (latest <= confirmationOffset) throw new Error("Insufficient BNB block height");
 const blockNumber = Number(latest - confirmationOffset);
 const report = await scanCandidatesAtBlock({
-  rpc, candidates, blockNumber, concurrency: 1
+  rpc, candidates, blockNumber, nativeMarkets: NATIVE_MARKETS, concurrency: 1
 });
 const blockTag = "0x" + BigInt(blockNumber).toString(16);
 const allMarkets = [...new Set(report.results.flatMap(item => [
