@@ -5,6 +5,7 @@ import { fingerprintRuntimeCode, decodeRuntimeAddress, decodeFacetAddressResult 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const LIQUIDATOR = "0x0870793286aada55d39ce7f82fb2766e8004cf43";
 const EXECUTE_FLASH_LOAN_SELECTOR = "0x5544ed9c";
+const LIQUIDATION_SEIZE_SELECTOR = selector("liquidateCalculateSeizeTokens(address,address,address,uint256)");
 const EIP1967_IMPLEMENTATION_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 const DEFAULT_RPC_URLS = [
   "https://bsc-dataseed.binance.org",
@@ -86,6 +87,9 @@ const facetWord = await call(UNITROLLER, "0xcdffacc6" + EXECUTE_FLASH_LOAN_SELEC
 const facetRoute = decodeFacetAddressResult(facetWord);
 const flashLoanFacet = facetRoute.facetAddress;
 const flashLoanFacetRuntime = await codeFingerprint(flashLoanFacet, blockTag);
+const marketFacetWord = await call(UNITROLLER, "0xcdffacc6" + LIQUIDATION_SEIZE_SELECTOR.slice(2).padEnd(64, "0"), blockTag);
+const marketFacetRoute = decodeFacetAddressResult(marketFacetWord);
+const marketFacetRuntime = await codeFingerprint(marketFacetRoute.facetAddress, blockTag);
 
 const liquidatorProxyRuntime = await codeFingerprint(LIQUIDATOR, blockTag);
 const liquidatorSlot = await rpc("eth_getStorageAt", [LIQUIDATOR, EIP1967_IMPLEMENTATION_SLOT, blockTag]);
@@ -133,6 +137,7 @@ console.log(JSON.stringify({
   rpcHosts: [...new Set(RPC_URLS.map(url => new URL(url).host))],
   unitroller: { proxyRuntime: unitrollerRuntime, diamondImplementation, diamondRuntime },
   flashLoanFacet: { selector: EXECUTE_FLASH_LOAN_SELECTOR, address: flashLoanFacet, selectorPosition: facetRoute.selectorPosition, runtime: flashLoanFacetRuntime },
+  marketFacet: { selector: LIQUIDATION_SEIZE_SELECTOR, address: marketFacetRoute.facetAddress, selectorPosition: marketFacetRoute.selectorPosition, runtime: marketFacetRuntime },
   liquidator: { proxyRuntime: liquidatorProxyRuntime, implementation: liquidatorImplementation, implementationRuntime: liquidatorImplementationRuntime },
   markets: {
     discoveredCount: markets.length,
