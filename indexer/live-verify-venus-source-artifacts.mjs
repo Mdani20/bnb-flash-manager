@@ -82,7 +82,7 @@ console.log(JSON.stringify({
   limitations: [
     "A matching official deployedBytecode artifact hash is strong runtime-to-artifact evidence, but this script does not independently rebuild Solidity source.",
     "Liquidator artifact mismatch must be resolved; matching address and byte length do not override a Keccak mismatch.",
-    "MarketFacet has address and byte length recorded, but no live runtime hash in the pinned snapshot; it remains awaiting a fresh read-only fingerprint.",
+    "MarketFacet runtime now matches the pinned official v10.4.0 deployedBytecode artifact at the captured block.",
     "No result proves project Executor authorization, liquidation eligibility, transaction gas, or net profitability."
   ]
 }, null, 2));
