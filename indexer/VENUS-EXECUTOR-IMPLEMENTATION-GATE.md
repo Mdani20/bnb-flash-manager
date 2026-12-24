@@ -153,3 +153,34 @@ Read-only Cloudflare inspection at approximately 14:55 UTC:
 - No executor deployment, live authorization, real trade, realized profit, or wallet deposit has been observed.
 
 **Operational decision:** keep the existing two-minute read-only watcher running; do not turn on the stale D1 indexer Cron. First build/enable a bounded, fresh-block opportunity scan over the watcher's active borrower set, refresh the 23 historical shortfall rows, and require a positive current-block net-profit result plus a pinned-fork simulation before any live-execution review.
+
+
+## 2026-12-25 source/runtime verification update
+
+The previous statement that the Liquidator source/runtime equivalence was unproven is superseded by the immutable-linked verification below.
+
+### Confirmed runtime/source artifacts
+
+- **Liquidator implementation** `0xc8c6f55debb47f724761920b79dc3ab5399dbc62`: exact byte-for-byte match to the pinned Venus v10.4.0 artifact at source commit `d3de3bea5474df67d2d60eab29da0a08095857d4`, after linking the four compiler immutable variables using their live getter values. Successful read-only checks:
+  - [run #51677058857](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677058857), block **141295314**;
+  - [run #51677151796](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677151796), block **141295409**;
+  - [run #51677187266](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677187266), block **141295448**.
+  All three checks matched **12,296 bytes** and Keccak-256 `0x92091205e60f563f6e6d670e1a91307002d56e7f9895b41998f5f01b035244c8`.
+- **FlashLoanFacet**: exact official v10.3.0 artifact/runtime match at the pinned snapshot previously recorded in this document's companion deployment report.
+- **MarketFacet**: exact official v10.4.0 artifact/runtime match at BNB block **141293818**.
+- **VBep20Delegate** `0xcdfea...`: exact official v10.3.0 artifact/runtime match at the recorded pinned snapshot.
+- The Liquidator raw artifact comparator intentionally continues to return `artifact_runtime_immutable_linking_required`; the dedicated verifier performs the immutable linking and exact live comparison. Do not read the raw-only comparator status as a remaining Liquidator source mismatch.
+
+### CI validation
+
+- Indexer push workflow [#51677187266](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677187266): syntax checks passed, **212/212 unit tests passed**, artifact comparison passed, and the immutable-linked Liquidator live check passed.
+- Contract workflow [#51677154884](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51677154884): Foundry compile and mock-based Executor tests passed.
+- PR #181 remains Draft and unmerged.
+
+### Updated gate decision
+
+The Liquidator source/runtime gate is now **PASS** for the pinned implementation and artifact. The broader live compatibility gate is only **PARTIALLY PASS**: FlashLoanFacet, MarketFacet, and one vToken delegate have exact artifact matches, but the other active delegate generations still require their own source/runtime and flash-loan accounting verification. The market configuration audit and runtime fingerprints were captured at different blocks; a selected liquidation must still refresh all relevant routes, implementation pointers, market settings, pause/authorization state, prices and balances at one common pinned block.
+
+The project's custom Executor is still undeployed. Its actual Core `authorizedFlashLoan` status and borrower-specific Liquidator allowlist status cannot be checked without an exact deployed address. No deployment or authorization change is approved by these read-only checks. The historical fork candidate remains net-unprofitable after gas reserve; no profitable current-block transaction has been demonstrated.
+
+**Current decision remains BLOCKED for live execution.** Continue with read-only, Draft-only work: resolve the remaining delegate source generations, prepare one-block compatibility snapshots, and obtain an exact current-block fork simulation with measured gas and strictly positive net profit after all fees. Do not deploy, authorize, configure signers, mutate Production Worker/D1, or broadcast a transaction without separate explicit user approval.
