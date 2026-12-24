@@ -219,3 +219,98 @@ test("rejects wrong chain and missing Executor bytecode",async()=>{
  await assert.rejects(verifyExecutorCaller({rpc:callerRpc({chain:"0x1"}).rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK}),/BNB Chain 56/);
  await assert.rejects(verifyExecutorCaller({rpc:callerRpc({code:"0x"}).rpc,executor:EXECUTOR,caller:CALLER,blockTag:BLOCK}),/code|bytecode|contract/i);
 });
+
+
+// Additional isolated tests for the custom executor's own authorization and caller gate.
+const EXTRA_EXECUTOR = "0x1111111111111111111111111111111111111111";
+const EXTRA_CALLER = "0x2222222222222222222222222222222222222222";
+const EXTRA_OWNER = "0x3333333333333333333333333333333333333333";
+const EXTRA_FACET = "0x4444444444444444444444444444444444444444";
+const EXTRA_BLOCK = "0x86a1";
+const selectorFor = signature => venusKeccak256Hex("0x" + Buffer.from(signature).toString("hex")).slice(0, 10);
+const extraMappingSlot = (address, slot) => venusKeccak256Hex("0x" + addressWord(address) + word(slot));
+const extraAddressResult = address => "0x" + addressWord(address);
+const extraBoolResult = value => words(value ? 1n : 0n);
+
+function extraExecutorRpc({ authorized = true, paused = false, owner = EXTRA_OWNER, operator = false, executorCode = "0x60006000" } = {}) {
+ const calls = [];
+ const authSlot = extraMappingSlot(EXTRA_EXECUTOR, 56n);
+ const pauseSlot = "0x" + "0".repeat(62) + "39";
+ const facetSelector = S.facetAddress;
+ const ownerSelector = selectorFor("owner()");
+ const operatorSelector = selectorFor("isOperator(address)");
+ const rpc = async (method, params) => {
+  calls.push({ method, params });
+  if (method === "eth_chainId") return "0x38";
+  if (method === "eth_getCode") {
+   const address = params[0].toLowerCase();
+   if (address === EXTRA_EXECUTOR.toLowerCase()) return executorCode;
+   if (address === UNITROLLER.toLowerCase() || address === EXTRA_FACET.toLowerCase()) return "0x60006000";
+   return "0x";
+  }
+  if (method === "eth_getStorageAt") {
+   const key = params[1].toLowerCase();
+   if (key === authSlot.toLowerCase()) return extraBoolResult(authorized);
+   if (key === pauseSlot) return extraBoolResult(paused);
+   throw new Error("Unexpected storage slot " + key);
+  }
+  if (method === "eth_call") {
+   const data = params[0].data.toLowerCase();
+   if (data.startsWith(facetSelector.toLowerCase())) return extraAddressResult(EXTRA_FACET);
+   if (data.startsWith(ownerSelector)) return extraAddressResult(owner);
+   if (data.startsWith(operatorSelector)) return extraBoolResult(operator);
+  }
+  throw new Error("Unexpected RPC " + method);
+ };
+ return { rpc, calls };
+}
+
+test("custom executor authorization is read at the same pinned block", async () => {
+ const { rpc, calls } = extraExecutorRpc({ authorized: true, paused: false });
+ const result = await verifyCoreFlashLoanExecutor({ rpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK });
+ assert.equal(result.authorized, true);
+ assert.equal(result.actionable, true);
+ assert.equal(result.blockTag, EXTRA_BLOCK);
+ assert.ok(calls.filter(c => c.method === "eth_getCode" || c.method === "eth_getStorageAt").every(c => c.params.at(-1) === EXTRA_BLOCK));
+});
+
+test("custom executor not in authorizedFlashLoan fails closed", async () => {
+ const { rpc } = extraExecutorRpc({ authorized: false });
+ const result = await verifyCoreFlashLoanExecutor({ rpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK });
+ assert.equal(result.authorized, false);
+ assert.equal(result.actionable, false);
+});
+
+test("paused Venus flash loans are not actionable even for an authorized executor", async () => {
+ const { rpc } = extraExecutorRpc({ authorized: true, paused: true });
+ const result = await verifyCoreFlashLoanExecutor({ rpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK });
+ assert.equal(result.authorized, true);
+ assert.equal(result.flashLoanPaused, true);
+ assert.equal(result.actionable, false);
+});
+
+test("custom executor without deployed bytecode is rejected", async () => {
+ const { rpc } = extraExecutorRpc({ executorCode: "0x" });
+ await assert.rejects(verifyCoreFlashLoanExecutor({ rpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK }), /No contract code/);
+});
+
+test("caller must be owner or enabled executor operator", async () => {
+ const { rpc } = extraExecutorRpc({ owner: EXTRA_OWNER, operator: false });
+ const result = await verifyExecutorCaller({ rpc, executor: EXTRA_EXECUTOR, caller: EXTRA_CALLER, blockTag: EXTRA_BLOCK });
+ assert.equal(result.callerIsOwner, false);
+ assert.equal(result.operatorAllowed, false);
+ assert.equal(result.authorized, false);
+});
+
+test("enabled executor operator passes caller authorization", async () => {
+ const { rpc } = extraExecutorRpc({ owner: EXTRA_OWNER, operator: true });
+ const result = await verifyExecutorCaller({ rpc, executor: EXTRA_EXECUTOR, caller: EXTRA_CALLER, blockTag: EXTRA_BLOCK });
+ assert.equal(result.authorized, true);
+});
+
+test("wrong chain is rejected before executor authorization reads", async () => {
+ const { rpc, calls } = extraExecutorRpc();
+ const wrongChainRpc = async (method, params) => method === "eth_chainId" ? "0x1" : rpc(method, params);
+ await assert.rejects(verifyCoreFlashLoanExecutor({ rpc: wrongChainRpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK }), /not BNB Chain 56/);
+ assert.equal(calls.length, 0);
+});
