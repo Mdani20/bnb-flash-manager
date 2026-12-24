@@ -166,17 +166,17 @@ test("dashboard page navigation has a real back control and isolates the selecte
   assert.match(html, /href="#charts"/);
 });
 
-test("opportunity radar is wired to a read-only backend bridge and labels candidates conservatively", () => {
-  assert.match(html, /API_BASE\+"\/opportunity-radar"/);
-  assert.match(html, /opportunityCandidateCount/);
+test("mobile and tablet dashboard reads the live Preview watcher and labels Shortfall conservatively", () => {
+  assert.match(html, /WATCHER_API_BASE\+"\/status"/);
+  assert.match(html, /watcherTracked/);
+  assert.match(html, /watcherSeen/);
+  assert.match(html, /watcherChecks/);
+  assert.match(html, /watcherRuns/);
+  assert.match(html, /watcherPending/);
   assert.match(html, /Shortfall به‌تنهایی فرصت سودآور نیست/);
-  assert.match(html, /موتور تاریخی هنوز به Worker اصلی متصل نشده است/);
-  const worker = readFileSync(resolve(root, "..", "cloudflare-worker.js"), "utf8");
-  assert.match(worker, /url\.pathname === "\/opportunity-radar"/);
-  assert.match(worker, /VENUS_INDEXER_URL/);
-  assert.match(worker, /status: "not_configured"/);
-  assert.match(worker, /status: "connected"/);
-  assert.match(worker, /profitable opportunities/);
+  assert.match(html, /5\*60\*1000/);
+  assert.match(html, /setInterval\(\(\)=>\{if\(!document\.hidden\)refreshOpportunityRadar\(\);\},30000\)/);
+  assert.match(html, /transactionsSubmitted/);
 });
 
 
