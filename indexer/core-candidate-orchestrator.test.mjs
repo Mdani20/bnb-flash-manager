@@ -8,6 +8,7 @@ const debtMarket = "0x2222222222222222222222222222222222222222";
 const collateralMarket = "0x3333333333333333333333333333333333333333";
 const nativeGasMarket = "0x4444444444444444444444444444444444444444";
 const executor = "0x5555555555555555555555555555555555555555";
+const executorCaller = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const router = "0x6666666666666666666666666666666666666666";
 const debtToken = "0x7777777777777777777777777777777777777777";
 const collateralToken = "0x8888888888888888888888888888888888888888";
@@ -17,6 +18,10 @@ const comptroller = "0xfd36e2c2a6789db23113685031d7f16329158384";
 function makeReaders(overrides = {}) {
   const calls = [];
   const readers = {
+    verifyExecutorCaller: async args => {
+      calls.push(["caller", args.blockTag]);
+      return { status: "verified", blockTag, executor, caller: executorCaller, authorized: true, owner: executorCaller, callerIsOwner: true, callerIsOperator: false };
+    },
     readAccruedAccountPositions: async args => {
       calls.push(["positions", args.blockTag]);
       return {
@@ -98,10 +103,10 @@ test("composes every reader at one pinned block and keeps result non-verified/no
   const {readers, calls} = makeReaders();
   const result = await screenBnbCoreCandidate({
     rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
-    collateralMarket, executor, router, allowedRouters: [router],
+    collateralMarket, executor, executorCaller, router, allowedRouters: [router],
     swapPath: [collateralToken, debtToken], nativeGasMarket,
     maxFeePerGasWei: "3000000000", maxGasLimit: "500000",
-    transactionBuilder: async () => ({from: borrower, to: executor, data: "0x1234", value: "0"}),
+    transactionBuilder: async () => ({from: executorCaller, to: executor, data: "0x1234", value: "0"}),
     readers
   });
   assert.equal(result.status, "screened_profitable");
@@ -109,7 +114,7 @@ test("composes every reader at one pinned block and keeps result non-verified/no
   assert.equal(result.alertEligible, false);
   assert.equal(result.transactionSubmitted, false);
   assert.deepEqual(calls.map(c => c[0]), [
-    "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "simulation", "gas", "screen"
+    "caller", "positions", "liquidator", "markets", "executor", "pair", "policy", "quote", "simulation", "gas", "screen"
   ]);
   assert.ok(calls.every(c => c[1] === blockTag));
   assert.equal(calls.find(c => c[0] === "quote")[2], "20");
@@ -140,7 +145,7 @@ test("uses Pancake pair verification and exact funding quote instead of Venus fl
   });
   const result = await screenBnbCoreCandidate({
     rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
-    collateralMarket, executor, executorCaller: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    collateralMarket, executor, executorCaller,
     router, allowedRouters: [router], swapPath: [collateralToken, debtToken],
     nativeGasMarket, fundingMode: "pancake_v2_flashswap",
     pancakeFactory: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -150,7 +155,7 @@ test("uses Pancake pair verification and exact funding quote instead of Venus fl
       transactionBuilt = true;
       assert.equal(args.fundingMode, "pancake_v2_flashswap");
       assert.equal(args.fundingQuote, fundingQuote);
-      return {from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", to: executor, data: "0x1234", value: "0"};
+      return {from: executorCaller, to: executor, data: "0x1234", value: "0"};
     },
     readers
   });
@@ -178,10 +183,10 @@ test("rejects mismatched DEX path endpoints before quoting", async () => {
   const {readers, calls} = makeReaders();
   const result = await screenBnbCoreCandidate({
     rpc: async () => "0x1", blockTag, borrower, borrowedMarket: debtMarket,
-    collateralMarket, executor, executorCaller: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", router, allowedRouters: [router],
+    collateralMarket, executor, executorCaller, router, allowedRouters: [router],
     swapPath: [debtToken, collateralToken], nativeGasMarket,
     maxFeePerGasWei: "3000000000",
-    transactionBuilder: async () => ({from: borrower, to: executor, data: "0x", value: "0"}),
+    transactionBuilder: async () => ({from: executorCaller, to: executor, data: "0x", value: "0"}),
     readers
   });
   assert.equal(result.status, "rejected");
