@@ -84,3 +84,41 @@ test("partial account-health RPC failures are never marked verified", async () =
   assert.equal(result.rpcErrors, 1);
   assert.equal(result.shortfallAccountsWithAccruedDebtAndCollateral, 0);
 });
+
+
+test("live health scan prioritizes previously recorded shortfall accounts", async () => {
+  const priorityAddress = "0x1111111111111111111111111111111111111111";
+  const queries = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) { this.args = args; return this; },
+        async first() { return null; },
+        async all() {
+          queries.push(sql);
+          if (sql.includes("FROM indexed_account_health")) {
+            return { results: [{ address: priorityAddress }] };
+          }
+          if (sql.includes("FROM indexed_accounts")) {
+            throw new Error("recent-account fallback should not run when priority fills the batch");
+          }
+          return { results: [] };
+        }
+      };
+    }
+  };
+  const rpc = async (method) => {
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_blockNumber") return "0x64";
+    if (method === "eth_getBlockByNumber") return { number: "0x60" };
+    if (method === "eth_call") throw new Error("simulated live account read failure");
+    throw new Error("Unexpected RPC method " + method);
+  };
+  const adapters = createTenEngineRuntimeAdapters({ env: { DB }, rpc, maxCandidates: 1 });
+  await adapters.live_rpc_monitor();
+  const result = await adapters.account_health();
+  assert.equal(result.status, "not_verified");
+  assert.equal(result.rpcErrors, 1);
+  assert.ok(queries.some(sql => sql.includes("FROM indexed_account_health")));
+  assert.ok(!queries.some(sql => sql.includes("FROM indexed_accounts")));
+});
