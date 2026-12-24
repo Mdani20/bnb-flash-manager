@@ -1,5 +1,5 @@
 name: Venus access and live candidate verification
-# Candidate checks expose failed call target/selectors for precise read-only RPC diagnostics.
+# Candidate checks expose failing call targets and selectors; both public endpoints are checked.
 
 on:
   workflow_dispatch:
