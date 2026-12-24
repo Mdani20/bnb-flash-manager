@@ -10,6 +10,10 @@ test("scheduled scan paths use bounded candidate pages instead of full-table cou
   assert.doesNotMatch(persist, /COUNT\\s*\\(\\s*\\*\\s*\\)/i);
   assert.match(persist, /eventCountDelta/);
   assert.match(persist, /event_count=indexed_accounts\\.event_count\\+excluded\\.event_count/);
+  const statusStart = source.indexOf('if (url.pathname === "/status")');
+  const statusEnd = source.indexOf('if (url.pathname === "/coverage")', statusStart);
+  const status = source.slice(statusStart, statusEnd);
+  assert.doesNotMatch(status, /COUNT\\s*\\(\\s*\\*\\s*\\)/i);
   const opportunityStart = source.indexOf("async function runOpportunityScan");
   const scheduledStart = source.indexOf("export async function runScheduledScanCycle");
   const scheduledEnd = source.indexOf("\n}\n", scheduledStart);
