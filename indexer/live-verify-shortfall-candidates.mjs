@@ -113,7 +113,7 @@ if (priority.length) {
         const av = BigInt(a.borrowBalanceRaw) * priceOf(a.market) / WAD;
         const bv = BigInt(b.borrowBalanceRaw) * priceOf(b.market) / WAD;
         return bv > av ? 1 : bv < av ? -1 : 0;
-      }).slice(0, 1);
+      }).slice(0, 4);
     const collaterals = lead.collateralPositions
       .filter(position => BigInt(position.underlyingBalanceRaw) > 0n)
       .sort((a, b) => {
