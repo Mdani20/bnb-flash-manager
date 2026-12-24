@@ -115,6 +115,58 @@ export async function quoteV2ExactInputAtBlock({
   };
 }
 
+
+/**
+ * Execute the exact candidate calldata as a read-only eth_call at the same fixed
+ * BNB block. This exercises the complete EVM call path (Venus authorization,
+ * flash-loan callback, liquidation, redemption, swap and repayment) without
+ * signing or broadcasting. It is not a guarantee against later state changes.
+ */
+export async function simulateTransactionAtBlock({
+  rpc, transaction, blockTag, maxFeePerGasWei, maxGasLimit
+}) {
+  if (typeof rpc !== "function" || !BLOCK.test(blockTag || "")) throw new Error("RPC and fixed blockTag are required");
+  if (!transaction || !ADDRESS.test(transaction.from || "") || !ADDRESS.test(transaction.to || "")) {
+    throw new Error("A concrete from/to transaction is required for simulation");
+  }
+  if (typeof transaction.data !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(transaction.data)) {
+    throw new Error("Transaction calldata must be explicit even-length hex");
+  }
+  const feeCap = uint(maxFeePerGasWei, "Maximum fee per gas");
+  const gasLimit = uint(maxGasLimit, "Maximum gas limit");
+  if (feeCap === 0n || gasLimit === 0n) throw new Error("Simulation fee cap and gas limit must be positive");
+  const chain = await rpcCall(rpc, "eth_chainId", []);
+  if (typeof chain !== "string" || !UINT.test(chain) || BigInt(chain) !== 56n) throw new Error("RPC is not BNB Chain 56");
+  const tx = {
+    from: transaction.from.toLowerCase(),
+    to: transaction.to.toLowerCase(),
+    data: transaction.data,
+    value: "0x" + uint(transaction.value ?? "0", "Transaction value").toString(16),
+    gas: "0x" + gasLimit.toString(16),
+    gasPrice: "0x" + feeCap.toString(16)
+  };
+  const returnData = await rpcCall(rpc, "eth_call", [tx, blockTag]);
+  if (typeof returnData !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(returnData)) {
+    throw new Error("eth_call returned malformed simulation data");
+  }
+  return {
+    status: "simulated_success",
+    chainId: 56,
+    blockTag,
+    from: tx.from,
+    to: tx.to,
+    gasLimit: gasLimit.toString(),
+    maxFeePerGasWei: feeCap.toString(),
+    returnData,
+    signed: false,
+    submitted: false,
+    limitations: [
+      "This is an exact-calldata eth_call against the historical block state, not a private fork or a guarantee of inclusion.",
+      "State, gas price, liquidity, borrower health and authorization can change before broadcast; all gates must be repeated immediately before execution."
+    ]
+  };
+}
+
 export async function estimateTransactionGasAtBlock({
   rpc, transaction, blockTag, maxFeePerGasWei,
   nativePriceSnapshot, gasBufferBps = 12_000
@@ -142,7 +194,8 @@ export async function estimateTransactionGasAtBlock({
     from: transaction.from.toLowerCase(),
     to: transaction.to.toLowerCase(),
     data: transaction.data,
-    value: "0x" + uint(transaction.value ?? "0", "Transaction value").toString(16)
+    value: "0x" + uint(transaction.value ?? "0", "Transaction value").toString(16),
+    gasPrice: "0x" + feeCap.toString(16)
   };
   if (transaction.gas !== undefined) tx.gas = "0x" + uint(transaction.gas, "Transaction gas limit").toString(16);
   const estimatedHex = await rpcCall(rpc, "eth_estimateGas", [tx, blockTag]);

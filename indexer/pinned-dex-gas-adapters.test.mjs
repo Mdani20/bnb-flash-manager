@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { quoteV2ExactInputAtBlock, estimateTransactionGasAtBlock } from "./pinned-dex-gas-adapters.js";
+import { quoteV2ExactInputAtBlock, estimateTransactionGasAtBlock, simulateTransactionAtBlock } from "./pinned-dex-gas-adapters.js";
 
 const blockTag = "0x123456";
 const router = "0x1111111111111111111111111111111111111111";
@@ -109,4 +109,39 @@ test("accepts native BNB as the gas asset without mislabeling it as WBNB", async
     }
   });
   assert.equal(result.nativeAsset, "native:BNB");
+});
+
+
+test("simulates exact executor calldata at the pinned block without signing or submitting", async () => {
+  const calls = [];
+  const transaction = {from, to, data: "0x12345678", value: "0"};
+  const rpc = async (method, params) => {
+    calls.push({method, params});
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_call") return "0x";
+    throw new Error("unexpected RPC method " + method);
+  };
+  const result = await simulateTransactionAtBlock({
+    rpc, transaction, blockTag, maxFeePerGasWei: "3000000000", maxGasLimit: "900000"
+  });
+  assert.equal(result.status, "simulated_success");
+  assert.equal(result.signed, false);
+  assert.equal(result.submitted, false);
+  const call = calls.find(c => c.method === "eth_call");
+  assert.equal(call.params[1], blockTag);
+  assert.equal(call.params[0].from, from);
+  assert.equal(call.params[0].to, to);
+  assert.equal(call.params[0].data, transaction.data);
+  assert.equal(BigInt(call.params[0].gas), 900000n);
+  assert.equal(BigInt(call.params[0].gasPrice), 3000000000n);
+});
+
+test("fails closed when exact transaction simulation reverts or is not on BNB", async () => {
+  const base = {transaction: {from, to, data: "0x"}, blockTag, maxFeePerGasWei: "1", maxGasLimit: "100000"};
+  await assert.rejects(simulateTransactionAtBlock({
+    ...base, rpc: async method => { if (method === "eth_chainId") return "0x38"; throw new Error("execution reverted: insufficient profit"); }
+  }), /insufficient profit/);
+  await assert.rejects(simulateTransactionAtBlock({
+    ...base, rpc: async () => "0x1"
+  }), /BNB Chain 56/);
 });
