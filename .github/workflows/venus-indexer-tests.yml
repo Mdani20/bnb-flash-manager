@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "indexer/**"
+      - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
       - ".github/workflows/venus-indexer-tests.yml"
   push:
     branches:
@@ -13,6 +14,7 @@ on:
       - "feat/guarded-venus-executor-deploy-script"
     paths:
       - "indexer/**"
+      - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
       - ".github/workflows/venus-indexer-tests.yml"
 
 jobs:
