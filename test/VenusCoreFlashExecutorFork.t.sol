@@ -200,11 +200,11 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Authorization is overridden only in this disposable local fork; this is not mainnet proof.
     function testDec24CandidateMustClearExactForkGasAndNetProfitGate() public {
         uint256 candidateBlock = 141267797;
-        address borrower = 0xf37a8fad82771ee2c27b698163646cb99e228ca9;
-        address vUsdt = 0xfd5840cd36d94d7229439859c0112a4185bc0255;
-        address vBusd = 0x95c78222b3d6e262426483d42cfa53685a67ab9d;
-        address usdt = 0x55d398326f99059ff775485246999027b3197955;
-        address busd = 0xe9e7cea3dedca5984780bafc599bd69add087d56;
+        address borrower = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
+        address vUsdt = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
+        address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
+        address usdt = 0x55d398326f99059fF775485246999027B3197955;
+        address busd = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
         address wbnb = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
         uint256 repayAmount = 229753346413223019;
         uint256 gasPriceWei = 50_000_000; // pinned scan scenario: 0.05 gwei
