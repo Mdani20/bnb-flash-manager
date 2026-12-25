@@ -144,13 +144,13 @@ test("resumes legacy checkpoint files with the old literal backslash-n suffix", 
     };
     const first = await runHistoricalBackfill(options);
     assert.equal(first.completedChunksThisRun, 1);
-    await appendFile(checkpointPath, "\\\\n");
+    await appendFile(checkpointPath, "\\n");
     const resumed = await runHistoricalBackfill(options);
     assert.equal(resumed.completedChunksThisRun, 1);
     assert.equal(resumed.coverageComplete, true);
     assert.equal(resumed.markets[0].chunks.length, 2);
     const normalized = await readFile(checkpointPath, "utf8");
-    assert.doesNotMatch(normalized, /\\\\n$/);
+    assert.doesNotMatch(normalized, /\\n$/);
     JSON.parse(normalized);
   } finally {
     await rm(directory, { recursive: true, force: true });
