@@ -82,6 +82,8 @@ function checkpointChunkHash(chunk) {
     rangeSplits: chunk.rangeSplits,
     transientFailures: chunk.transientFailures
   };
+  // Preserve hashes for older checkpoints while binding the new optional topic-split metric.
+  if (chunk.topicSplits !== undefined) payload.topicSplits = chunk.topicSplits;
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
@@ -102,14 +104,14 @@ function isTransientError(error) {
   return TRANSIENT.test(String(error?.message || error));
 }
 
-async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0) {
+async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0, topics = Object.values(EVENT_TOPICS)) {
   stats.rpcLogRequests++;
   try {
     const logs = await rpc("eth_getLogs", [{
       address: market.address,
       fromBlock: hexBlock(fromBlock),
       toBlock: hexBlock(toBlock),
-      topics: [Object.values(EVENT_TOPICS)]
+      topics: [topics]
     }]);
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
     return logs;
@@ -117,8 +119,17 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
     if (isRangeLimitError(error) && fromBlock < toBlock && depth < 24) {
       stats.rangeSplits++;
       const middle = Math.floor((fromBlock + toBlock) / 2);
-      const left = await getLogsAdaptive(rpc, market, fromBlock, middle, stats, depth + 1);
-      const right = await getLogsAdaptive(rpc, market, middle + 1, toBlock, stats, depth + 1);
+      const left = await getLogsAdaptive(rpc, market, fromBlock, middle, stats, depth + 1, topics);
+      const right = await getLogsAdaptive(rpc, market, middle + 1, toBlock, stats, depth + 1, topics);
+      return left.concat(right);
+    }
+    // A single busy block can still exceed provider limits when all event
+    // signatures are OR-ed together. Split the topic set before failing closed.
+    if (isRangeLimitError(error) && fromBlock === toBlock && topics.length > 1 && depth < 24) {
+      stats.topicSplits++;
+      const middle = Math.floor(topics.length / 2);
+      const left = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth + 1, topics.slice(0, middle));
+      const right = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth + 1, topics.slice(middle));
       return left.concat(right);
     }
     if (isTransientError(error)) stats.transientFailures++;
@@ -130,7 +141,7 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   if (!Number.isSafeInteger(fromBlock) || !Number.isSafeInteger(toBlock) || fromBlock < market.deploymentBlock || toBlock < fromBlock) {
     throw new Error("Invalid scan range for " + market.address);
   }
-  const stats = { rpcLogRequests: 0, rangeSplits: 0, transientFailures: 0 };
+  const stats = { rpcLogRequests: 0, rangeSplits: 0, topicSplits: 0, transientFailures: 0 };
   const logs = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats);
   const accounts = new Set();
   const seenLogs = new Set();
@@ -263,6 +274,7 @@ export async function runHistoricalBackfill({
             chunk.candidates.some((candidate, index, list) => index > 0 && list[index - 1] > candidate) ||
             !Number.isSafeInteger(chunk.rpcLogRequests) || chunk.rpcLogRequests < 1 ||
             !Number.isSafeInteger(chunk.rangeSplits) || chunk.rangeSplits < 0 ||
+            (chunk.topicSplits !== undefined && (!Number.isSafeInteger(chunk.topicSplits) || chunk.topicSplits < 0)) ||
             !Number.isSafeInteger(chunk.transientFailures) || chunk.transientFailures < 0 ||
             !/^[a-f0-9]{64}$/.test(String(chunk.checkpointHash || "")) ||
             chunk.checkpointHash !== checkpointChunkHash(chunk)) {
