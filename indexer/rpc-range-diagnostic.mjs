@@ -51,9 +51,10 @@ async function jsonRpc(endpoint, method, params) {
   return payload?.result;
 }
 
-async function probe(rpc, market, span) {
+async function probe(rpc, market, span, safeBlock) {
   const fromBlock = market.deploymentBlock;
-  const toBlock = fromBlock + span - 1;
+  const toBlock = Math.min(safeBlock, fromBlock + span - 1);
+  const spanCovered = toBlock - fromBlock + 1;
   const started = Date.now();
   try {
     const logs = await rpc("eth_getLogs", [{
@@ -63,12 +64,12 @@ async function probe(rpc, market, span) {
       topics: [Object.values(EVENT_TOPICS)]
     }]);
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
-    return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
+    return { spanRequested: span, spanCovered, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
   } catch (error) {
     const message = String(error?.message || error);
     const http = message.match(/HTTP (\d{3})/);
     return {
-      spanRequested: span, fromBlock, toBlock,
+      spanRequested: span, spanCovered, fromBlock, toBlock,
       status: "error", httpStatus: http ? Number(http[1]) : null,
       detail: message.slice(0, 240), elapsedMs: Date.now() - started
     };
@@ -112,10 +113,10 @@ export async function runRangeDiagnostic({
       }
       result.status = "verified";
       for (const span of spans) {
-        const outcome = await probe(rpc, market, span);
+        const outcome = await probe(rpc, market, span, manifest.pinnedBlock);
         result.probes.push(outcome);
         if (outcome.status === "success") {
-          result.maxSuccessfulSpan = span;
+          result.maxSuccessfulSpan = outcome.spanCovered;
         } else {
           result.stopReason = terminalProviderStopReason(outcome.httpStatus, outcome.detail) ||
             "provider rejected the probe; larger probes skipped";
