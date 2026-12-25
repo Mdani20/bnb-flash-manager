@@ -1,4 +1,4 @@
-# Re-trigger bounded read-only backfill after the checkpoint parser fix.
+# Select the best configured BNB log RPC, then resume bounded read-only backfill.
 name: Venus historical borrower backfill (read-only)
 
 on:
@@ -10,6 +10,8 @@ on:
       - "indexer/historical-backfill.mjs"
       - "indexer/discover-market-start-blocks.mjs"
       - "indexer/market-start-blocks.js"
+      - "indexer/rpc-range-diagnostic.mjs"
+      - "indexer/rpc-range-diagnostic.test.mjs"
   workflow_dispatch:
     inputs:
       refresh_manifest:
