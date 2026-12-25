@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill } from "./historical-backfill.mjs";
+import { validateManifest, verifyMarketDeployment, scanMarketRange, runHistoricalBackfill, jsonRpc } from "./historical-backfill.mjs";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 
 const address = "0x1111111111111111111111111111111111111111";
@@ -25,6 +25,26 @@ const eventLog = (eventName, blockNumber = "0x2") => {
   };
 };
 const market = { address, symbol: "vTEST", deploymentBlock: 2 };
+
+test("JSON-RPC retries transient HTTP 429 responses with bounded attempts", async () => {
+  let calls = 0;
+  const result = await jsonRpc("https://rpc.invalid", "eth_blockNumber", [], async () => {
+    calls++;
+    if (calls < 3) return { ok: false, status: 429, headers: { get: () => "0" } };
+    return { ok: true, status: 200, json: async () => ({ result: "0x123" }) };
+  });
+  assert.equal(result, "0x123");
+  assert.equal(calls, 3);
+});
+
+test("JSON-RPC does not retry HTTP 413 because adaptive range splitting owns it", async () => {
+  let calls = 0;
+  await assert.rejects(() => jsonRpc("https://rpc.invalid", "eth_getLogs", [], async () => {
+    calls++;
+    return { ok: false, status: 413, headers: { get: () => null } };
+  }), /HTTP 413/);
+  assert.equal(calls, 1);
+});
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
   assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /verified.*chainId=56/);
