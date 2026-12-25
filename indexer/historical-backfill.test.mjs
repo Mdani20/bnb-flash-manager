@@ -156,6 +156,101 @@ test("checkpoint refuses a changed deployment manifest", async () => {
   }
 });
 
+test("RPC budget stops only between completed chunks and resumes safely", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-budget-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  try {
+    const stopped = await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5, maxRpcRequests: 3, maxChunksPerRun: 10
+    });
+    assert.equal(stopped.coverageComplete, false);
+    assert.equal(stopped.stoppedReason, "rpc_request_budget");
+    assert.equal(stopped.rpcRequests, 3);
+    assert.equal(stopped.markets[0].indexedThrough, 3);
+    const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
+    assert.equal(checkpoint.markets[address].cursor, 3);
+
+    const resumed = await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5, maxRpcRequests: 20, maxChunksPerRun: 10
+    });
+    assert.equal(resumed.coverageComplete, true);
+    assert.equal(resumed.markets[0].indexedThrough, 5);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("chunk budget produces an explicitly incomplete resumable report", async () => {
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  const report = await runHistoricalBackfill({
+    rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+    chunkBlocks: 1, safeBlock: 5, maxRpcRequests: 20, maxChunksPerRun: 1
+  });
+  assert.equal(report.coverageComplete, false);
+  assert.equal(report.stoppedReason, "chunk_budget");
+  assert.equal(report.completedChunksThisRun, 1);
+  assert.equal(report.markets[0].indexedThrough, 2);
+});
+
+test("checkpoint rejects chunks beyond the current safe block or pinned block", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-bounds-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  try {
+    const rpc = async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") return [];
+      throw new Error("unexpected method " + method);
+    };
+    await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    });
+    const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
+    checkpoint.markets[address].chunks[1].toBlock = 6;
+    checkpoint.markets[address].cursor = 6;
+    await (await import("node:fs/promises")).writeFile(checkpointPath, JSON.stringify(checkpoint));
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    }), /out of bounds/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("checkpoint fingerprint binds the pinned manifest block", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-pin-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  try {
+    await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 3
+    });
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 6, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 6
+    }), /pinned block/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("malformed log aborts the range rather than certifying coverage", async () => {
   await assert.rejects(() => scanMarketRange(async () => [{ ...transferLog(), data: "0x12" }], market, 2, 2), /Malformed/);
 });
