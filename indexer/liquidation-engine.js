@@ -228,13 +228,16 @@ export async function calculateCoreLiquidationPair({
   const incentive = BigInt(effectiveLiquidationIncentiveMantissa);
   const treasuryPercent = BigInt(treasuryPercentMantissa);
   if (debt <= 0n || collateralBalance < 0n) throw new Error("Debt or collateral balance is invalid");
-  if (!forcedLiquidationEnabled && (closeFactor <= 0n || closeFactor > WAD)) {
-    throw new Error("Close factor must be in (0,1e18] when forced liquidation is disabled");
+  if (closeFactor <= 0n || closeFactor > WAD) {
+    throw new Error("Close factor must be in (0,1e18]");
   }
   if (incentive < WAD || treasuryPercent < 0n || treasuryPercent > WAD) {
     throw new Error("Effective liquidation incentive or treasury percentage is invalid");
   }
-  const maxRepayRaw = forcedLiquidationEnabled ? debt : debt * closeFactor / WAD;
+  // A forced-liquidation flag is an eligibility signal, not proof that the live
+  // liquidateBorrowAllowed policy waives the close factor. Stay conservative and
+  // cap here; only an explicit same-block policy read may justify a different limit.
+  const maxRepayRaw = debt * closeFactor / WAD;
   if (maxRepayRaw === 0n) throw new Error("Maximum repay amount rounds to zero");
 
   const seizeSelector = selector("liquidateCalculateSeizeTokens(address,address,address,uint256)");
