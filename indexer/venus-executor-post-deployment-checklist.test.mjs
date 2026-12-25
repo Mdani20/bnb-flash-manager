@@ -18,7 +18,7 @@ test("checklist remains preparation-only and fail-closed", () => {
   assert.match(checklist, /does not authorize deployment/);
   assert.match(checklist, /no deployed Executor/);
   assert.match(checklist, /strictly positive net profit/);
-  assert.match(checklist, /same common pinned BNB block/);
+  assert.match(checklist, /one common pinned BNB block/);
   assert.match(checklist, /separate, explicit user approval/);
   assert.doesNotMatch(checklist, /^- \[x\]/im);
   assert.doesNotMatch(checklist, /--broadcast/);
