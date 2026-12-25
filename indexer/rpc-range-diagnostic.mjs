@@ -7,9 +7,11 @@ const RANGE_SPANS = [1, 5, 10, 100, 500, 2000];
 const hex = n => "0x" + n.toString(16);
 
 export function normalizeRpcEndpoints(env = {}) {
+  // Probe the explicitly configured NodeReal archive endpoint first.
+  // Secondary providers are fallback candidates only after NodeReal is measured.
   const values = [
-    env.BSC_ARCHIVE_RPC_URLS,
     env.BSC_ARCHIVE_RPC_URL,
+    env.BSC_ARCHIVE_RPC_URLS,
     env.PUBLICNODE_BSC_RPC_URL,
     env.BSC_RPC_URLS
   ];
