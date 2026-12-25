@@ -190,11 +190,11 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Venus flash-loan authorization is overridden only in this local fork; this is not live authorization.
     function testDec25AdaCakeCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141395331;
-        address borrower = 0x5d1124fb77c539ec92e3ef853053bbce1e98271b;
-        address vAda = 0x9a0af7fdb2065ce470d72664de73cae409da28ec;
-        address vCake = 0x86ac3974e2bd0d60825230fa6f355ff11409df5c;
-        address ada = 0x3ee2200efb3400fabb9aacf31297cbdd1d435d47;
-        address cake = 0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82;
+        address borrower = 0x5D1124FB77c539eC92E3ef853053bBcE1E98271b;
+        address vAda = 0x9A0AF7FDb2065Ce470D72664DE73cAE409dA28Ec;
+        address vCake = 0x86aC3974e2BD0d60825230fa6F355fF11409df5c;
+        address ada = 0x3EE2200Efb3400fAbB9AacF31297cBdD1d435D47;
+        address cake = 0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82;
         uint256 gasPriceScenarioWei = 50_000_000;
 
         vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
