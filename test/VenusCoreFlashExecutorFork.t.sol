@@ -239,12 +239,7 @@ contract VenusCoreFlashExecutorForkTest {
         );
         require(restrictedOk && restrictedData.length >= 32, "Liquidator restriction read unavailable");
         bool restricted = abi.decode(restrictedData, (bool));
-        if (restricted) {
-            (bool allowedOk, bytes memory allowedData) = LIQUIDATOR.staticcall(
-                abi.encodeWithSignature("allowedLiquidatorsByAccount(address,address)", borrower, address(0))
-            );
-            require(allowedOk && allowedData.length >= 32 && abi.decode(allowedData, (bool)), "borrower requires explicit Executor allowlisting");
-        }
+        require(!restricted, "borrower restriction requires allowlisting the exact project Executor");
 
         require(IVTokenCoreExecutor(vUsdt).isFlashLoanEnabled(), "vUSDT flash loan disabled");
         require(IERC20Fork(usdt).balanceOf(vUsdt) >= repayAmount, "vUSDT flash cash insufficient");
