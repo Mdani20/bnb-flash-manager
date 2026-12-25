@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { discoverHistoricalCandidates } from "./discover-historical-candidates.mjs";
+
+const A = "0x1111111111111111111111111111111111111111";
+const B = "0x2222222222222222222222222222222222222222";
+const C = "0x3333333333333333333333333333333333333333";
+const M1 = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const M2 = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+function chunk(market, candidates, complete = true) {
+  return { market, complete, candidates };
+}
+
+test("ranks historical accounts by distinct markets then completed chunk occurrences", () => {
+  const report = discoverHistoricalCandidates({
+    chainId: 56,
+    pinnedBlock: 123456,
+    markets: {
+      [M1]: { chunks: [chunk(M1, [A, B]), chunk(M1, [A, C])] },
+      [M2]: { chunks: [chunk(M2, [A, B])] }
+    }
+  }, 3);
+  assert.deepEqual(report.selectedCandidates, [A, B, C]);
+  assert.equal(report.uniqueCandidateCount, 3);
+  assert.equal(report.completeMarketCount, 2);
+  assert.equal(report.completeChunkCount, 3);
+  assert.deepEqual(report.selectedCandidateEvidence[0], {
+    address: A, distinctMarketCount: 2, completedChunkOccurrences: 3
+  });
+});
+
+test("ignores incomplete chunks, malformed addresses, zero address and mismatched market chunks", () => {
+  const report = discoverHistoricalCandidates({
+    chainId: 56,
+    pinnedBlock: 123456,
+    markets: {
+      [M1]: {
+        chunks: [
+          chunk(M1, [A]),
+          chunk(M1, [B], false),
+          chunk(M2, [C]),
+          chunk(M1, ["not-an-address", "0x0000000000000000000000000000000000000000"])
+        ]
+      }
+    }
+  });
+  assert.deepEqual(report.selectedCandidates, [A]);
+  assert.equal(report.completeChunkCount, 2);
+  assert.equal(report.uniqueCandidateCount, 1);
+});
+
+test("rejects invalid chain checkpoints and unsafe limits", () => {
+  assert.throws(() => discoverHistoricalCandidates({ chainId: 1, pinnedBlock: 10, markets: {} }), /BNB Chain/);
+  assert.throws(() => discoverHistoricalCandidates({ chainId: 56, pinnedBlock: 10, markets: {} }, 26), /between 1 and 25/);
+});
