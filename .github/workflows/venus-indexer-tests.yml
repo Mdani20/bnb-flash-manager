@@ -49,6 +49,7 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-immutable-runtime.js
           node --experimental-default-type=module --check indexer/live-verify-venus-liquidator-immutable-runtime.mjs
           node --experimental-default-type=module --check indexer/live-verify-venus-b25b-delegate-runtime.mjs
+          node --experimental-default-type=module --check indexer/collect-venus-executor-evidence.mjs
           node --experimental-default-type=module --check indexer/live-verify-venus-source-artifacts.mjs
           node --experimental-default-type=module --check indexer/venus-market-discovery.js
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
