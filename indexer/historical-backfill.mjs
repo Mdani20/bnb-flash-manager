@@ -189,8 +189,14 @@ export async function runHistoricalBackfill({
     nextMarketIndex: 0, markets: {}
   };
   if (checkpointPath) {
-    try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
+    try {
+      const checkpointText = await readFile(checkpointPath, "utf8");
+      // Older runs accidentally persisted a literal backslash-n suffix.
+      // Accept only that exact trailing artifact; all other JSON errors fail closed.
+      const normalizedCheckpointText = checkpointText.endsWith("\\\\n")
+        ? checkpointText.slice(0, -2) : checkpointText;
+      checkpoint = JSON.parse(normalizedCheckpointText);
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   if (!checkpoint || checkpoint.chainId !== 56 ||
       checkpoint.pinnedBlock !== manifest.pinnedBlock ||
