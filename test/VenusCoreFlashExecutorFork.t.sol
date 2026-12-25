@@ -341,11 +341,11 @@ contract VenusCoreFlashExecutorForkTest {
 
         address recipient = address(0xBEEF);
         uint256 recipientBefore = IERC20Fork(ada).balanceOf(recipient);
-        address[] memory bnbToAda = new address[](2);
-        bnbToAda[0] = WBNB;
-        bnbToAda[1] = ada;
-        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToAda);
-        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/ADA quote unavailable");
+        address[] memory bnbToUsdt = new address[](2);
+        bnbToUsdt[0] = WBNB;
+        bnbToUsdt[1] = ada;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
 
         bytes memory transactionCalldata =
             abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
@@ -503,7 +503,7 @@ contract VenusCoreFlashExecutorForkTest {
         path[0] = busd;
         path[1] = usdt;
         uint256[] memory liquidationQuote =
-            IV2QuoteFork(PANBUSD_V2_ROUTER).getAmountsOut(collateralUnderlying, path);
+            IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(collateralUnderlying, path);
         require(liquidationQuote.length == 2 && liquidationQuote[1] > repayAmount, "capped liquidation quote not profitable before gas");
         uint256 amountOutMin = liquidationQuote[1] * 9_900 / 10_000;
 
@@ -512,7 +512,7 @@ contract VenusCoreFlashExecutorForkTest {
         // Local-fork-only protocol authorization. Never written to BNB mainnet.
         bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
         vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
-        executor.setRouter(PANBUSD_V2_ROUTER, true);
+        executor.setRouter(PANCAKE_V2_ROUTER, true);
         executor.setTokenAllowed(usdt, true);
         executor.setTokenAllowed(busd, true);
 
@@ -522,7 +522,7 @@ contract VenusCoreFlashExecutorForkTest {
             flashLoanMarket: IVTokenCoreExecutor(vUsdt),
             collateralMarket: IVTokenCoreExecutor(vBusd),
             repayAmount: repayAmount,
-            router: PANBUSD_V2_ROUTER,
+            router: PANCAKE_V2_ROUTER,
             path: path,
             amountOutMin: amountOutMin,
             minProfit: 1,
@@ -531,10 +531,10 @@ contract VenusCoreFlashExecutorForkTest {
 
         address recipient = address(0xBEEF);
         uint256 recipientBefore = IERC20Fork(usdt).balanceOf(recipient);
-        address[] memory bnbToAda = new address[](2);
-        bnbToAda[0] = WBNB;
-        bnbToAda[1] = usdt;
-        uint256[] memory bnbQuote = IV2QuoteFork(PANBUSD_V2_ROUTER).getAmountsOut(WAD, bnbToAda);
+        address[] memory bnbToUsdt = new address[](2);
+        bnbToUsdt[0] = WBNB;
+        bnbToUsdt[1] = usdt;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
         require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
 
         bytes memory transactionCalldata =
