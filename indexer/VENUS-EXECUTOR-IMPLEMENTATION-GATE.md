@@ -259,3 +259,15 @@ Deployment commit: https://github.com/VenusProtocol/venus-protocol/commit/c88b6e
 - The `0xb25b...` verifier independently rebuilt the pinned Venus source artifact and matched compiler output, official deployed bytecode, and live runtime at block **141298187** (latest observed 141298202; 15-block confirmation offset): **24,362 bytes**, Keccak-256 `0xaab709363fa4e81c6e96677d479748d87a0b9237b0c7e99646b6527b83f36b56`; no immutable or link references.
 - This confirms exact source/runtime equivalence for that delegate at the recorded block. It does not establish a selected market's same-block configuration, custom Executor authorization, exact execution gas, or positive net profit. Overall live execution remains **BLOCKED**.
 - No deployment, transaction, authorization change, Production Worker/D1 change, or PR merge was performed.
+
+
+## 2026-12-25 — latest retry-enabled live verification (workflow #1296)
+
+- Push workflow [#1296 / 51731985256](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51731985256) completed successfully on commit `85bbb3dea5eeb8d993ef90dca2683253cef076bd`. The transient official-artifact HTTP 503 retry fix is now validated.
+- Syntax checks, unit tests, pinned deployment-artifact comparison, all configured read-only BNB checks, dedicated Liquidator immutable-linked runtime verification, and the `0xb25b...` official-source/compiler/live-runtime verifier all passed.
+- Latest per-market flash-loan audit in that run: 55 markets at block **141352554** (latest observed block **141352569**, 15-block confirmation offset): **42** verified enabled, **9** verified disabled, **3** configuration-unreadable, and **1** standalone vBNB unsupported by VIP-567. The three unreadable markets remain fail-closed; do not infer availability.
+- Dedicated Liquidator immutable-linked runtime verifier matched the pinned official artifact and live runtime at block **141352565** (latest observed **141352580**). The `0xb25b...` delegate verifier matched pinned source/compiler/artifact/live runtime at block **141352574** (latest observed **141352589**).
+- The workflow's runtime inventory explicitly states that its fingerprints do not prove source verification, project Executor authorization, liquidation eligibility, exact transaction gas, or profitability. The market audit and runtime verifiers still use separate pinned blocks; this is not yet a unified same-block execution snapshot.
+- PR-triggered checks on the same head commit also passed: Venus indexer workflow #1297 / run `51731991145` and Venus Core executor contract workflow #180 / run `51731991168`.
+- Overall execution gate remains **BLOCKED**: project Executor is undeployed; its Venus `authorizedFlashLoan` status and borrower-specific Liquidator allowlist remain unverified; no exact custom-Executor fork transaction, gas estimate, or strictly positive net profit after all costs is established.
+- No deployment, transaction signing/broadcast, authorization change, Production Worker/D1 mutation, or PR merge occurred. PR #181 remains Draft and unmerged.
