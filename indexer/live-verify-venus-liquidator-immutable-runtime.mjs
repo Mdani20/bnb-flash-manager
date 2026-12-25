@@ -54,9 +54,24 @@ const liveRuntime = await rpc("eth_getCode", [liquidator.implementation, blockTa
 if (typeof liveRuntime !== "string" || liveRuntime === "0x") throw new Error("Liquidator implementation runtime is missing");
 
 const artifactUrl = "https://raw.githubusercontent.com/VenusProtocol/venus-protocol/" + SOURCE_COMMIT + "/" + ARTIFACT_PATH;
-const artifactResponse = await fetch(artifactUrl, { signal: AbortSignal.timeout(20000) });
-if (!artifactResponse.ok) throw new Error("Could not fetch official Venus artifact: HTTP " + artifactResponse.status);
-const artifact = await artifactResponse.json();
+async function fetchOfficialArtifact(url) {
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      if (response.ok) return await response.json();
+      const error = new Error("HTTP " + response.status);
+      if (response.status < 500 && response.status !== 429) throw error;
+      lastError = error;
+    } catch (error) {
+      lastError = error;
+      if (/HTTP 4(?!29)/.test(String(error))) throw error;
+    }
+    if (attempt < 4) await sleep(Math.min(750 * 2 ** attempt, 6000));
+  }
+  throw new Error("Could not fetch official Venus artifact after 5 attempts: " + String(lastError));
+}
+const artifact = await fetchOfficialArtifact(artifactUrl);
 const metadata = JSON.parse(artifact.metadata);
 const sources = Object.fromEntries(Object.entries(metadata.sources).map(([path, source]) => {
   if (typeof source.content !== "string") throw new Error("Missing literal source content for " + path);
