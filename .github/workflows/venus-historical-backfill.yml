@@ -65,7 +65,7 @@ jobs:
 
       - name: Validate archive RPC configuration
         env:
-          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
           BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
@@ -118,7 +118,7 @@ jobs:
 
       - name: Select RPC provider using bounded historical range probes
         env:
-          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
           BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
