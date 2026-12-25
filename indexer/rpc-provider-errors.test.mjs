@@ -10,6 +10,7 @@ test("classifies EVM reverts as call outcomes rather than provider failures", ()
 test("classifies archive, quota, authorization and transport failures", () => {
   assert.equal(classifyRpcFailure("eth_call", "missing trie node"), "historical_state_unavailable");
   assert.equal(classifyRpcFailure("eth_getLogs", "RPC HTTP 429"), "rate_limited");
+  assert.equal(classifyRpcFailure("eth_getLogs", "JSON-RPC error -32005"), "rate_limited");
   assert.equal(classifyRpcFailure("eth_call", "HTTP 403 unauthorized"), "authorization");
   assert.equal(classifyRpcFailure("eth_call", "fetch failed: ECONNRESET"), "transport_transient");
 });
