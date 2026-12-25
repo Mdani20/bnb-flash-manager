@@ -96,7 +96,7 @@ const reconciled = report.results.map(item => {
   };
 });
 const deepCandidateScreens = [];
-const deepCandidateLimit = Math.max(1, Math.min(3, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 3)));
+const deepCandidateLimit = Math.max(1, Math.min(8, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 8)));
 const priority = reconciled
   .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
   .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
