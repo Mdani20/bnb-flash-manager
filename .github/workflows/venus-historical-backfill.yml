@@ -1,6 +1,14 @@
 name: Venus historical borrower backfill (read-only)
 
 on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/venus-historical-backfill.yml"
+      - "indexer/historical-backfill.mjs"
+      - "indexer/discover-market-start-blocks.mjs"
+      - "indexer/market-start-blocks.js"
   workflow_dispatch:
     inputs:
       refresh_manifest:
