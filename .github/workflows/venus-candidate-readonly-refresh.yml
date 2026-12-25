@@ -53,7 +53,7 @@ jobs:
           path: .cache/venus-historical-backfill
           key: ${{ runner.os }}-venus-candidate-discovery-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-venus-backfill-${{ github.head_ref || github.ref_name }}-
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
 
       - name: Prefer candidates discovered from completed historical chunks
         run: |
@@ -62,7 +62,7 @@ jobs:
           CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
           if [ -s "$CHECKPOINT" ]; then
             node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
-            node --input-type=module <<'NODE'
+            node --input-type=module -e '
             import { appendFileSync, readFileSync } from "node:fs";
             const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
             if (report.chainId !== 56 || !Array.isArray(report.selectedCandidates)) {
@@ -70,14 +70,14 @@ jobs:
             }
             if (report.selectedCandidates.length > 0) {
               appendFileSync(process.env.GITHUB_ENV,
-                "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
+                "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\\n");
               process.stdout.write("Using " + report.selectedCandidates.length +
                 " event-derived accounts from " + report.completeChunkCount +
-                " completed chunks across " + report.completeMarketCount + " markets.\n");
+                " completed chunks across " + report.completeMarketCount + " markets.\\n");
             } else {
-              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\n");
+              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\\n");
             }
-            NODE
+            '
           else
             echo "No restored historical checkpoint; retaining the bounded fallback candidate list."
           fi
