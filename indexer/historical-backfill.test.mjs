@@ -18,9 +18,11 @@ const transferLog = (blockNumber = "0x2") => ({
 const market = { address, symbol: "vTEST", deploymentBlock: 2 };
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
-  assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /chainId=56/);
-  assert.throws(() => validateManifest({ chainId: 56, markets: [market, market] }), /Duplicate/);
-  assert.deepEqual(validateManifest({ chainId: 56, markets: [market] }), [market]);
+  assert.throws(() => validateManifest({ chainId: 1, markets: [market] }), /verified.*chainId=56/);
+  const manifest = { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] };
+  assert.throws(() => validateManifest({ ...manifest, markets: [market, market] }), /Duplicate/);
+  assert.throws(() => validateManifest({ ...manifest, markets: [{ ...market, deploymentBlock: 6 }] }), /deploymentBlock/);
+  assert.deepEqual(validateManifest(manifest), [market]);
 });
 
 test("deployment boundary is verified by historical code at block-1 and deployment block", async () => {
@@ -65,6 +67,14 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
   await assert.rejects(() => scanMarketRange(async () => { throw new Error("HTTP 429 rate limit exceeded"); }, market, 2, 3), /429/);
 });
 
+test("backfill refuses a safe block beyond the verified manifest pin", async () => {
+  await assert.rejects(() => runHistoricalBackfill({
+    rpc: async () => "0x",
+    manifest: { status: "verified", chainId: 56, pinnedBlock: 4, markets: [market] },
+    safeBlock: 5
+  }), /at or below the manifest pinnedBlock/);
+});
+
 test("backfill checkpoints only completed chunks and reports exact per-market coverage", async () => {
   const directory = await mkdtemp(join(tmpdir(), "venus-backfill-"));
   const checkpointPath = join(directory, "checkpoint.json");
@@ -75,7 +85,7 @@ test("backfill checkpoints only completed chunks and reports exact per-market co
       throw new Error("unexpected method " + method);
     };
     const report = await runHistoricalBackfill({
-      rpc, manifest: { chainId: 56, markets: [market] },
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
     });
     assert.equal(report.coverageComplete, true);
@@ -105,13 +115,13 @@ test("resumed backfill preserves candidates from already-checkpointed chunks", a
       throw new Error("unexpected method " + method);
     };
     await assert.rejects(() => runHistoricalBackfill({
-      rpc: firstRpc, manifest: { chainId: 56, markets: [market] },
+      rpc: firstRpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
     }), /temporary RPC failure/);
 
     failSecondChunk = false;
     const resumed = await runHistoricalBackfill({
-      rpc: firstRpc, manifest: { chainId: 56, markets: [market] },
+      rpc: firstRpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
     });
     assert.equal(resumed.coverageComplete, true);
@@ -134,11 +144,11 @@ test("checkpoint refuses a changed deployment manifest", async () => {
       throw new Error("unexpected method " + method);
     };
     await runHistoricalBackfill({
-      rpc, manifest: { chainId: 56, markets: [market] },
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 3
     });
     await assert.rejects(() => runHistoricalBackfill({
-      rpc, manifest: { chainId: 56, markets: [{ ...market, deploymentBlock: 3 }] },
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [{ ...market, deploymentBlock: 3 }] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
     }), /manifest fingerprint does not match/);
   } finally {
