@@ -197,7 +197,7 @@ export async function runHistoricalBackfill({
       savedChunks = saved.chunks;
       let expectedFrom = market.deploymentBlock;
       for (const chunk of savedChunks) {
-        if (!chunk || chunk.complete !== true || chunk.fromBlock !== expectedFrom ||
+        if (!chunk || chunk.market !== market.address || chunk.complete !== true || chunk.fromBlock !== expectedFrom ||
             !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
             chunk.toBlock > safeBlock || chunk.toBlock > manifest.pinnedBlock ||
             !Array.isArray(chunk.candidates) ||
@@ -286,8 +286,10 @@ async function main() {
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
   const chunkBlocks = Number(value("--chunk-blocks") || 2000);
+  const maxRpcRequests = Number(value("--max-rpc-requests") || 500);
+  const maxChunksPerRun = Number(value("--max-chunks-per-run") || 10);
   const rpcUrl = process.env.BSC_RPC_URL;
-  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000]");
+  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
   const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
@@ -304,7 +306,7 @@ async function main() {
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
   // Never claim event coverage beyond the block at which the market set was discovered.
   safeBlock = Math.min(safeBlock, manifest.pinnedBlock);
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, maxRpcRequests, maxChunksPerRun });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
