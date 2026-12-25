@@ -129,6 +129,34 @@ test("HTTP 413 for a single block remains a hard error", async () => {
   );
 });
 
+test("resumes legacy checkpoint files with the old literal backslash-n suffix", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-legacy-checkpoint-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  try {
+    const options = {
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 3, markets: [market] },
+      checkpointPath, chunkBlocks: 1, safeBlock: 3, maxRpcRequests: 20, maxChunksPerRun: 1
+    };
+    const first = await runHistoricalBackfill(options);
+    assert.equal(first.completedChunksThisRun, 1);
+    await appendFile(checkpointPath, "\\\\n");
+    const resumed = await runHistoricalBackfill(options);
+    assert.equal(resumed.completedChunksThisRun, 1);
+    assert.equal(resumed.coverageComplete, true);
+    assert.equal(resumed.markets[0].chunks.length, 2);
+    const normalized = await readFile(checkpointPath, "utf8");
+    assert.doesNotMatch(normalized, /\\\\n$/);
+    JSON.parse(normalized);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("backfill refuses a safe block beyond the verified manifest pin", async () => {
   await assert.rejects(() => runHistoricalBackfill({
     rpc: async () => "0x",
