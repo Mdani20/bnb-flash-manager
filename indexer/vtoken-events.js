@@ -12,9 +12,9 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const WORD = /^[0-9a-fA-F]{64}$/;
 const TOPIC = /^0x[0-9a-fA-F]{64}$/;
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
-// Mint(address,uint256,uint256) and Redeem(address,uint256,uint256) each encode 3 words.
+// Venus Core Mint and Redeem include four non-indexed words (including totalSupply/totalRedeem).
 // Borrow encodes 4 words; RepayBorrow encodes 5.
-const EVENT_WORDS = Object.freeze({ Mint: 3, Redeem: 3, Borrow: 4, RepayBorrow: 5, Transfer: 1 });
+const EVENT_WORDS = Object.freeze({ Mint: 4, Redeem: 4, Borrow: 4, RepayBorrow: 5, Transfer: 1 });
 
 export function decodeVTokenEventAccount(log, eventName) {
   if (!EVENT_WORDS[eventName] || typeof log?.data !== "string" || !log.data.startsWith("0x")) return null;
