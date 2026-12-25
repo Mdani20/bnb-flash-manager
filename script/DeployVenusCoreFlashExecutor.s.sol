@@ -4,7 +4,7 @@ import {VenusCoreFlashExecutor} from "../contracts/VenusCoreFlashExecutor.sol";
 interface VmDeployVenusExecutor {
  function envAddress(string calldata name) external returns (address);
  function envBool(string calldata name) external returns (bool);
- function startBroadcast() external;
+ function startBroadcast(address signer) external;
  function stopBroadcast() external;
 }
 interface ILiquidatorDeployCheck { function comptroller() external view returns (address); }
@@ -21,7 +21,9 @@ contract DeployVenusCoreFlashExecutor {
   require(liquidator != address(0) && liquidator.code.length != 0, "invalid Liquidator");
   require(expectedDeployer != address(0), "missing expected deployer");
   require(ILiquidatorDeployCheck(liquidator).comptroller() == unitroller, "Liquidator/Unitroller mismatch");
-  vm.startBroadcast();
+  // Pin the broadcast sender to the address whose ownership is expected.
+  // This avoids relying on Foundry's ambient default signer selection.
+  vm.startBroadcast(expectedDeployer);
   executor = new VenusCoreFlashExecutor(unitroller, liquidator);
   vm.stopBroadcast();
   require(executor.owner() == expectedDeployer, "deployer is not executor owner");
