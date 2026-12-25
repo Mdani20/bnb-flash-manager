@@ -16,7 +16,7 @@ const transferLog = (blockNumber = "0x2") => ({
   data: "0x" + word("9"), transactionHash: tx, blockNumber, logIndex: "0x0"
 });
 const eventLog = (eventName, blockNumber = "0x2") => {
-  const count = { Mint: 3, Redeem: 3, Borrow: 4, RepayBorrow: 5 }[eventName];
+  const count = { Mint: 4, Redeem: 4, Borrow: 4, RepayBorrow: 5 }[eventName];
   const words = Array.from({ length: count }, () => word("1"));
   words[eventName === "RepayBorrow" ? 1 : 0] = word(to);
   return {
