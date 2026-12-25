@@ -204,12 +204,12 @@ contract VenusCoreFlashExecutorForkTest {
         // Match the accrual behavior before checking the live debt and seize amount.
         (bool accrueDebtOk, bytes memory accrueDebtData) =
             vAda.call(abi.encodeWithSignature("accrueInterest()"));
-        require(accrueDebtOk && accrueDebtData.length >= 32, "vUSDT accrual failed");
-        require(abi.decode(accrueDebtData, (uint256)) == 0, "vUSDT accrual error");
+        require(accrueDebtOk && accrueDebtData.length >= 32, "vADA accrual failed");
+        require(abi.decode(accrueDebtData, (uint256)) == 0, "vADA accrual error");
         (bool accrueCollateralOk, bytes memory accrueCollateralData) =
             vCake.call(abi.encodeWithSignature("accrueInterest()"));
-        require(accrueCollateralOk && accrueCollateralData.length >= 32, "vBUSD accrual failed");
-        require(abi.decode(accrueCollateralData, (uint256)) == 0, "vBUSD accrual error");
+        require(accrueCollateralOk && accrueCollateralData.length >= 32, "vCAKE accrual failed");
+        require(abi.decode(accrueCollateralData, (uint256)) == 0, "vCAKE accrual error");
 
         uint256 freshDebt = IVTokenCoreExecutor(vAda).borrowBalanceCurrent(borrower);
         require(freshDebt == 682388897455244610, "candidate debt changed from pinned scan");
@@ -221,14 +221,14 @@ contract VenusCoreFlashExecutorForkTest {
         require(repayAmount > 0 && repayAmount < freshDebt, "expected live close-factor cap not found");
 
         // Venus' actual liquidation policy is authoritative: the full-debt request is
-        // rejected even though the forced-liquidation storage flag is set.
+        // rejected by the close-factor rule; the capped request must pass.
         (bool fullPolicyOk, bytes memory fullPolicyData) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
                 "liquidateBorrowAllowed(address,address,address,address,uint256)",
                 vAda, vCake, LIQUIDATOR, borrower, freshDebt
             )
         );
-        require(fullPolicyOk && fullPolicyData.length >= 32, "full-repay policy read unavailable");
+        require(fullPolicyOk && fullPolicyData.length >= 32, "full-debt policy read unavailable");
         uint256 fullPolicyError = abi.decode(fullPolicyData, (uint256));
         (bool cappedPolicyOk, bytes memory cappedPolicyData) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
@@ -306,8 +306,8 @@ contract VenusCoreFlashExecutorForkTest {
         bool restricted = abi.decode(restrictedData, (bool));
         require(!restricted, "borrower restriction requires allowlisting the exact project Executor");
 
-        require(IVTokenCoreExecutor(vAda).isFlashLoanEnabled(), "vUSDT flash loan disabled");
-        require(IERC20Fork(ada).balanceOf(vAda) >= repayAmount, "vUSDT flash cash insufficient");
+        require(IVTokenCoreExecutor(vAda).isFlashLoanEnabled(), "vADA flash loan disabled");
+        require(IERC20Fork(ada).balanceOf(vAda) >= repayAmount, "vADA flash cash insufficient");
 
         address[] memory path = new address[](2);
         path[0] = cake;
@@ -341,11 +341,11 @@ contract VenusCoreFlashExecutorForkTest {
 
         address recipient = address(0xBEEF);
         uint256 recipientBefore = IERC20Fork(ada).balanceOf(recipient);
-        address[] memory bnbToUsdt = new address[](2);
-        bnbToUsdt[0] = WBNB;
-        bnbToUsdt[1] = ada;
-        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
-        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
+        address[] memory bnbToAda = new address[](2);
+        bnbToAda[0] = WBNB;
+        bnbToAda[1] = ada;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToAda);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/ADA quote unavailable");
 
         bytes memory transactionCalldata =
             abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
