@@ -295,10 +295,13 @@ contract VenusCoreFlashExecutorForkTest {
         uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
         require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT quote unavailable");
 
+        bytes memory transactionCalldata =
+            abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
         vm.txGasPrice(gasPriceScenarioWei);
         uint256 gasBefore = gasleft();
-        executor.flashLiquidate(params);
-        uint256 gasUsedUpperBound = gasBefore - gasleft() + 21_000;
+        (bool executionOk, ) = address(executor).call(transactionCalldata);
+        require(executionOk, "executor flashLiquidate reverted on pinned fork");
+        uint256 gasUsedUpperBound = gasBefore - gasleft() + _calldataIntrinsicGas(transactionCalldata);
 
         uint256 realizedProfit = IERC20Fork(usdt).balanceOf(recipient) - recipientBefore;
         require(realizedProfit > 0, "fork liquidation completed without positive token proceeds");
@@ -319,7 +322,6 @@ contract VenusCoreFlashExecutorForkTest {
             netProfitRaw,
             breakEvenGasPriceWei
         );
-        emit CandidateSizing(repayAmount, borrowerCollateral, seizeTokens, seizeTokens, repayAmount);
         // This is a measurement test, not a profitability assertion. The emitted net value
         // is the decision metric; no live opportunity is promoted by a passing test.
     }
@@ -435,6 +437,13 @@ contract VenusCoreFlashExecutorForkTest {
         );
         require(ok && result.length >= 64, "VENUS_SEIZE_QUOTE_UNAVAILABLE_AT_PINNED_BLOCK");
         return abi.decode(result, (uint256, uint256));
+    }
+
+    function _calldataIntrinsicGas(bytes memory data) private pure returns (uint256 gasCost) {
+        gasCost = 21_000;
+        for (uint256 i; i < data.length; ++i) {
+            gasCost += data[i] == 0 ? 4 : 16;
+        }
     }
 
     function _ceilDiv(uint256 numerator, uint256 denominator) private pure returns (uint256) {
