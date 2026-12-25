@@ -222,7 +222,11 @@ export async function runHistoricalBackfill({
 
   const reports = [];
   let stoppedReason = null;
-  for (const market of markets) {
+  const baseChunksPerMarket = Math.floor(maxChunksPerRun / markets.length);
+  const extraMarketChunks = maxChunksPerRun % markets.length;
+  for (let marketIndex = 0; marketIndex < markets.length; marketIndex++) {
+    const market = markets[marketIndex];
+    const marketChunkLimit = baseChunksPerMarket + (marketIndex < extraMarketChunks ? 1 : 0);
     const saved = checkpoint.markets[market.address];
     let cursor = market.deploymentBlock - 1;
     let savedChunks = [];
@@ -279,7 +283,8 @@ export async function runHistoricalBackfill({
         else throw error;
       }
     }
-    while (!stoppedReason && cursor < safeBlock) {
+    let completedChunksForMarket = 0;
+    while (!stoppedReason && cursor < safeBlock && completedChunksForMarket < marketChunkLimit) {
       if (completedChunksThisRun >= maxChunksPerRun) {
         stoppedReason = "chunk_budget";
         break;
@@ -300,6 +305,7 @@ export async function runHistoricalBackfill({
       marketReport.chunks.push(chunk);
       cursor = to;
       completedChunksThisRun++;
+      completedChunksForMarket++;
       checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
       marketReport.indexedThrough = cursor;
       if (checkpointPath) {
@@ -319,6 +325,7 @@ export async function runHistoricalBackfill({
     }
   }
   const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
+  if (!coverageComplete && !stoppedReason && completedChunksThisRun >= maxChunksPerRun) stoppedReason = "chunk_budget";
   return {
     chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
     stoppedReason, rpcRequests, preflightRpcRequests: initialRpcRequests,
