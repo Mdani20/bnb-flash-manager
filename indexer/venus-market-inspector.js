@@ -216,7 +216,6 @@ export async function inspectVenusCoreMarkets({
         catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
       };
       flashLoanMarkets[market]={
-        symbol:marketSymbol,
         enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
         feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
         protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
