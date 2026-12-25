@@ -230,10 +230,28 @@ contract VenusCoreFlashExecutorForkTest {
         require(seizeError == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral, "seize exceeds borrower collateral");
 
         // Confirm this candidate's force-liquidation flag and Liquidator account restriction.
-        (bool forceOk, bytes memory forceData) = vUsdt.staticcall(
-            abi.encodeWithSignature("forcedLiquidationEnabled()")
+        bytes32 marketForcedSlot = keccak256(abi.encode(vBusd, uint256(45)));
+        bytes32 userForcedBase = keccak256(abi.encode(borrower, uint256(50)));
+        bytes32 userForcedSlot = keccak256(abi.encode(vBusd, userForcedBase));
+        bool marketForced = uint256(vm.load(UNITROLLER, marketForcedSlot)) != 0;
+        bool userForced = uint256(vm.load(UNITROLLER, userForcedSlot)) != 0;
+        require(marketForced || userForced, "forced liquidation is not enabled for collateral market/borrower");
+
+        (bool liquidationPauseOk, bytes memory liquidationPauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vUsdt, uint8(5))
         );
-        require(forceOk && forceData.length >= 32 && abi.decode(forceData, (bool)), "forced liquidation is not enabled");
+        require(liquidationPauseOk && liquidationPauseData.length >= 32, "liquidation pause read unavailable");
+        require(!abi.decode(liquidationPauseData, (bool)), "borrow market liquidation paused");
+        (bool seizePauseOk, bytes memory seizePauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vBusd, uint8(4))
+        );
+        require(seizePauseOk && seizePauseData.length >= 32, "seize pause read unavailable");
+        require(!abi.decode(seizePauseData, (bool)), "collateral seize paused");
+        (bool redeemPauseOk, bytes memory redeemPauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vBusd, uint8(1))
+        );
+        require(redeemPauseOk && redeemPauseData.length >= 32, "redeem pause read unavailable");
+        require(!abi.decode(redeemPauseData, (bool)), "collateral redeem paused");
         (bool restrictedOk, bytes memory restrictedData) = LIQUIDATOR.staticcall(
             abi.encodeWithSignature("liquidationRestricted(address)", borrower)
         );
