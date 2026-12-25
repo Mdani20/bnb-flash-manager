@@ -193,7 +193,7 @@ export async function runHistoricalBackfill({
       const checkpointText = await readFile(checkpointPath, "utf8");
       // Older runs accidentally persisted a literal backslash-n suffix.
       // Accept only that exact trailing artifact; all other JSON errors fail closed.
-      const normalizedCheckpointText = checkpointText.endsWith("\\\\n")
+      const normalizedCheckpointText = checkpointText.endsWith("\\n")
         ? checkpointText.slice(0, -2) : checkpointText;
       checkpoint = JSON.parse(normalizedCheckpointText);
     } catch (error) { if (error.code !== "ENOENT") throw error; }
