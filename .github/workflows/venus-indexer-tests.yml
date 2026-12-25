@@ -6,6 +6,7 @@ on:
     paths:
       - "indexer/**"
       - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
+      - "docs/VENUS_EXECUTOR_EVIDENCE_CONTRACT.md"
       - ".github/workflows/venus-indexer-tests.yml"
   push:
     branches:
@@ -15,6 +16,7 @@ on:
     paths:
       - "indexer/**"
       - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
+      - "docs/VENUS_EXECUTOR_EVIDENCE_CONTRACT.md"
       - ".github/workflows/venus-indexer-tests.yml"
 
 jobs:
