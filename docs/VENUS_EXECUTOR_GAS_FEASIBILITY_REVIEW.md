@@ -48,3 +48,32 @@ Before spending more RPC/fork budget on these same small-margin accounts:
 4. Require a complete pinned-block fork execution and positive net profit after all costs before any opportunity is called actionable.
 
 This is an engineering analysis only. It makes no contract, authorization, configuration, deployment, transaction, Production Worker, or D1 changes.
+
+## Pinned USDT/BUSD trace profile — block 141401792
+
+The subsequent full fork run for the same borrower and pair completed technically at block **141401792**. The trace reports:
+
+- Executor entrypoint `flashLiquidate`: **2,311,865 gas**.
+- Calldata intrinsic allowance added by the test: **27,570 gas**.
+- Measured upper bound: **2,339,435 gas**.
+- Venus Liquidator `liquidateBorrow`: **1,357,864 gas** (about **58.0%** of the measured upper bound).
+- Callback `executeOperation`: **1,698,893 gas inclusive of its nested liquidation, redeem and swap calls**.
+- vBUSD `redeem`: **80,321 gas** (about **3.4%**).
+- Pancake V2 `swapExactTokensForTokens`: **87,041 gas** (about **3.7%**).
+
+The callback figure is a parent-call total and must not be added to its nested calls. The three stage values above are trace call costs, not independent transaction receipts; nested accounting overlaps. The largest identifiable single stage is the Venus Liquidator path, not the Pancake swap.
+
+Economics at the same pinned block:
+- Realized profit before gas: **0.0056285345 USDT**.
+- Gas cost at the 0.05 gwei scenario: **0.0549005411 USDT**.
+- 20% gas reserve: **0.0658806493 USDT**.
+- Net after reserve: **0 USDT** (negative economics, represented as zero by the test's floor).
+- Break-even gas price: about **0.005126 gwei**.
+
+## What this profile changes
+
+It narrows the optimization target: first inspect the Venus Liquidator / Comptroller / vToken internal trace for repeated oracle, market and policy work. The redeem and one-hop swap are comparatively small contributors, so replacing Pancake V2 or shaving a few thousand gas from Solidity checks cannot close the current gap.
+
+No optimization is approved yet. Do not remove protocol checks, debt-delta verification, callback protections, collateral accounting, repayment checks or profit-transfer invariants. A candidate optimization must be isolated, compared against this same pinned fork, and rejected unless the full path remains correct and the net-profit gate passes.
+
+This trace is from a disposable local fork. It does not represent a mainnet transaction, live gas receipt, deployed Executor, Venus authorization, or a realized payout.
