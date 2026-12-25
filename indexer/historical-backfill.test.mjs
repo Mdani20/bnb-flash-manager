@@ -288,11 +288,10 @@ test("chunk budget is distributed fairly across markets before any market advanc
   assert.deepEqual(report.markets.map(item => item.chunks.length), [1, 1]);
 });
 
-test("reports when equal per-market quotas leave part of the chunk budget unused", async () => {
-  const secondAddress = "0x5555555555555555555555555555555555555555";
+test("round-robin scheduler consumes the full chunk budget without starving later markets", async () => {
   const markets = [
     market,
-    { address: secondAddress, symbol: "vTHIRD", deploymentBlock: 2 },
+    { address: "0x5555555555555555555555555555555555555555", symbol: "vTHIRD", deploymentBlock: 2 },
     { address: "0x6666666666666666666666666666666666666666", symbol: "vFOURTH", deploymentBlock: 2 }
   ];
   const rpc = async (method, params) => {
@@ -301,15 +300,54 @@ test("reports when equal per-market quotas leave part of the chunk budget unused
     throw new Error("unexpected method " + method);
   };
   const report = await runHistoricalBackfill({
-    rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets },
+    rpc, manifest: { status: "verified", chainId: 56, marketsDiscovered: 3, pinnedBlock: 5, markets },
     chunkBlocks: 1, safeBlock: 5, maxRpcRequests: 30, maxChunksPerRun: 5
   });
   assert.equal(report.coverageComplete, false);
-  assert.equal(report.stoppedReason, "market_chunk_quota");
-  assert.equal(report.marketChunkQuota, 1);
-  assert.equal(report.scheduledChunkCapacity, 3);
-  assert.equal(report.unusedChunkBudget, 2);
-  assert.equal(report.completedChunksThisRun, 3);
+  assert.equal(report.stoppedReason, "chunk_budget");
+  assert.equal(report.scheduler, "round_robin");
+  assert.equal(report.scheduledChunkCapacity, 5);
+  assert.equal(report.unusedChunkBudget, 0);
+  assert.equal(report.completedChunksThisRun, 5);
+  assert.deepEqual(report.markets.map(item => item.chunks.length), [2, 2, 1]);
+  assert.equal(report.nextMarketIndex, 2);
+});
+
+test("10-chunk runs rotate across a 55-market manifest instead of assigning zero chunks", async () => {
+  const markets = Array.from({ length: 55 }, (_, index) => ({
+    address: "0x" + (index + 1).toString(16).padStart(40, "0"),
+    symbol: "v" + index, deploymentBlock: 2
+  }));
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-55-markets-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  try {
+    const manifest = { status: "verified", chainId: 56, marketsDiscovered: 55, pinnedBlock: 3, markets };
+    const first = await runHistoricalBackfill({
+      rpc, manifest, checkpointPath, chunkBlocks: 1, safeBlock: 3,
+      maxRpcRequests: 500, maxChunksPerRun: 10
+    });
+    assert.equal(first.completedChunksThisRun, 10);
+    assert.equal(first.scheduler, "round_robin");
+    assert.equal(first.markets.filter(item => item.chunks.length === 1).length, 10);
+    assert.equal(first.markets.filter(item => item.chunks.length === 0).length, 45);
+    assert.equal(first.nextMarketIndex, 10);
+
+    const second = await runHistoricalBackfill({
+      rpc, manifest, checkpointPath, chunkBlocks: 1, safeBlock: 3,
+      maxRpcRequests: 500, maxChunksPerRun: 10
+    });
+    assert.equal(second.completedChunksThisRun, 10);
+    assert.equal(second.markets.filter(item => item.chunks.length === 1).length, 20);
+    assert.equal(second.markets.filter(item => item.chunks.length === 0).length, 35);
+    assert.equal(second.nextMarketIndex, 20);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("chunk budget produces an explicitly incomplete resumable report", async () => {
