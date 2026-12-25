@@ -250,3 +250,12 @@ Deployment commit: https://github.com/VenusProtocol/venus-protocol/commit/c88b6e
 - Same-run runtime inventory at block **141297986** again resolved the active BNB Core flash-loan selector `0x5544ed9c` to `0xac54a4d148690b7fda22b1d29c4439acbf668fb2` and the borrower-aware liquidation selector `0x0ef332ca` to `0x935905a58e91a406eead60cd9aabc7a64edae264`. Runtime fingerprints again showed `0xcdfea...`, `0xb25b...`, `0xf9f...`, `0xa438...`, and `0x33d17...` as the five delegate generations currently observed.
 - Dedicated Liquidator immutable-linked runtime verification and dedicated `0xb25b...` source/compiler/artifact/live-runtime verification both passed again. This repeat reduces the risk of relying on a stale single snapshot but still does not make all component observations a single-block execution snapshot.
 - No candidate was promoted to executable: custom Executor deployment and Venus authorization remain unverified; no exact custom-Executor transaction gas/simulation or positive net profit was established.
+
+
+## 2026-12-25 — latest repeat verification (workflow #1292)
+
+- Push workflow [#51679913308](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51679913308) completed successfully on commit `d580c4d07fb718f0e7ee01b1b724ae66c06499bc`.
+- Syntax checks passed; **212/212** Indexer tests passed; pinned artifact comparison passed; all configured live read-only BNB checks passed; the dedicated Liquidator immutable-linked verifier and `0xb25b...` official-source/compiler/live-runtime verifier both passed.
+- The `0xb25b...` verifier independently rebuilt the pinned Venus source artifact and matched compiler output, official deployed bytecode, and live runtime at block **141298187** (latest observed 141298202; 15-block confirmation offset): **24,362 bytes**, Keccak-256 `0xaab709363fa4e81c6e96677d479748d87a0b9237b0c7e99646b6527b83f36b56`; no immutable or link references.
+- This confirms exact source/runtime equivalence for that delegate at the recorded block. It does not establish a selected market's same-block configuration, custom Executor authorization, exact execution gas, or positive net profit. Overall live execution remains **BLOCKED**.
+- No deployment, transaction, authorization change, Production Worker/D1 change, or PR merge was performed.
