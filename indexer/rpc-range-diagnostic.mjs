@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { EVENT_TOPICS } from "./vtoken-events.js";
 import { terminalProviderStopReason } from "./rpc-provider-errors.mjs";
 
-const RANGE_SPANS = [1, 5, 10, 100, 500, 2000];
+const RANGE_SPANS = [1, 5, 10, 100, 500, 2000, 10000, 50000];
 const hex = n => "0x" + n.toString(16);
 
 export function normalizeRpcEndpoints(env = {}) {
