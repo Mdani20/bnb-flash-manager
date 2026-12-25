@@ -90,3 +90,26 @@ Do not deploy until every applicable item is independently evidenced and reviewe
 - No positive net-profit result from an exact deployed-Executor fork simulation has been established.
 
 **Decision: NO-GO.** This PR may remain a Draft implementation artifact. Do not run the deployment script, do not add authorization/configuration, do not merge, and do not broadcast until all gates pass and the user separately approves the specific action.
+
+
+## 2026-12-25 pinned-fork result — historical candidate fails net-profit gate
+
+Latest PR-head validation:
+- Contract workflow [#51754232071](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51754232071): successful compile and mock-based Executor tests.
+- Fork workflow [#51754232085](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51754232085): **3/3 tests passed**.
+- Indexer workflow #51754232150: successful.
+
+The fork suite confirms the stale Dec-24 fixed-repay candidate fails closed against the refreshed Venus close-factor cap. The historical best-candidate simulation also completes its local fork execution path, but explicitly fails the net-profit acceptance condition:
+- Pinned historical simulation block: **139735702**.
+- Realized profit before gas: **5,361,475,780,018,207 raw debt-token units**.
+- Gas-cost estimate: **239,747,242,452,845,413 raw debt-token units**.
+- Gas reserve: **287,696,690,943,414,496 raw debt-token units**.
+- Assumed gas price: **100,000,000 wei**.
+- Calculated break-even gas price: **2,236,303 wei**.
+- Evaluated net profit after reserve: **0**; the test asserts this zero-net outcome.
+
+At the tested gas price, estimated gas cost is approximately **44.7×** the pre-gas profit. This is a technical path test and a negative economic result, not a profitable opportunity or a live deployment verification. The Executor instance is created within the disposable fork test; it is not a deployed project Executor, and the test does not establish live Venus authorization for a persistent project address.
+
+Next required work is candidate discovery and exact same-block re-evaluation with materially better economics, followed by a fresh full fork trace and strictly positive net profit after gas, premium, swap fees, slippage and reserve. Do not lower gas assumptions merely to make the candidate pass.
+
+No deployment, authorization/configuration change, signing/broadcast, Production Worker/D1 mutation, or merge occurred. PR #181 remains Draft and the deployment decision remains **NO-GO**.
