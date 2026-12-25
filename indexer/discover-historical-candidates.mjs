@@ -74,12 +74,12 @@ async function main() {
   const checkpointPath = process.argv[2] || ".cache/venus-historical-backfill/checkpoint.json";
   const limit = Number(process.argv[3] || 25);
   const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
-  process.stdout.write(JSON.stringify(discoverHistoricalCandidates(checkpoint, limit), null, 2) + "\\n");
+  process.stdout.write(JSON.stringify(discoverHistoricalCandidates(checkpoint, limit), null, 2) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
   main().catch(error => {
-    process.stderr.write(String(error?.stack || error) + "\\n");
+    process.stderr.write(String(error?.stack || error) + "\n");
     process.exitCode = 1;
   });
 }
