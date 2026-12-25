@@ -15,6 +15,15 @@ const transferLog = (blockNumber = "0x2") => ({
   address, topics: [EVENT_TOPICS.Transfer, "0x" + word(from), "0x" + word(to)],
   data: "0x" + word("9"), transactionHash: tx, blockNumber, logIndex: "0x0"
 });
+const eventLog = (eventName, blockNumber = "0x2") => {
+  const count = { Mint: 3, Redeem: 3, Borrow: 4, RepayBorrow: 5 }[eventName];
+  const words = Array.from({ length: count }, () => word("1"));
+  words[eventName === "RepayBorrow" ? 1 : 0] = word(to);
+  return {
+    address, topics: [EVENT_TOPICS[eventName]], data: "0x" + words.join(""),
+    transactionHash: tx, blockNumber, logIndex: "0x0"
+  };
+};
 const market = { address, symbol: "vTEST", deploymentBlock: 2 };
 
 test("manifest requires BNB chain, unique valid addresses and deployment blocks", () => {
@@ -47,6 +56,15 @@ test("market range validates logs and deduplicates participants", async () => {
   assert.equal(result.logs, 1);
   assert.equal(result.uniqueCandidates, 2);
   assert.deepEqual(result.candidates, [from, to]);
+});
+
+test("Mint, Redeem, Borrow and RepayBorrow decode their exact ABI data lengths", async () => {
+  for (const eventName of ["Mint", "Redeem", "Borrow", "RepayBorrow"]) {
+    const result = await scanMarketRange(async () => [eventLog(eventName)], market, 2, 2);
+    assert.equal(result.complete, true, eventName);
+    assert.equal(result.logs, 1, eventName);
+    assert.deepEqual(result.candidates, [to], eventName);
+  }
 });
 
 test("adaptive range splitting is used for result-size errors, not rate limits", async () => {
@@ -187,6 +205,23 @@ test("RPC budget stops only between completed chunks and resumes safely", async 
   }
 });
 
+test("RPC budget includes CLI preflight requests in the total cap", async () => {
+  const report = await runHistoricalBackfill({
+    rpc: async (method, params) => {
+      if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+      if (method === "eth_getLogs") return [];
+      throw new Error("unexpected method " + method);
+    },
+    manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+    safeBlock: 5, maxRpcRequests: 3, maxChunksPerRun: 10, initialRpcRequests: 2
+  });
+  assert.equal(report.coverageComplete, false);
+  assert.equal(report.stoppedReason, "rpc_request_budget");
+  assert.equal(report.preflightRpcRequests, 2);
+  assert.equal(report.backfillRpcRequests, 1);
+  assert.equal(report.rpcRequests, 3);
+});
+
 test("chunk budget produces an explicitly incomplete resumable report", async () => {
   const rpc = async (method, params) => {
     if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
@@ -224,6 +259,31 @@ test("checkpoint rejects chunks beyond the current safe block or pinned block", 
       rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
     }), /out of bounds/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("checkpoint rejects changed chunk contents through its integrity hash", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-integrity-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  try {
+    await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 3
+    });
+    const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
+    checkpoint.markets[address].chunks[0].logs += 1;
+    await (await import("node:fs/promises")).writeFile(checkpointPath, JSON.stringify(checkpoint));
+    await assert.rejects(() => runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
+      checkpointPath, chunkBlocks: 2, safeBlock: 5
+    }), /checkpoint chunk history is incomplete, out of bounds, or malformed/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
