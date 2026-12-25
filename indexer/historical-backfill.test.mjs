@@ -141,7 +141,9 @@ test("single-block HTTP 413 splits the OR-topic filter before failing closed", a
   assert.equal(result.topicSplits, 4);
   assert.equal(result.rpcLogRequests, 9);
   assert.equal(calls.length, 9);
-  assert.ok(calls.every(topics => topics.length === 1));
+  assert.equal(calls[0].length, Object.keys(EVENT_TOPICS).length);
+  assert.equal(calls.filter(topics => topics.length === 1).length, Object.keys(EVENT_TOPICS).length);
+  assert.deepEqual(calls.filter(topics => topics.length === 1).flat().sort(), Object.values(EVENT_TOPICS).sort());
 });
 
 test("resumes legacy checkpoint files with the old literal backslash-n suffix", async () => {
