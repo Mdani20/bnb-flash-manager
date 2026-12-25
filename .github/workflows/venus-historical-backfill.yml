@@ -135,6 +135,11 @@ jobs:
           MAX_CHUNKS_PER_RUN: ${{ inputs.max_chunks_per_run }}
         run: |
           set -euo pipefail
+          SELECTED_CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-0}"
+          if ! [[ "$SELECTED_CHUNK_BLOCKS" =~ ^[0-9]+$ ]] || [ "$SELECTED_CHUNK_BLOCKS" -lt 2000 ]; then
+            echo "::error::Backfill paused: no configured provider passed the 2,000-block historical log-range probe. Diagnostic evidence is retained; checkpoint is not reset."
+            exit 1
+          fi
           if [ -z "${BSC_RPC_URL:-}" ]; then
             BSC_RPC_URL="${BSC_ARCHIVE_RPC_URLS%%,*}"
           fi
