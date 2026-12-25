@@ -21,7 +21,7 @@ on:
         description: "Initial block span per log request; keep aligned with the verified RPC range limit"
         required: false
         type: number
-        default: 5
+        default: 5000
       max_rpc_requests:
         description: "Total RPC request budget per run, including preflight"
         required: false
@@ -31,7 +31,7 @@ on:
         description: "Maximum completed chunks per run"
         required: false
         type: number
-        default: 10
+        default: 400
 
 permissions:
   contents: read
@@ -127,9 +127,12 @@ jobs:
             exit 1
           fi
           export BSC_RPC_URL
-          CHUNK_BLOCKS="${CHUNK_BLOCKS:-5}"
+          # Start with a useful range; the scanner recursively bisects provider 413/range-limit responses.
+          # Existing checkpoints resume from their exact cursor; this does not refresh or discard coverage.
+          CHUNK_BLOCKS="${CHUNK_BLOCKS:-5000}"
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-500}"
           MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-400}"
+          echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
           node indexer/historical-backfill.mjs \
             --manifest .cache/venus-historical-backfill/manifest.json \
             --checkpoint .cache/venus-historical-backfill/checkpoint.json \
