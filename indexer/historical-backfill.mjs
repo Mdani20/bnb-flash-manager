@@ -415,7 +415,11 @@ async function main() {
   const rpcUrl = process.env.BSC_RPC_URL;
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 5] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
   if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1) throw new Error("--max-rpc-requests must be a positive safe integer");
-  let preflightRpcRequests = 0;
+  const diagnosticRequests = Number(process.env.BSC_RPC_PREVIOUS_REQUESTS || 0);
+  if (!Number.isSafeInteger(diagnosticRequests) || diagnosticRequests < 0 || diagnosticRequests >= maxRpcRequests) {
+    throw new Error("BSC_RPC_PREVIOUS_REQUESTS must be a non-negative integer below the total RPC request budget");
+  }
+  let preflightRpcRequests = diagnosticRequests;
   const rpc = async (method, params) => {
     if (preflightRpcRequests >= maxRpcRequests) throw new Error("RPC request budget exhausted during CLI preflight");
     preflightRpcRequests++;
