@@ -72,6 +72,20 @@ The fork test overrides the Unitroller `authorizedFlashLoan` mapping only in dis
 - Indexer unit tests passed after the correction; the latest contract build and mock-based tests also passed.
 - Overall deployment/execution gate remains **NO-GO** because the project Executor is undeployed, its live Venus authorization is unverified, and this candidate's net economics are negative.
 
+## Subsequent read-only refresh after the close-factor correction
+
+The corrected scanner completed another live read-only run at block **141383486** ([run #51761979604](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761979604), [artifact](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761979604/artifacts/17838718977)):
+
+- 23/23 accounts scanned, zero scan errors.
+- 19 accounts reconciled; 4 failed reconciliation and remain rejected.
+- 1,228 RPC fallback events.
+- For `0xf37a...`, the capped USDT/BUSD screen now reports repay **0.114884527930430438 USDT**, preliminary margin after flash fee **0.004424267413258011 USD**, after the intrinsic-gas floor **0.003931160108841525 USD**, and maximum affordable gas **188,416 units**.
+- Flash-loan cash was sufficient at that pinned block.
+- The previous exact full-fork simulation measured **2,339,420 gas units** for the same Executor route at a nearby historical block. This is over 12× the screen's maximum affordable gas ceiling, so the refreshed screen remains economically non-actionable.
+- Other top-three candidates also have very small or negative margins; none is promoted as executable.
+
+A follow-up read-only workflow is expanding the deep-screen limit from 3 to **8 reconciled candidates** to look for better economics. This does not change any deployment or execution permission.
+
 ## Safety and scope
 
 This work uses only public read-only BNB state plus local disposable-fork state overrides for protocol simulation. No mainnet state is changed. No D1 writes, deployment, authorization, signing, transaction broadcast, Production Worker/D1 mutation, or PR merge occurred.
