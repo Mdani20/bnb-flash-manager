@@ -70,12 +70,12 @@ jobs:
             }
             if (report.selectedCandidates.length > 0) {
               appendFileSync(process.env.GITHUB_ENV,
-                "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\\n");
+                "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
               process.stdout.write("Using " + report.selectedCandidates.length +
                 " event-derived accounts from " + report.completeChunkCount +
-                " completed chunks across " + report.completeMarketCount + " markets.\\n");
+                " completed chunks across " + report.completeMarketCount + " markets.\n");
             } else {
-              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\\n");
+              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\n");
             }
             NODE
           else
