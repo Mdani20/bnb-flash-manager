@@ -1,0 +1,145 @@
+name: BNB archive RPC provider probe (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bnb-archive-rpc-provider-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore existing pinned Venus manifest (read-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+
+      - name: Verify manifest exists without regenerating or resetting it
+        run: |
+          set -euo pipefail
+          test -s .cache/venus-historical-backfill/manifest.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync(".cache/venus-historical-backfill/manifest.json", "utf8"));
+            if (m.status !== "verified" || m.chainId !== 56 ||
+                !Number.isSafeInteger(m.pinnedBlock) ||
+                !Array.isArray(m.markets) || m.markets.length !== 55) {
+              throw new Error("Existing cached manifest is not a verified 55-market BNB manifest");
+            }
+            console.log(JSON.stringify({chainId:m.chainId,pinnedBlock:m.pinnedBlock,marketCount:m.markets.length}));
+          '
+
+      - name: Probe NodeReal BNB archive endpoint (bounded read-only requests)
+        env:
+          NODE_REAL_PUBLIC_RPC: https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$NODE_REAL_PUBLIC_RPC"
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from "node:fs/promises";
+          import { EVENT_TOPICS } from "./indexer/vtoken-events.js";
+
+          const endpoint = process.env.NODE_REAL_PUBLIC_RPC;
+          const manifest = JSON.parse(await readFile(".cache/venus-historical-backfill/manifest.json", "utf8"));
+          const market = manifest.markets[0];
+          const rpc = async (method, params) => {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            const body = await response.text();
+            let payload;
+            try { payload = JSON.parse(body); } catch { throw new Error(method + " returned non-JSON HTTP " + response.status); }
+            if (!response.ok || payload.error) {
+              throw new Error(method + " failed: HTTP " + response.status + " " +
+                String(payload.error?.code ?? "") + " " + String(payload.error?.message ?? body).slice(0,160));
+            }
+            return payload.result;
+          };
+          const hex = n => "0x" + n.toString(16);
+          const report = {
+            provider: "NodeReal MegaNode public shared endpoint",
+            mode: "bounded-read-only-provider-probe",
+            chainId: null,
+            pinnedBlock: manifest.pinnedBlock,
+            market: { symbol: market.symbol, address: market.address, deploymentBlock: market.deploymentBlock },
+            historicalState: { status: "not_tested" },
+            logRangeProbes: [],
+            selectedLogRange: 0,
+            completeHistoricalCoverage: false
+          };
+
+          report.chainId = Number(BigInt(await rpc("eth_chainId", [])));
+          if (report.chainId !== 56) throw new Error("Wrong chain ID: " + report.chainId);
+
+          const code = await rpc("eth_getCode", [market.address, hex(market.deploymentBlock)]);
+          report.historicalState = {
+            status: typeof code === "string" && code !== "0x" ? "success" : "empty_code",
+            codeBytes: typeof code === "string" ? Math.max(0, (code.length - 2) / 2) : 0,
+            block: market.deploymentBlock
+          };
+          if (report.historicalState.status !== "success") {
+            throw new Error("Historical eth_getCode did not return contract bytecode at deployment block");
+          }
+
+          for (const span of [1, 5, 10, 100, 500, 2000]) {
+            const fromBlock = market.deploymentBlock;
+            const toBlock = Math.min(manifest.pinnedBlock, fromBlock + span - 1);
+            const started = Date.now();
+            try {
+              const logs = await rpc("eth_getLogs", [{
+                address: market.address,
+                fromBlock: hex(fromBlock),
+                toBlock: hex(toBlock),
+                topics: [Object.values(EVENT_TOPICS)]
+              }]);
+              if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
+              report.logRangeProbes.push({
+                requestedSpan: span, coveredSpan: toBlock - fromBlock + 1,
+                status: "success", logCount: logs.length, elapsedMs: Date.now() - started
+              });
+              report.selectedLogRange = toBlock - fromBlock + 1;
+            } catch (error) {
+              report.logRangeProbes.push({
+                requestedSpan: span, coveredSpan: toBlock - fromBlock + 1,
+                status: "error", detail: String(error?.message || error).slice(0, 240),
+                elapsedMs: Date.now() - started
+              });
+              break;
+            }
+          }
+          report.note = "This probe checks historical contract state and eth_getLogs ranges at the first market deployment boundary only. It does not prove complete event coverage for all 55 markets.";
+          await writeFile(".cache/venus-historical-backfill/nodereal-provider-probe.json",
+            JSON.stringify(report, null, 2) + "\n");
+          console.log(JSON.stringify(report, null, 2));
+          if (report.selectedLogRange < 2000) {
+            throw new Error("NodeReal did not pass the required 2,000-block log-range gate");
+          }
+          NODE
+
+      - name: Upload provider probe evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bnb-archive-rpc-probe-${{ github.run_id }}
+          path: .cache/venus-historical-backfill/nodereal-provider-probe.json
+          if-no-files-found: warn
+          retention-days: 14
