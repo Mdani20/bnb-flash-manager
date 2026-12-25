@@ -76,7 +76,12 @@ export function evaluateVenusExecutorEvidence(evidence) {
   }
 
   const gas = evidence.gas ?? {};
-  if (!positiveInteger(gas.estimatedGas) || !positiveInteger(gas.gasPriceWei)) fail("exact_gas_estimate_missing");
+  if (!positiveInteger(gas.estimatedGas) || !positiveInteger(gas.gasPriceWei) ||
+      !positiveInteger(gas.nativeCostWei) ||
+      (positiveInteger(gas.estimatedGas) && positiveInteger(gas.gasPriceWei) &&
+       BigInt(gas.nativeCostWei ?? 0) !== BigInt(gas.estimatedGas) * BigInt(gas.gasPriceWei))) {
+    fail("exact_gas_estimate_missing");
+  }
 
   const profit = evidence.profit ?? {};
   if (typeof profit.currency !== "string" || !profit.currency.trim() ||
@@ -89,16 +94,29 @@ export function evaluateVenusExecutorEvidence(evidence) {
   if (typeof profit.currency === "string" && nonNegativeInteger(profit.grossAmount) &&
       nonNegativeInteger(profit.minimumNetAmount) && Array.isArray(profit.costs) && profit.costs.length > 0) {
     let totalCosts = 0n;
-    let hasGasCost = false;
+    let gasCostCount = 0;
     for (const [index, cost] of profit.costs.entries()) {
       if (cost?.currency !== profit.currency || !nonNegativeInteger(cost?.amount)) {
         fail(`cost_invalid_or_currency_mismatch_${index}`);
         continue;
       }
-      if (cost.kind === "gas") hasGasCost = true;
+      if (cost.kind === "gas") {
+        gasCostCount += 1;
+        if (!positiveInteger(gas.nativeCostWei) ||
+            String(cost.nativeCostWei) !== String(gas.nativeCostWei) ||
+            !positiveInteger(cost.valuationRateNumerator) ||
+            !positiveInteger(cost.valuationRateDenominator)) {
+          fail("gas_cost_conversion_unverified");
+        } else {
+          const numerator = BigInt(gas.nativeCostWei) * BigInt(cost.valuationRateNumerator);
+          const denominator = BigInt(cost.valuationRateDenominator);
+          const converted = (numerator + denominator - 1n) / denominator;
+          if (BigInt(cost.amount) !== converted) fail("gas_cost_conversion_mismatch");
+        }
+      }
       totalCosts += BigInt(cost.amount);
     }
-    if (!hasGasCost) fail("gas_cost_not_itemized");
+    if (gasCostCount !== 1) fail("gas_cost_not_itemized_exactly_once");
     netAmount = (BigInt(profit.grossAmount) - totalCosts).toString();
     if (BigInt(netAmount) <= BigInt(profit.minimumNetAmount)) fail("net_profit_below_required_minimum");
   }
