@@ -1,6 +1,7 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { EVENT_TOPICS, validateVTokenEventLog, decodeVTokenEventAccounts } from "./vtoken-events.js";
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
@@ -44,6 +45,23 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
 }
 
 const hexBlock = value => "0x" + value.toString(16);
+
+function checkpointChunkHash(chunk) {
+  const payload = {
+    market: chunk.market,
+    fromBlock: chunk.fromBlock,
+    toBlock: chunk.toBlock,
+    complete: chunk.complete,
+    logs: chunk.logs,
+    uniqueCandidates: chunk.uniqueCandidates,
+    candidates: chunk.candidates,
+    malformedLogs: chunk.malformedLogs,
+    rpcLogRequests: chunk.rpcLogRequests,
+    rangeSplits: chunk.rangeSplits,
+    transientFailures: chunk.transientFailures
+  };
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
 
 export async function verifyMarketDeployment(rpc, market) {
   const before = await rpc("eth_getCode", [market.address, hexBlock(market.deploymentBlock - 1)]);
@@ -124,7 +142,7 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
 
 export async function runHistoricalBackfill({
   rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock,
-  maxRpcRequests = 500, maxChunksPerRun = 10
+  maxRpcRequests = 500, maxChunksPerRun = 10, initialRpcRequests = 0
 }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > manifest.pinnedBlock) {
@@ -134,8 +152,9 @@ export async function runHistoricalBackfill({
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
   if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1 ||
-      !Number.isSafeInteger(maxChunksPerRun) || maxChunksPerRun < 1) {
-    throw new Error("RPC request and chunk budgets must be positive safe integers");
+      !Number.isSafeInteger(maxChunksPerRun) || maxChunksPerRun < 1 ||
+      !Number.isSafeInteger(initialRpcRequests) || initialRpcRequests < 0 || initialRpcRequests > maxRpcRequests) {
+    throw new Error("RPC request and chunk budgets must be positive safe integers; initialRpcRequests must fit the RPC budget");
   }
 
   const manifestFingerprint = manifest.pinnedBlock + "|" + markets
@@ -166,7 +185,7 @@ export async function runHistoricalBackfill({
   checkpoint.manifestFingerprint = manifestFingerprint;
   checkpoint.pinnedBlock = manifest.pinnedBlock;
 
-  let rpcRequests = 0;
+  let rpcRequests = initialRpcRequests;
   let completedChunksThisRun = 0;
   const budgetError = () => {
     const error = new Error("Backfill RPC request budget exhausted");
@@ -201,7 +220,14 @@ export async function runHistoricalBackfill({
             !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
             chunk.toBlock > safeBlock || chunk.toBlock > manifest.pinnedBlock ||
             !Array.isArray(chunk.candidates) ||
-            chunk.candidates.some(candidate => typeof candidate !== "string" || !ADDRESS.test(candidate) || candidate !== candidate.toLowerCase())) {
+            chunk.candidates.some(candidate => typeof candidate !== "string" || !ADDRESS.test(candidate) || candidate !== candidate.toLowerCase()) ||
+            !Number.isSafeInteger(chunk.logs) || chunk.logs < 0 ||
+            !Number.isSafeInteger(chunk.uniqueCandidates) || chunk.uniqueCandidates !== chunk.candidates.length ||
+            !Number.isSafeInteger(chunk.rpcLogRequests) || chunk.rpcLogRequests < 1 ||
+            !Number.isSafeInteger(chunk.rangeSplits) || chunk.rangeSplits < 0 ||
+            !Number.isSafeInteger(chunk.transientFailures) || chunk.transientFailures < 0 ||
+            !/^[a-f0-9]{64}$/.test(String(chunk.checkpointHash || "")) ||
+            chunk.checkpointHash !== checkpointChunkHash(chunk)) {
           throw new Error("Checkpoint chunk history is incomplete, out of bounds, or malformed for " + market.address);
         }
         expectedFrom = chunk.toBlock + 1;
@@ -245,6 +271,7 @@ export async function runHistoricalBackfill({
         }
         throw error;
       }
+      chunk.checkpointHash = checkpointChunkHash(chunk);
       marketReport.chunks.push(chunk);
       cursor = to;
       completedChunksThisRun++;
@@ -269,7 +296,8 @@ export async function runHistoricalBackfill({
   const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
   return {
     chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
-    stoppedReason, rpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
+    stoppedReason, rpcRequests, preflightRpcRequests: initialRpcRequests,
+    backfillRpcRequests: rpcRequests - initialRpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
     marketCount: reports.length, markets: reports,
     limitations: [
       "Coverage begins at each verified deploymentBlock and ends at the supplied safeBlock only.",
@@ -290,9 +318,16 @@ async function main() {
   const maxChunksPerRun = Number(value("--max-chunks-per-run") || 10);
   const rpcUrl = process.env.BSC_RPC_URL;
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
-  const rpc = (method, params) => jsonRpc(rpcUrl, method, params);
+  if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1) throw new Error("--max-rpc-requests must be a positive safe integer");
+  let preflightRpcRequests = 0;
+  const rpc = async (method, params) => {
+    if (preflightRpcRequests >= maxRpcRequests) throw new Error("RPC request budget exhausted during CLI preflight");
+    preflightRpcRequests++;
+    return jsonRpc(rpcUrl, method, params);
+  };
   if (BigInt(await rpc("eth_chainId", [])) !== 56n) throw new Error("RPC endpoint is not BNB Chain (chainId 56)");
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
+  if (!Number.isSafeInteger(latest) || latest < 0) throw new Error("RPC returned an invalid latest block number");
   let safeBlock;
   try {
     const finalized = await rpc("eth_getBlockByNumber", ["finalized", false]);
@@ -306,7 +341,7 @@ async function main() {
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
   // Never claim event coverage beyond the block at which the market set was discovered.
   safeBlock = Math.min(safeBlock, manifest.pinnedBlock);
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, maxRpcRequests, maxChunksPerRun });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, maxRpcRequests, maxChunksPerRun, initialRpcRequests: preflightRpcRequests });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
