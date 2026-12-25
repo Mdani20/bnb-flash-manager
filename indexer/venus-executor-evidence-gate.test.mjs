@@ -29,13 +29,13 @@ const goodEvidence = () => ({
   repayment: {
     assets: [{ principal: "1000", premium: "5", requiredRepayment: "1005", actualRepayment: "1005" }],
   },
-  gas: { estimatedGas: "300000", gasPriceWei: "3000000000" },
+  gas: { estimatedGas: "300000", gasPriceWei: "3000000000", nativeCostWei: "900000000000000" },
   profit: {
     currency: "USD_MICRO",
     grossAmount: "1000000",
     minimumNetAmount: "10000",
     costs: [
-      { kind: "gas", currency: "USD_MICRO", amount: "100000" },
+      { kind: "gas", currency: "USD_MICRO", amount: "100000", nativeCostWei: "900000000000000", valuationRateNumerator: "1", valuationRateDenominator: "9000000000" },
       { kind: "flash_premium", currency: "USD_MICRO", amount: "50000" },
       { kind: "dex_fees_slippage_reserve", currency: "USD_MICRO", amount: "100000" },
     ],
@@ -91,7 +91,7 @@ test("requires explicit exact gas estimate and an itemized gas cost", () => {
   evidence.profit.costs = evidence.profit.costs.filter((cost) => cost.kind !== "gas");
   const failures = evaluateVenusExecutorEvidence(evidence).failures;
   assert.ok(failures.includes("exact_gas_estimate_missing"));
-  assert.ok(failures.includes("gas_cost_not_itemized"));
+  assert.ok(failures.includes("gas_cost_not_itemized_exactly_once"));
 });
 
 test("recomputes net profit and rejects non-positive or below-threshold outcomes", () => {
