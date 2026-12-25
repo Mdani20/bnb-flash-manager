@@ -122,7 +122,10 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
   };
 }
 
-export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock }) {
+export async function runHistoricalBackfill({
+  rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock,
+  maxRpcRequests = 500, maxChunksPerRun = 10
+}) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > manifest.pinnedBlock) {
     throw new Error("safeBlock must be a verified block at or below the manifest pinnedBlock");
@@ -130,27 +133,55 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 100000) {
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
-  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0) throw new Error("A verified safeBlock is required");
-  const manifestFingerprint = markets
+  if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1 ||
+      !Number.isSafeInteger(maxChunksPerRun) || maxChunksPerRun < 1) {
+    throw new Error("RPC request and chunk budgets must be positive safe integers");
+  }
+
+  const manifestFingerprint = manifest.pinnedBlock + "|" + markets
     .map(market => market.address + ":" + market.deploymentBlock)
     .sort()
     .join("|");
-  let checkpoint = { chainId: 56, manifestFingerprint, markets: {} };
+  const knownMarkets = new Set(markets.map(market => market.address));
+  let checkpoint = {
+    chainId: 56, pinnedBlock: manifest.pinnedBlock, manifestFingerprint, markets: {}
+  };
   if (checkpointPath) {
     try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
     catch (error) { if (error.code !== "ENOENT") throw error; }
   }
-  if (checkpoint.chainId !== 56 || typeof checkpoint.markets !== "object" || !checkpoint.markets) {
-    throw new Error("Invalid checkpoint file; refusing to resume");
+  if (!checkpoint || checkpoint.chainId !== 56 ||
+      checkpoint.pinnedBlock !== manifest.pinnedBlock ||
+      typeof checkpoint.markets !== "object" || checkpoint.markets === null ||
+      Array.isArray(checkpoint.markets)) {
+    throw new Error("Invalid checkpoint file or pinned block; refusing to resume");
+  }
+  for (const key of Object.keys(checkpoint.markets)) {
+    if (!knownMarkets.has(key)) throw new Error("Checkpoint contains unknown market: " + key);
   }
   const checkpointHasProgress = Object.keys(checkpoint.markets).length > 0;
   if (checkpointHasProgress && checkpoint.manifestFingerprint !== manifestFingerprint) {
     throw new Error("Checkpoint manifest fingerprint does not match; refusing to mix market coverage");
   }
   checkpoint.manifestFingerprint = manifestFingerprint;
+  checkpoint.pinnedBlock = manifest.pinnedBlock;
+
+  let rpcRequests = 0;
+  let completedChunksThisRun = 0;
+  const budgetError = () => {
+    const error = new Error("Backfill RPC request budget exhausted");
+    error.code = "BACKFILL_BUDGET_EXHAUSTED";
+    return error;
+  };
+  const budgetRpc = async (method, params) => {
+    if (rpcRequests >= maxRpcRequests) throw budgetError();
+    rpcRequests++;
+    return rpc(method, params);
+  };
+
   const reports = [];
+  let stoppedReason = null;
   for (const market of markets) {
-    await verifyMarketDeployment(rpc, market);
     const saved = checkpoint.markets[market.address];
     let cursor = market.deploymentBlock - 1;
     let savedChunks = [];
@@ -168,8 +199,10 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
       for (const chunk of savedChunks) {
         if (!chunk || chunk.complete !== true || chunk.fromBlock !== expectedFrom ||
             !Number.isSafeInteger(chunk.toBlock) || chunk.toBlock < chunk.fromBlock ||
-            !Array.isArray(chunk.candidates)) {
-          throw new Error("Checkpoint chunk history is incomplete or inconsistent for " + market.address);
+            chunk.toBlock > safeBlock || chunk.toBlock > manifest.pinnedBlock ||
+            !Array.isArray(chunk.candidates) ||
+            chunk.candidates.some(candidate => typeof candidate !== "string" || !ADDRESS.test(candidate) || candidate !== candidate.toLowerCase())) {
+          throw new Error("Checkpoint chunk history is incomplete, out of bounds, or malformed for " + market.address);
         }
         expectedFrom = chunk.toBlock + 1;
       }
@@ -177,20 +210,44 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
         throw new Error("Checkpoint cursor does not match completed chunk history for " + market.address);
       }
     }
-    if (!Number.isSafeInteger(cursor) || cursor < market.deploymentBlock - 1 || cursor > safeBlock) {
+    if (!Number.isSafeInteger(cursor) || cursor < market.deploymentBlock - 1 ||
+        cursor > safeBlock || cursor > manifest.pinnedBlock) {
       throw new Error("Invalid checkpoint cursor for " + market.address);
     }
+
     const marketReport = {
       address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
       startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
       indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: false
     };
-    while (cursor < safeBlock) {
+    if (!stoppedReason) {
+      try {
+        await verifyMarketDeployment(budgetRpc, market);
+      } catch (error) {
+        if (error.code === "BACKFILL_BUDGET_EXHAUSTED") stoppedReason = "rpc_request_budget";
+        else throw error;
+      }
+    }
+    while (!stoppedReason && cursor < safeBlock) {
+      if (completedChunksThisRun >= maxChunksPerRun) {
+        stoppedReason = "chunk_budget";
+        break;
+      }
       const from = cursor + 1;
       const to = Math.min(safeBlock, from + chunkBlocks - 1);
-      const chunk = await scanMarketRange(rpc, market, from, to);
+      let chunk;
+      try {
+        chunk = await scanMarketRange(budgetRpc, market, from, to);
+      } catch (error) {
+        if (error.code === "BACKFILL_BUDGET_EXHAUSTED") {
+          stoppedReason = "rpc_request_budget";
+          break;
+        }
+        throw error;
+      }
       marketReport.chunks.push(chunk);
       cursor = to;
+      completedChunksThisRun++;
       checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
       marketReport.indexedThrough = cursor;
       if (checkpointPath) {
@@ -204,14 +261,21 @@ export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chu
     marketReport.complete = cursor === safeBlock;
     marketReport.candidateCountInScannedChunks = new Set(marketReport.chunks.flatMap(c => c.candidates)).size;
     reports.push(marketReport);
+    if (stoppedReason) {
+      // Preserve the last fully completed chunk; never checkpoint an interrupted range.
+      break;
+    }
   }
+  const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
   return {
-    chainId: 56, safeBlock, coverageComplete: reports.every(r => r.complete),
+    chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
+    stoppedReason, rpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
     marketCount: reports.length, markets: reports,
     limitations: [
       "Coverage begins at each verified deploymentBlock and ends at the supplied safeBlock only.",
       "Candidate addresses are event-derived; they are not proof of current debt, collateral, or liquidation eligibility.",
-      "This command reads RPC data and writes only its local checkpoint; it does not write D1 or submit transactions."
+      "This command reads RPC data and writes only its local checkpoint; it does not write D1 or submit transactions.",
+      "A budget-stopped report is incomplete and must be resumed before it can be treated as full coverage."
     ]
   };
 }
