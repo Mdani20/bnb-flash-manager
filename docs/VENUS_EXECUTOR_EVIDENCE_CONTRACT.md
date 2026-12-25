@@ -55,3 +55,23 @@ Sensitive RPC credentials, private keys, seed phrases and signing material must 
 ## Current project status
 
 The project Executor has not been deployed. Consequently, its live runtime, Venus authorization, borrower allowlist, actual caller authorization, exact deployed-call gas and realized repayment cannot currently be collected. The current gate must therefore remain `BLOCKED` for real operational evidence. No sample fixture in unit tests changes that status.
+
+
+## Read-only collector
+
+Run `node --experimental-default-type=module indexer/collect-venus-executor-evidence.mjs` only after a separately approved deployment exists and the required non-secret configuration is available. The script makes JSON-RPC reads only and never deploys, signs, broadcasts, or changes state.
+
+Required environment variables:
+
+- `BSC_RPC_URL` or `BSC_RPC_URLS`: RPC endpoint(s); values must not be printed or committed.
+- `VENUS_EXECUTOR_ADDRESS`: deployed project Executor.
+- `VENUS_EXECUTOR_CALLER`: actual transaction sender to be checked as owner/operator.
+- `VENUS_BORROWER_ADDRESS`: candidate borrower.
+- `VENUS_VTOKEN_MARKET`: selected live Venus Core vToken market.
+- `VENUS_EXECUTOR_EXPECTED_RUNTIME_HASH`: independently built deployed Executor runtime hash.
+- `VENUS_FLASHLOAN_FACET_EXPECTED_RUNTIME_HASH`, `VENUS_LIQUIDATOR_EXPECTED_RUNTIME_HASH`, `VENUS_MARKET_FACET_EXPECTED_RUNTIME_HASH`: independently verified expected runtime hashes.
+- `VENUS_EXECUTOR_SIMULATION_EVIDENCE_FILE`: path to a JSON evidence file for the exact fork simulation.
+
+The simulation JSON must contain `status: "success"`, `blockNumber`, `blockHash`, `transaction: { from, to, data }`, and the evaluator inputs `repayment`, `gas`, and `profit`. Its block number/hash must equal the collector's 15-confirmation pinned BNB block; `from` must equal the checked caller and `to` the deployed Executor. The evaluator still independently recomputes repayment and net-profit arithmetic. The simulation trace, exact gas estimate, calldata semantics, price provenance and artifact build remain subject to independent review.
+
+If the Executor is absent, any required runtime hash is missing, authorization is false, a selected market is unreadable/disabled, the simulation metadata is absent/mismatched, or repayment/gas/profit evidence is incomplete, the collector reports `BLOCKED` and exits nonzero. A synthetic unit-test fixture is never operational evidence.
