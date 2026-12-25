@@ -21,7 +21,7 @@ const NATIVE_MARKETS = {
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const WAD = 10n ** 18n;
 
-const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com")
+const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org")
   .split(",").map(value => value.trim()).filter(Boolean);
 if (!RPC_URLS.length) throw new Error("At least one public BNB RPC URL is required");
 const rawCandidates = process.env.VENUS_CANDIDATES_JSON;
