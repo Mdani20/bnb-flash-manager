@@ -49,10 +49,10 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
     }
     if (!response.ok) {
       const status = response.status;
-          responseDetail = (await response.text()).split(rpcUrl).join("[redacted-rpc-url]").slice(0, 512);
+      let responseDetail = "";
       try {
         if (typeof response.text === "function") {
-          responseDetail = (await response.text()).replace(/https?:\\/\\/[^\\s"'<>]+/g, "[redacted-rpc-url]").slice(0, 512);
+          responseDetail = (await response.text()).split(rpcUrl).join("[redacted-rpc-url]").slice(0, 512);
         }
       } catch { /* Preserve the HTTP status when the provider body is unavailable. */ }
       if ([429, 502, 503, 504].includes(status) && attempt < maxAttempts) {
