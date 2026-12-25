@@ -223,6 +223,7 @@ export async function runHistoricalBackfill({
   const reports = [];
   let stoppedReason = null;
   const chunksPerMarket = Math.floor(maxChunksPerRun / markets.length);
+  const scheduledChunkCapacity = chunksPerMarket * markets.length;
   for (let marketIndex = 0; marketIndex < markets.length; marketIndex++) {
     const market = markets[marketIndex];
     const marketChunkLimit = chunksPerMarket;
@@ -324,10 +325,17 @@ export async function runHistoricalBackfill({
     }
   }
   const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
-  if (!coverageComplete && !stoppedReason && completedChunksThisRun >= maxChunksPerRun) stoppedReason = "chunk_budget";
+  if (!coverageComplete && !stoppedReason) {
+    if (completedChunksThisRun >= maxChunksPerRun) stoppedReason = "chunk_budget";
+    else if (scheduledChunkCapacity < maxChunksPerRun && completedChunksThisRun >= scheduledChunkCapacity) {
+      stoppedReason = "market_chunk_quota";
+    }
+  }
   return {
     chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
-    stoppedReason, rpcRequests, preflightRpcRequests: initialRpcRequests,
+    stoppedReason, marketChunkQuota: chunksPerMarket, scheduledChunkCapacity,
+    unusedChunkBudget: Math.max(0, maxChunksPerRun - scheduledChunkCapacity),
+    rpcRequests, preflightRpcRequests: initialRpcRequests,
     backfillRpcRequests: rpcRequests - initialRpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
     marketCount: reports.length, markets: reports,
     limitations: [
