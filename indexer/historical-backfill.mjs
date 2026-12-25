@@ -222,11 +222,10 @@ export async function runHistoricalBackfill({
 
   const reports = [];
   let stoppedReason = null;
-  const baseChunksPerMarket = Math.floor(maxChunksPerRun / markets.length);
-  const extraMarketChunks = maxChunksPerRun % markets.length;
+  const chunksPerMarket = Math.floor(maxChunksPerRun / markets.length);
   for (let marketIndex = 0; marketIndex < markets.length; marketIndex++) {
     const market = markets[marketIndex];
-    const marketChunkLimit = baseChunksPerMarket + (marketIndex < extraMarketChunks ? 1 : 0);
+    const marketChunkLimit = chunksPerMarket;
     const saved = checkpoint.markets[market.address];
     let cursor = market.deploymentBlock - 1;
     let savedChunks = [];
