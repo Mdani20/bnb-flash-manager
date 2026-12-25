@@ -185,7 +185,8 @@ export async function runHistoricalBackfill({
     .join("|");
   const knownMarkets = new Set(markets.map(market => market.address));
   let checkpoint = {
-    chainId: 56, pinnedBlock: manifest.pinnedBlock, manifestFingerprint, markets: {}
+    chainId: 56, pinnedBlock: manifest.pinnedBlock, manifestFingerprint,
+    nextMarketIndex: 0, markets: {}
   };
   if (checkpointPath) {
     try { checkpoint = JSON.parse(await readFile(checkpointPath, "utf8")); }
@@ -222,11 +223,13 @@ export async function runHistoricalBackfill({
 
   const reports = [];
   let stoppedReason = null;
-  const chunksPerMarket = Math.floor(maxChunksPerRun / markets.length);
-  const scheduledChunkCapacity = chunksPerMarket * markets.length;
-  for (let marketIndex = 0; marketIndex < markets.length; marketIndex++) {
-    const market = markets[marketIndex];
-    const marketChunkLimit = chunksPerMarket;
+  let nextMarketIndex = Number.isSafeInteger(checkpoint.nextMarketIndex)
+    ? checkpoint.nextMarketIndex : 0;
+  if (nextMarketIndex < 0 || nextMarketIndex >= markets.length) {
+    throw new Error("Checkpoint nextMarketIndex is outside the verified market manifest");
+  }
+
+  const states = markets.map(market => {
     const saved = checkpoint.markets[market.address];
     let cursor = market.deploymentBlock - 1;
     let savedChunks = [];
@@ -269,72 +272,97 @@ export async function runHistoricalBackfill({
         cursor > safeBlock || cursor > manifest.pinnedBlock) {
       throw new Error("Invalid checkpoint cursor for " + market.address);
     }
-
-    const marketReport = {
-      address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
-      startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
-      indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: false
+    return {
+      market, cursor, chunks: [...savedChunks],
+      report: {
+        address: market.address, symbol: market.symbol, deploymentBlock: market.deploymentBlock,
+        startBlock: market.deploymentBlock, indexedFrom: market.deploymentBlock,
+        indexedThrough: cursor, safeBlock, chunks: [...savedChunks], complete: cursor === safeBlock
+      }
     };
-    if (!stoppedReason) {
-      try {
-        await verifyMarketDeployment(budgetRpc, market);
-      } catch (error) {
-        if (error.code === "BACKFILL_BUDGET_EXHAUSTED") stoppedReason = "rpc_request_budget";
-        else throw error;
-      }
-    }
-    let completedChunksForMarket = 0;
-    while (!stoppedReason && cursor < safeBlock && completedChunksForMarket < marketChunkLimit) {
-      if (completedChunksThisRun >= maxChunksPerRun) {
-        stoppedReason = "chunk_budget";
-        break;
-      }
-      const from = cursor + 1;
-      const to = Math.min(safeBlock, from + chunkBlocks - 1);
-      let chunk;
-      try {
-        chunk = await scanMarketRange(budgetRpc, market, from, to);
-      } catch (error) {
-        if (error.code === "BACKFILL_BUDGET_EXHAUSTED") {
-          stoppedReason = "rpc_request_budget";
-          break;
-        }
-        throw error;
-      }
-      chunk.checkpointHash = checkpointChunkHash(chunk);
-      marketReport.chunks.push(chunk);
-      cursor = to;
-      completedChunksThisRun++;
-      completedChunksForMarket++;
-      checkpoint.markets[market.address] = { cursor, chunks: [...marketReport.chunks] };
-      marketReport.indexedThrough = cursor;
-      if (checkpointPath) {
-        const target = resolve(checkpointPath);
-        await mkdir(dirname(target), { recursive: true });
-        const temp = target + ".tmp";
-        await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\n", { flag: "w" });
-        await rename(temp, target);
-      }
-    }
-    marketReport.complete = cursor === safeBlock;
-    marketReport.candidateCountInScannedChunks = new Set(marketReport.chunks.flatMap(c => c.candidates)).size;
-    reports.push(marketReport);
-    if (stoppedReason) {
-      // Preserve the last fully completed chunk; never checkpoint an interrupted range.
+  });
+
+  // Verify every market boundary once per run before scheduling event chunks.
+  for (const state of states) {
+    try {
+      await verifyMarketDeployment(budgetRpc, state.market);
+    } catch (error) {
+      if (error.code === "BACKFILL_BUDGET_EXHAUSTED") stoppedReason = "rpc_request_budget";
+      else throw error;
       break;
     }
   }
-  const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
-  if (!coverageComplete && !stoppedReason) {
-    if (completedChunksThisRun >= maxChunksPerRun) stoppedReason = "chunk_budget";
-    else if (scheduledChunkCapacity < maxChunksPerRun && completedChunksThisRun >= scheduledChunkCapacity) {
-      stoppedReason = "market_chunk_quota";
+
+  const persistCheckpoint = async () => {
+    checkpoint.nextMarketIndex = nextMarketIndex;
+    if (!checkpointPath) return;
+    const target = resolve(checkpointPath);
+    await mkdir(dirname(target), { recursive: true });
+    const temp = target + ".tmp";
+    await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\\n", { flag: "w" });
+    await rename(temp, target);
+  };
+
+  // One chunk per market turn. Persist the next market pointer so small run
+  // budgets (for example 10 chunks across 55 markets) make forward progress
+  // across the entire manifest instead of starving markets at the end.
+  while (!stoppedReason && completedChunksThisRun < maxChunksPerRun &&
+      states.some(state => state.cursor < safeBlock)) {
+    let selectedIndex = -1;
+    for (let offset = 0; offset < markets.length; offset++) {
+      const index = (nextMarketIndex + offset) % markets.length;
+      if (states[index].cursor < safeBlock) {
+        selectedIndex = index;
+        break;
+      }
     }
+    if (selectedIndex < 0) break;
+
+    const state = states[selectedIndex];
+    const from = state.cursor + 1;
+    const to = Math.min(safeBlock, from + chunkBlocks - 1);
+    let chunk;
+    try {
+      chunk = await scanMarketRange(budgetRpc, state.market, from, to);
+    } catch (error) {
+      if (error.code === "BACKFILL_BUDGET_EXHAUSTED") {
+        stoppedReason = "rpc_request_budget";
+        break;
+      }
+      throw error;
+    }
+
+    chunk.checkpointHash = checkpointChunkHash(chunk);
+    state.chunks.push(chunk);
+    state.cursor = to;
+    state.report.chunks = [...state.chunks];
+    state.report.indexedThrough = to;
+    state.report.complete = state.cursor === safeBlock;
+    state.report.candidateCountInScannedChunks = new Set(state.chunks.flatMap(item => item.candidates)).size;
+    checkpoint.markets[state.market.address] = { cursor: state.cursor, chunks: [...state.chunks] };
+    completedChunksThisRun++;
+    nextMarketIndex = (selectedIndex + 1) % markets.length;
+    await persistCheckpoint();
+  }
+
+  for (const state of states) {
+    state.report.complete = state.cursor === safeBlock;
+    state.report.indexedThrough = state.cursor;
+    state.report.candidateCountInScannedChunks = new Set(state.chunks.flatMap(chunk => chunk.candidates)).size;
+    reports.push(state.report);
+  }
+  if (!stoppedReason && states.some(state => state.cursor < safeBlock) &&
+      completedChunksThisRun >= maxChunksPerRun) {
+    stoppedReason = "chunk_budget";
+  }
+  const coverageComplete = reports.length === markets.length && reports.every(r => r.complete);
+  if (!coverageComplete && !stoppedReason && completedChunksThisRun >= maxChunksPerRun) {
+    stoppedReason = "chunk_budget";
   }
   return {
     chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
-    stoppedReason, marketChunkQuota: chunksPerMarket, scheduledChunkCapacity,
-    unusedChunkBudget: Math.max(0, maxChunksPerRun - scheduledChunkCapacity),
+    stoppedReason, scheduler: "round_robin", nextMarketIndex,
+    scheduledChunkCapacity: maxChunksPerRun, unusedChunkBudget: 0,
     rpcRequests, preflightRpcRequests: initialRpcRequests,
     backfillRpcRequests: rpcRequests - initialRpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
     marketCount: reports.length, markets: reports,
