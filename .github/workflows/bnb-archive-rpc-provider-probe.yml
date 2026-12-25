@@ -52,15 +52,19 @@ jobs:
 
       - name: Probe NodeReal BNB archive endpoint (bounded read-only requests)
         env:
-          NODE_REAL_PUBLIC_RPC: https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3
+          NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
         run: |
           set -euo pipefail
-          echo "::add-mask::$NODE_REAL_PUBLIC_RPC"
+          if [ -z "${NODEREAL_BSC_ARCHIVE_RPC_URL:-}" ]; then
+            echo "::error::Add the private NodeReal BNB endpoint as the NODEREAL_BSC_ARCHIVE_RPC_URL Actions secret, then rerun this probe."
+            exit 1
+          fi
+          echo "::add-mask::$NODEREAL_BSC_ARCHIVE_RPC_URL"
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from "node:fs/promises";
           import { EVENT_TOPICS } from "./indexer/vtoken-events.js";
 
-          const endpoint = process.env.NODE_REAL_PUBLIC_RPC;
+          const endpoint = process.env.NODEREAL_BSC_ARCHIVE_RPC_URL;
           const manifest = JSON.parse(await readFile(".cache/venus-historical-backfill/manifest.json", "utf8"));
           const market = manifest.markets[0];
           const rpc = async (method, params) => {
@@ -81,7 +85,7 @@ jobs:
           };
           const hex = n => "0x" + n.toString(16);
           const report = {
-            provider: "NodeReal MegaNode public shared endpoint",
+            provider: "NodeReal MegaNode private project endpoint",
             mode: "bounded-read-only-provider-probe",
             chainId: null,
             pinnedBlock: manifest.pinnedBlock,
