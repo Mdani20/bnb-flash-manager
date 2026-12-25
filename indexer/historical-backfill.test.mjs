@@ -129,6 +129,21 @@ test("HTTP 413 for a single block remains a hard error", async () => {
   );
 });
 
+test("single-block HTTP 413 splits the OR-topic filter before failing closed", async () => {
+  const calls = [];
+  const result = await scanMarketRange(async (_method, params) => {
+    const topics = params[0].topics[0];
+    calls.push([...topics]);
+    if (topics.length > 1) throw new Error("RPC HTTP 413");
+    return [];
+  }, market, 2, 2);
+  assert.equal(result.complete, true);
+  assert.equal(result.topicSplits, 4);
+  assert.equal(result.rpcLogRequests, 9);
+  assert.equal(calls.length, 9);
+  assert.ok(calls.every(topics => topics.length === 1));
+});
+
 test("resumes legacy checkpoint files with the old literal backslash-n suffix", async () => {
   const directory = await mkdtemp(join(tmpdir(), "venus-backfill-legacy-checkpoint-"));
   const checkpointPath = join(directory, "checkpoint.json");
