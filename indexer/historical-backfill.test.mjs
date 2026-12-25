@@ -288,6 +288,30 @@ test("chunk budget is distributed fairly across markets before any market advanc
   assert.deepEqual(report.markets.map(item => item.chunks.length), [1, 1]);
 });
 
+test("reports when equal per-market quotas leave part of the chunk budget unused", async () => {
+  const secondAddress = "0x5555555555555555555555555555555555555555";
+  const markets = [
+    market,
+    { address: secondAddress, symbol: "vTHIRD", deploymentBlock: 2 },
+    { address: "0x6666666666666666666666666666666666666666", symbol: "vFOURTH", deploymentBlock: 2 }
+  ];
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  const report = await runHistoricalBackfill({
+    rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets },
+    chunkBlocks: 1, safeBlock: 5, maxRpcRequests: 30, maxChunksPerRun: 5
+  });
+  assert.equal(report.coverageComplete, false);
+  assert.equal(report.stoppedReason, "market_chunk_quota");
+  assert.equal(report.marketChunkQuota, 1);
+  assert.equal(report.scheduledChunkCapacity, 3);
+  assert.equal(report.unusedChunkBudget, 2);
+  assert.equal(report.completedChunksThisRun, 3);
+});
+
 test("chunk budget produces an explicitly incomplete resumable report", async () => {
   const rpc = async (method, params) => {
     if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
