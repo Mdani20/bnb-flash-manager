@@ -266,6 +266,28 @@ test("RPC budget includes CLI preflight requests in the total cap", async () => 
   assert.equal(report.rpcRequests, 3);
 });
 
+test("chunk budget is distributed fairly across markets before any market advances twice", async () => {
+  const secondAddress = "0x4444444444444444444444444444444444444444";
+  const markets = [
+    market,
+    { address: secondAddress, symbol: "vSECOND", deploymentBlock: 2 }
+  ];
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") return [];
+    throw new Error("unexpected method " + method);
+  };
+  const report = await runHistoricalBackfill({
+    rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets },
+    chunkBlocks: 1, safeBlock: 5, maxRpcRequests: 20, maxChunksPerRun: 2
+  });
+  assert.equal(report.coverageComplete, false);
+  assert.equal(report.stoppedReason, "chunk_budget");
+  assert.equal(report.completedChunksThisRun, 2);
+  assert.deepEqual(report.markets.map(item => item.indexedThrough), [2, 2]);
+  assert.deepEqual(report.markets.map(item => item.chunks.length), [1, 1]);
+});
+
 test("chunk budget produces an explicitly incomplete resumable report", async () => {
   const rpc = async (method, params) => {
     if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
