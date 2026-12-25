@@ -65,17 +65,14 @@ jobs:
 
       - name: Validate archive RPC configuration
         env:
-          BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
+          NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
           BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
           set -euo pipefail
-          ARCHIVE_RPC_URL="${BSC_ARCHIVE_RPC_URL:-}"
+          ARCHIVE_RPC_URL="${NODEREAL_BSC_ARCHIVE_RPC_URL:-}"
           if [ -z "$ARCHIVE_RPC_URL" ]; then
-            ARCHIVE_RPC_URL="${BSC_ARCHIVE_RPC_URLS%%,*}"
-          fi
-          if [ -z "$ARCHIVE_RPC_URL" ]; then
-            echo "::error::Set BSC_ARCHIVE_RPC_URL or BSC_ARCHIVE_RPC_URLS in GitHub Actions secrets."
+            echo "::error::NODEREAL_BSC_ARCHIVE_RPC_URL is required; refusing to silently fall back to another provider."
             exit 1
           fi
           echo "::add-mask::$ARCHIVE_RPC_URL"
