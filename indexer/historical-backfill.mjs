@@ -299,7 +299,7 @@ export async function runHistoricalBackfill({
     const target = resolve(checkpointPath);
     await mkdir(dirname(target), { recursive: true });
     const temp = target + ".tmp";
-    await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\\n", { flag: "w" });
+    await writeFile(temp, JSON.stringify(checkpoint, null, 2) + "\n", { flag: "w" });
     await rename(temp, target);
   };
 
