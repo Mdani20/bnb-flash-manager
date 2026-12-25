@@ -163,7 +163,7 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
 }
 
 export async function runHistoricalBackfill({
-  rpc, manifest, checkpointPath, chunkBlocks = 100, safeBlock,
+  rpc, manifest, checkpointPath, chunkBlocks = 5, safeBlock,
   maxRpcRequests = 500, maxChunksPerRun = 10, initialRpcRequests = 0
 }) {
   const markets = validateManifest(manifest);
@@ -338,11 +338,11 @@ async function main() {
   const value = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const manifestPath = value("--manifest");
   const checkpointPath = value("--checkpoint");
-  const chunkBlocks = Number(value("--chunk-blocks") || 100);
+  const chunkBlocks = Number(value("--chunk-blocks") || 5);
   const maxRpcRequests = Number(value("--max-rpc-requests") || 500);
   const maxChunksPerRun = Number(value("--max-chunks-per-run") || 400);
   const rpcUrl = process.env.BSC_RPC_URL;
-  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 2000] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
+  if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 5] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
   if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1) throw new Error("--max-rpc-requests must be a positive safe integer");
   let preflightRpcRequests = 0;
   const rpc = async (method, params) => {
