@@ -36,13 +36,41 @@ A disposable BNB fork at block **141376345** confirmed:
 
 The original 0.008831932357167709 USD preliminary margin and 0.008339718061167709 USD after-intrinsic-floor estimate were based on the rejected full-debt repay and are withdrawn. They are not valid opportunity economics.
 
-## Code correction and current validation
+## Full pinned-fork simulation — completed
+
+The complete Executor path succeeded on a disposable fork at block **141376345**, using the close-factor-capped repay. The run is [#51761964153](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761964153).
+
+- Full-debt policy check: error **17 (TOO_MUCH_REPAY)**.
+- Close-factor-capped policy check: error **0**.
+- Accrued debt: 0.229768078221989513 USDT.
+- Repay executed in the fork: **0.114884039110994756 USDT**.
+- Forced-liquidation market flag: true; borrower-specific forced flag: false.
+- Liquidator borrower restriction: false.
+- Liquidation, seize and redeem pause checks: false.
+- Flash-loan premium observed: 0.
+- vBUSD seized: **540,482,129 vToken units**.
+- BUSD underlying redeemed: **0.120556649311304263 BUSD**.
+- PancakeSwap output: **0.120507715285797372 USDT**.
+- Actual incremental token profit before gas: **0.005623676174802616 USDT**.
+- Gas used upper bound, including calldata intrinsic gas: **2,339,420**.
+- Assumed gas price: **50,000,000 wei** (0.05 gwei).
+- Same-block WBNB → USDT quote: **466.791253908558392221 USDT per BNB**.
+- Estimated gas cost: **0.054601039760937984 USDT**.
+- 20% gas reserve: **0.065521247713125581 USDT**.
+- Net profit after reserve: **0 USDT** (loss exceeds available token profit).
+- Break-even gas price: approximately **5,149,788 wei** (0.00515 gwei).
+
+Gas cost was approximately **9.71×** the pre-gas token profit. The transaction path works in this historical fork scenario, but the economics fail decisively at the tested gas-price scenario. This is **not an actionable liquidation**.
+
+The fork test overrides the Unitroller `authorizedFlashLoan` mapping only in disposable local fork storage so that the custom test Executor can reach the callback. That override is not evidence of mainnet authorization for any deployed project address. No live project Executor exists.
+
+## Code correction and validation
 
 - Updated `calculateCoreLiquidationPair` to always apply the configured close-factor cap as a conservative bound, even when the forced-liquidation flag is true.
-- Updated the unit test to prevent forced-liquidation flags from bypassing the cap without explicit same-block policy evidence.
-- Added a pinned-fork test that checks both full-repay rejection and capped-repay acceptance, derives the net collateral amount after treasury share, obtains a same-block PancakeSwap quote, then attempts the complete Executor callback path on a disposable fork.
-- The fork test overrides `authorizedFlashLoan` only in disposable local fork storage. This is not live authorization evidence.
-- Exact transaction gas and net profit are not yet established. The capped candidate's economics must be recalculated from the successful full fork run; until then it remains **NO-GO**.
+- Updated its unit test to ensure the forced-liquidation flag does not bypass the close-factor cap absent explicit same-block policy evidence.
+- Added the pinned-fork test covering full-debt rejection, capped-repay acceptance, treasury-adjusted seized collateral, same-block PancakeSwap quote, complete Executor callback, repayment and gas valuation.
+- Indexer unit tests passed after the correction; the latest contract build and mock-based tests also passed.
+- Overall deployment/execution gate remains **NO-GO** because the project Executor is undeployed, its live Venus authorization is unverified, and this candidate's net economics are negative.
 
 ## Safety and scope
 
