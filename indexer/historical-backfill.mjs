@@ -49,6 +49,12 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
     }
     if (!response.ok) {
       const status = response.status;
+      let responseDetail = "";
+      try {
+        if (typeof response.text === "function") {
+          responseDetail = (await response.text()).replace(/https?:\\/\\/[^\\s"'<>]+/g, "[redacted-rpc-url]").slice(0, 512);
+        }
+      } catch { /* Preserve the HTTP status when the provider body is unavailable. */ }
       if ([429, 502, 503, 504].includes(status) && attempt < maxAttempts) {
         const retryAfter = Number(response.headers?.get?.("retry-after"));
         const delay = Number.isFinite(retryAfter) && retryAfter > 0
@@ -57,7 +63,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
         await new Promise(resolve => setTimeout(resolve, delay));
         continue;
       }
-      throw new Error("RPC HTTP " + status);
+      throw new Error("RPC HTTP " + status + (responseDetail ? ": " + responseDetail : ""));
     }
     const payload = await response.json();
     if (payload.error) throw new Error(payload.error.message || "RPC error");
@@ -133,6 +139,11 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
       return left.concat(right);
     }
     if (isTransientError(error)) stats.transientFailures++;
+    if (isRangeLimitError(error)) {
+      error.message = String(error.message || error) +
+        "; unsplittable eth_getLogs query market=" + market.address +
+        " range=" + fromBlock + "-" + toBlock + " topicCount=" + topics.length;
+    }
     throw error;
   }
 }
