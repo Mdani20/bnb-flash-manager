@@ -33,15 +33,37 @@ export function validateManifest(manifest) {
 }
 
 export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
-  const response = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  if (!response.ok) throw new Error("RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "RPC error");
-  return payload.result;
+  const maxAttempts = 4;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let response;
+    try {
+      response = await fetchImpl(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+    } catch (error) {
+      if (attempt === maxAttempts || !isTransientError(error)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250 * (2 ** (attempt - 1))));
+      continue;
+    }
+    if (!response.ok) {
+      const status = response.status;
+      if ([429, 502, 503, 504].includes(status) && attempt < maxAttempts) {
+        const retryAfter = Number(response.headers?.get?.("retry-after"));
+        const delay = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(10000, retryAfter * 1000)
+          : 250 * (2 ** (attempt - 1));
+        await new Promise(resolve => setTimeout(resolve, delay));
+        continue;
+      }
+      throw new Error("RPC HTTP " + status);
+    }
+    const payload = await response.json();
+    if (payload.error) throw new Error(payload.error.message || "RPC error");
+    return payload.result;
+  }
+  throw new Error("RPC retry budget exhausted");
 }
 
 const hexBlock = value => "0x" + value.toString(16);
