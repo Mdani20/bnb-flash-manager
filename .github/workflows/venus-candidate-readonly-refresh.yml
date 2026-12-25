@@ -71,6 +71,41 @@ jobs:
             "",
             "This is read-only screening. It does not deploy, authorize, sign, broadcast, write to D1, or establish net profitability."
           ];
+          const forcedPairs = report.deepCandidateScreens.flatMap(item =>
+            (item.pairChecks || []).filter(p => p.pair?.forcedLiquidationEnabled === true).map(p => ({ borrower: item.borrower, ...p }))
+          );
+          const forcedPositive = forcedPairs.filter(p =>
+            p.status === "pair_and_dex_quote_verified" &&
+            p.flashLoanLiquiditySufficient === true &&
+            p.afterIntrinsicGasFloorUsdWad != null &&
+            BigInt(p.afterIntrinsicGasFloorUsdWad) > 0n &&
+            p.maximumAffordableGasUnits != null &&
+            BigInt(p.maximumAffordableGasUnits) > 0n
+          );
+          const usd = value => {
+            if (value == null) return "unavailable";
+            const n = BigInt(value);
+            const sign = n < 0n ? "-" : "";
+            const abs = n < 0n ? -n : n;
+            return sign + (abs / 10n ** 18n).toString() + "." + (abs % 10n ** 18n).toString().padStart(18, "0").slice(0, 8);
+          };
+          lines.push("", "## Forced-liquidation candidates", "",
+            "- Forced-enabled pairs: " + forcedPairs.length,
+            "- Quote-verified, flash-liquid and positive after intrinsic gas floor: " + forcedPositive.length,
+            "- Exact Executor gas remains unavailable until an exact configured transaction can be simulated."
+          );
+          for (const p of forcedPositive) {
+            lines.push(
+              "",
+              "### " + p.borrower,
+              "- Debt market: " + p.debtMarket,
+              "- Collateral market: " + p.collateralMarket,
+              "- USD margin after intrinsic gas floor: $" + usd(p.afterIntrinsicGasFloorUsdWad),
+              "- Maximum affordable gas units: " + p.maximumAffordableGasUnits,
+              "- Pinned block: " + (p.pair?.blockTag || "unavailable"),
+              "- Full Executor simulation: required; this is not a net-profit verdict."
+            );
+          }
           for (const item of report.deepCandidateScreens) {
             lines.push("", "### " + (item.borrower || "Candidate screen"), "", "- Status: " + item.status);
             if (item.reason) lines.push("- Reason: " + item.reason);
@@ -78,6 +113,7 @@ jobs:
               lines.push("- Pair checks: " + item.pairChecks.length);
               lines.push("- Quote-verified pairs: " + item.pairChecks.filter(p => p.status === "pair_and_dex_quote_verified").length);
               lines.push("- Pairs with positive pre-gas margin: " + item.pairChecks.filter(p => p.preGasAfterFlashFeeRaw && BigInt(p.preGasAfterFlashFeeRaw) > 0n).length);
+              lines.push("- Forced-liquidation-enabled pairs: " + item.pairChecks.filter(p => p.pair?.forcedLiquidationEnabled === true).length);
               lines.push("- Exact Executor gas: unavailable without a deployed/configured project Executor.");
             }
           }
