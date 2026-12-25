@@ -103,11 +103,12 @@ async function main() {
   const marketConfig = marketReport.flashLoanMarkets[market];
   const marketRisk = marketReport.marketConfigs[market];
   const marketConfigReadable = Boolean(
-    marketConfig?.enabled === true &&
-    marketConfig?.feeMantissa !== undefined && typeof marketConfig.feeMantissa === "string" &&
-    marketConfig?.protocolShareMantissa !== undefined && typeof marketConfig.protocolShareMantissa === "string" &&
-    marketConfig?.cashRaw !== undefined && typeof marketConfig.cashRaw === "string" &&
-    marketRisk?.isListed === true && marketRisk?.isBorrowAllowed === true
+    typeof marketConfig?.enabled === "boolean" &&
+    typeof marketConfig?.feeMantissa === "string" &&
+    typeof marketConfig?.protocolShareMantissa === "string" &&
+    typeof marketConfig?.cashRaw === "string" &&
+    typeof marketRisk?.isListed === "boolean" &&
+    typeof marketRisk?.isBorrowAllowed === "boolean"
   );
 
   const observations = [
@@ -124,12 +125,29 @@ async function main() {
 
   const simulationPath = process.env.VENUS_EXECUTOR_SIMULATION_EVIDENCE_FILE;
   let simulation = {};
+  let simulationMetadataValid = false;
   if (simulationPath) {
     simulation = JSON.parse(await readFile(simulationPath, "utf8"));
     if (!simulation || typeof simulation !== "object" || Array.isArray(simulation)) {
       throw new Error("Simulation evidence file must contain a JSON object");
     }
+    const tx = simulation.transaction || {};
+    simulationMetadataValid =
+      simulation.status === "success" &&
+      String(simulation.blockNumber) === blockNumber.toString() &&
+      String(simulation.blockHash || "").toLowerCase() === blockHash &&
+      addressPattern.test(tx.from || "") &&
+      addressPattern.test(tx.to || "") &&
+      /^0x[0-9a-fA-F]+$/.test(tx.data || "") &&
+      tx.from.toLowerCase() === caller &&
+      tx.to.toLowerCase() === executor;
   }
+  observations.push(sameBlockObservation(
+    "exact_fork_simulation",
+    simulationMetadataValid ? blockNumber : 0n,
+    simulationMetadataValid ? blockHash : "0x" + "0".repeat(64),
+    { valid: simulationMetadataValid }
+  ));
 
   const evidence = {
     chainId: 56,
@@ -172,9 +190,10 @@ async function main() {
         liquidator: { address: liquidatorReport.implementation, ...liquidatorRuntime, matchesExpected: evidence.venus.liquidatorRuntimeMatch }
       }
     },
+    simulationMetadataValid,
     limitations: [
       "This collector performs JSON-RPC reads only. It never signs, broadcasts, deploys, or changes on-chain state.",
-      "A simulation evidence file is external input and is not independently authenticated by this collector; retain its fork block, exact calldata, trace, gas estimate and provenance for review.",
+      "The simulation evidence file must identify a successful exact-call fork simulation at the identical pinned block, with caller, Executor target and calldata. Its trace and provenance still require independent review.",
       "A PASS is only the evidence evaluator's structural/arithmetic result; independent review and separate approval remain mandatory."
     ]
   };
