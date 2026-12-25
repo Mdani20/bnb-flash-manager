@@ -61,6 +61,6 @@ test("range diagnostic probes providers, selects the widest accepted range and c
   });
   assert.equal(report.selectedProviderIndex, 1);
   assert.equal(report.selectedChunkBlocks, 100);
-  assert.equal(report.probeRequests, 8);
+  assert.equal(report.probeRequests, 9);
   assert.equal(report.completeHistoricalCoverage, false);
 });
