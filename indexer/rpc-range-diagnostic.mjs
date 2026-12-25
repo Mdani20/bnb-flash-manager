@@ -46,7 +46,7 @@ async function jsonRpc(endpoint, method, params) {
   const text = await response.text();
   let payload = null;
   try { payload = JSON.parse(text); } catch {}
-  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\\s+/g, " ").slice(0, 180));
+  if (!response.ok) throw new Error(method + " HTTP " + response.status + ": " + text.replace(/\s+/g, " ").slice(0, 180));
   if (payload?.error) throw new Error(method + " RPC " + payload.error.code + ": " + String(payload.error.message || "").slice(0, 180));
   return payload?.result;
 }
@@ -66,7 +66,7 @@ async function probe(rpc, market, span) {
     return { spanRequested: span, fromBlock, toBlock, status: "success", logCount: logs.length, elapsedMs: Date.now() - started };
   } catch (error) {
     const message = String(error?.message || error);
-    const http = message.match(/HTTP (\\d{3})/);
+    const http = message.match(/HTTP (\d{3})/);
     return {
       spanRequested: span, fromBlock, toBlock,
       status: "error", httpStatus: http ? Number(http[1]) : null,
@@ -153,14 +153,14 @@ export async function runRangeDiagnostic({
   if (outputPath) {
     const target = resolve(outputPath);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, JSON.stringify(report, null, 2) + "\\n");
+    await writeFile(target, JSON.stringify(report, null, 2) + "\n");
   }
   if (githubEnvPath) {
-    const safeEndpoint = String(selectedEndpoint).replace(/\\r|\\n/g, "");
+    const safeEndpoint = String(selectedEndpoint).replace(/\r|\n/g, "");
     await appendFile(githubEnvPath,
-      "BSC_RPC_URL=" + safeEndpoint + "\\n" +
-      "BSC_RPC_PREVIOUS_REQUESTS=" + probeRequests + "\\n" +
-      "SELECTED_CHUNK_BLOCKS=" + selected.maxSuccessfulSpan + "\\n"
+      "BSC_RPC_URL=" + safeEndpoint + "\n" +
+      "BSC_RPC_PREVIOUS_REQUESTS=" + probeRequests + "\n" +
+      "SELECTED_CHUNK_BLOCKS=" + selected.maxSuccessfulSpan + "\n"
     );
   }
   return report;
@@ -173,9 +173,9 @@ async function main() {
   if (!endpoints.length) throw new Error("Set BSC_ARCHIVE_RPC_URL, BSC_ARCHIVE_RPC_URLS or PUBLICNODE_BSC_RPC_URL");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
   const report = await runRangeDiagnostic({ endpoints, manifest, outputPath });
-  process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+  process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + resolve(process.argv[1])).href) {
-  main().catch(error => { process.stderr.write(String(error?.stack || error) + "\\n"); process.exitCode = 1; });
+  main().catch(error => { process.stderr.write(String(error?.stack || error) + "\n"); process.exitCode = 1; });
 }
