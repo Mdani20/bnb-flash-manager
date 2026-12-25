@@ -21,7 +21,7 @@ on:
         description: "Initial block span per log request; keep aligned with the verified RPC range limit"
         required: false
         type: number
-        default: 5000
+        default: 5
       max_rpc_requests:
         description: "Total RPC request budget per run, including preflight"
         required: false
@@ -65,6 +65,7 @@ jobs:
         env:
           BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
         run: |
           set -euo pipefail
           ARCHIVE_RPC_URL="${BSC_ARCHIVE_RPC_URL:-}"
@@ -78,7 +79,10 @@ jobs:
           echo "::add-mask::$ARCHIVE_RPC_URL"
           echo "BSC_RPC_URL=$ARCHIVE_RPC_URL" >> "$GITHUB_ENV"
           echo "BSC_ARCHIVE_RPC_URL=$ARCHIVE_RPC_URL" >> "$GITHUB_ENV"
-          echo "BSC_RPC_URLS=${BSC_ARCHIVE_RPC_URLS:-$ARCHIVE_RPC_URL}" >> "$GITHUB_ENV"
+          RPC_ENDPOINTS="${BSC_ARCHIVE_RPC_URLS:-}"
+          if [ -n "$ARCHIVE_RPC_URL" ]; then RPC_ENDPOINTS="$RPC_ENDPOINTS,$ARCHIVE_RPC_URL"; fi
+          if [ -n "${PUBLICNODE_BSC_RPC_URL:-}" ]; then RPC_ENDPOINTS="$RPC_ENDPOINTS,$PUBLICNODE_BSC_RPC_URL"; fi
+          echo "BSC_RPC_URLS=$RPC_ENDPOINTS" >> "$GITHUB_ENV"
 
       - name: Prepare persistent local state
         env:
@@ -110,9 +114,19 @@ jobs:
               "; verified market boundaries " + manifest.markets.length + "\\n");
           ' "$MANIFEST"
 
+      - name: Select RPC provider using bounded historical range probes
+        env:
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+          BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
+        run: |
+          set -euo pipefail
+          node indexer/rpc-range-diagnostic.mjs \
+            .cache/venus-historical-backfill/manifest.json \
+            .cache/venus-historical-backfill/rpc-range-diagnostic.json
+
       - name: Run bounded event-derived historical backfill
         env:
-          BSC_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
           BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
           CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
           MAX_RPC_REQUESTS: ${{ inputs.max_rpc_requests }}
@@ -127,9 +141,9 @@ jobs:
             exit 1
           fi
           export BSC_RPC_URL
-          # Start with a useful range; the scanner recursively bisects provider 413/range-limit responses.
-          # Existing checkpoints resume from their exact cursor; this does not refresh or discard coverage.
-          CHUNK_BLOCKS="${CHUNK_BLOCKS:-5000}"
+          # Prefer an explicit workflow input; otherwise use the range measured for the selected provider.
+          # The safe 5-block fallback is used only if the diagnostic cannot set a selection.
+          if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-500}"
           MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-400}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
