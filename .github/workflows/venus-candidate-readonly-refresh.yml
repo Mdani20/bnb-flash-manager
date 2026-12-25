@@ -63,21 +63,23 @@ jobs:
           if [ -s "$CHECKPOINT" ]; then
             node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
             node --input-type=module -e '
-            import { appendFileSync, readFileSync } from "node:fs";
+            import { readFileSync, writeFileSync } from "node:fs";
             const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
             if (report.chainId !== 56 || !Array.isArray(report.selectedCandidates)) {
               throw new Error("Historical candidate discovery report is invalid");
             }
             if (report.selectedCandidates.length > 0) {
-              appendFileSync(process.env.GITHUB_ENV,
-                "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
-              process.stdout.write("Using " + report.selectedCandidates.length +
+              writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
+              process.stdout.write("Prepared " + report.selectedCandidates.length +
                 " event-derived accounts from " + report.completeChunkCount +
-                " completed chunks across " + report.completeMarketCount + " markets.\n");
+                " completed chunks across " + report.completeMarketCount + " markets.\\n");
             } else {
-              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\n");
+              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\\n");
             }
             '
+            if [ -s artifacts/selected-candidates.json ]; then
+              echo "VENUS_CANDIDATES_JSON=$(cat artifacts/selected-candidates.json)" >> "$GITHUB_ENV"
+            fi
           else
             echo "No restored historical checkpoint; retaining the bounded fallback candidate list."
           fi
