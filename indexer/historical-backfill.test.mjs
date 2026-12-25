@@ -283,7 +283,7 @@ test("checkpoint rejects changed chunk contents through its integrity hash", asy
     await assert.rejects(() => runHistoricalBackfill({
       rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 5, markets: [market] },
       checkpointPath, chunkBlocks: 2, safeBlock: 5
-    }), /checkpoint chunk history is incomplete, out of bounds, or malformed/);
+    }), /Checkpoint chunk history is incomplete, out of bounds, or malformed/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
