@@ -222,7 +222,10 @@ export async function runHistoricalBackfill({
             !Array.isArray(chunk.candidates) ||
             chunk.candidates.some(candidate => typeof candidate !== "string" || !ADDRESS.test(candidate) || candidate !== candidate.toLowerCase()) ||
             !Number.isSafeInteger(chunk.logs) || chunk.logs < 0 ||
+            !Number.isSafeInteger(chunk.malformedLogs) || chunk.malformedLogs !== 0 ||
             !Number.isSafeInteger(chunk.uniqueCandidates) || chunk.uniqueCandidates !== chunk.candidates.length ||
+            new Set(chunk.candidates).size !== chunk.candidates.length ||
+            chunk.candidates.some((candidate, index, list) => index > 0 && list[index - 1] > candidate) ||
             !Number.isSafeInteger(chunk.rpcLogRequests) || chunk.rpcLogRequests < 1 ||
             !Number.isSafeInteger(chunk.rangeSplits) || chunk.rangeSplits < 0 ||
             !Number.isSafeInteger(chunk.transientFailures) || chunk.transientFailures < 0 ||
