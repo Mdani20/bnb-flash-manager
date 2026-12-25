@@ -85,6 +85,30 @@ test("adaptive range splitting is used for result-size errors, not rate limits",
   await assert.rejects(() => scanMarketRange(async () => { throw new Error("HTTP 429 rate limit exceeded"); }, market, 2, 3), /429/);
 });
 
+test("HTTP 413 payload-size responses trigger adaptive range splitting", async () => {
+  const calls = [];
+  const rpc = async (_method, params) => {
+    const filter = params[0];
+    const start = Number(BigInt(filter.fromBlock));
+    const end = Number(BigInt(filter.toBlock));
+    calls.push([start, end]);
+    if (end - start > 1) throw new Error("RPC HTTP 413");
+    return [];
+  };
+  const result = await scanMarketRange(rpc, market, 2, 5);
+  assert.equal(result.complete, true);
+  assert.equal(result.rangeSplits, 1);
+  assert.equal(result.rpcLogRequests, 3);
+  assert.deepEqual(calls, [[2, 5], [2, 3], [4, 5]]);
+});
+
+test("HTTP 413 for a single block remains a hard error", async () => {
+  await assert.rejects(
+    () => scanMarketRange(async () => { throw new Error("RPC HTTP 413"); }, market, 2, 2),
+    /HTTP 413/
+  );
+});
+
 test("backfill refuses a safe block beyond the verified manifest pin", async () => {
   await assert.rejects(() => runHistoricalBackfill({
     rpc: async () => "0x",
