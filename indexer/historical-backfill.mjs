@@ -49,7 +49,7 @@ export async function jsonRpc(rpcUrl, method, params, fetchImpl = fetch) {
     }
     if (!response.ok) {
       const status = response.status;
-      let responseDetail = "";
+          responseDetail = (await response.text()).split(rpcUrl).join("[redacted-rpc-url]").slice(0, 512);
       try {
         if (typeof response.text === "function") {
           responseDetail = (await response.text()).replace(/https?:\\/\\/[^\\s"'<>]+/g, "[redacted-rpc-url]").slice(0, 512);
