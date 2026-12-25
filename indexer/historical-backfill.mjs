@@ -9,14 +9,20 @@ const TRANSIENT = /429|rate.?limit|too many requests|timeout|temporar|overload|E
 const RANGE_LIMIT = /range too large|block range|too many results|response size|query returned more than/i;
 
 export function validateManifest(manifest) {
-  if (manifest?.chainId !== 56 || !Array.isArray(manifest.markets) || !manifest.markets.length) {
-    throw new Error("Manifest must declare chainId=56 and a non-empty markets array");
+  if (manifest?.status !== "verified" || manifest?.chainId !== 56 ||
+      !Number.isSafeInteger(manifest.pinnedBlock) || manifest.pinnedBlock < 1 ||
+      !Array.isArray(manifest.markets) || !manifest.markets.length) {
+    throw new Error("Manifest must be verified, declare chainId=56, a pinnedBlock, and a non-empty markets array");
+  }
+  if (manifest.marketsDiscovered !== undefined && manifest.marketsDiscovered !== manifest.markets.length) {
+    throw new Error("Manifest marketsDiscovered count does not match its markets array");
   }
   const seen = new Set();
   return manifest.markets.map((item, index) => {
     const address = String(item?.address || "").toLowerCase();
     const deploymentBlock = item?.deploymentBlock;
-    if (!ADDRESS.test(address) || !Number.isSafeInteger(deploymentBlock) || deploymentBlock < 1) {
+    if (!ADDRESS.test(address) || !Number.isSafeInteger(deploymentBlock) ||
+        deploymentBlock < 1 || deploymentBlock > manifest.pinnedBlock) {
       throw new Error("Invalid address or deploymentBlock at markets[" + index + "]");
     }
     if (seen.has(address)) throw new Error("Duplicate market address: " + address);
@@ -118,6 +124,9 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
 
 export async function runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks = 2000, safeBlock }) {
   const markets = validateManifest(manifest);
+  if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > manifest.pinnedBlock) {
+    throw new Error("safeBlock must be a verified block at or below the manifest pinnedBlock");
+  }
   if (!Number.isSafeInteger(chunkBlocks) || chunkBlocks < 1 || chunkBlocks > 100000) {
     throw new Error("chunkBlocks must be an integer between 1 and 100000");
   }
@@ -229,6 +238,8 @@ async function main() {
   }
   if (safeBlock > latest) throw new Error("RPC returned a safe block above latest");
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
+  // Never claim event coverage beyond the block at which the market set was discovered.
+  safeBlock = Math.min(safeBlock, manifest.pinnedBlock);
   const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
