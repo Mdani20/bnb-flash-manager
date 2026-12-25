@@ -1,6 +1,11 @@
 name: BNB archive RPC provider probe (read-only)
 
 on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/bnb-archive-rpc-provider-probe.yml"
   workflow_dispatch:
 
 permissions:
