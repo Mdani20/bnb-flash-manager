@@ -190,11 +190,11 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Venus flash-loan authorization is overridden only in this local fork; this is not live authorization.
     function testDec25UsdtBusdCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141376345;
-        address borrower = 0xf37a8fad82771ee2c27b698163646cb99e228ca9;
+        address borrower = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
         address vUsdt = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
         address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
-        address usdt = 0x55d398326f99059ff775485246999027b3197955;
-        address busd = 0xe9e7cea3dedca5984780bafc599bd69add087d56;
+        address usdt = 0x55d398326f99059fF775485246999027B3197955;
+        address busd = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
         uint256 repayAmount = 229768078221989513;
         uint256 amountOutMin = 238605255355414139;
         uint256 gasPriceScenarioWei = 50_000_000;
