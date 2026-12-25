@@ -98,8 +98,8 @@ jobs:
             lines.push(
               "",
               "### " + p.borrower,
-              "- Debt market: " + p.debtMarket,
-              "- Collateral market: " + p.collateralMarket,
+              "- Debt market: " + (p.pair?.borrowedMarket || "unavailable"),
+              "- Collateral market: " + (p.pair?.collateralMarket || "unavailable"),
               "- USD margin after intrinsic gas floor: $" + usd(p.afterIntrinsicGasFloorUsdWad),
               "- Maximum affordable gas units: " + p.maximumAffordableGasUnits,
               "- Pinned block: " + (p.pair?.blockTag || "unavailable"),
