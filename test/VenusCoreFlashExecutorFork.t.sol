@@ -195,8 +195,6 @@ contract VenusCoreFlashExecutorForkTest {
         address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
         address usdt = 0x55d398326f99059fF775485246999027B3197955;
         address busd = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
-        uint256 repayAmount = 229768078221989513;
-        uint256 amountOutMin = 238605255355414139;
         uint256 gasPriceScenarioWei = 50_000_000;
 
         vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
@@ -214,20 +212,68 @@ contract VenusCoreFlashExecutorForkTest {
         require(abi.decode(accrueCollateralData, (uint256)) == 0, "vBUSD accrual error");
 
         uint256 freshDebt = IVTokenCoreExecutor(vUsdt).borrowBalanceCurrent(borrower);
-        require(freshDebt == repayAmount, "candidate debt changed from pinned scan");
+        require(freshDebt == 229768078221989513, "candidate debt changed from pinned scan");
+        (bool closeFactorOk, bytes memory closeFactorData) =
+            UNITROLLER.staticcall(abi.encodeWithSignature("closeFactorMantissa()"));
+        require(closeFactorOk && closeFactorData.length >= 32, "close factor read unavailable");
+        uint256 closeFactor = abi.decode(closeFactorData, (uint256));
+        uint256 repayAmount = freshDebt * closeFactor / WAD;
+        require(repayAmount > 0 && repayAmount < freshDebt, "expected live close-factor cap not found");
+
+        // Venus' actual liquidation policy is authoritative: the full-debt request is
+        // rejected even though the forced-liquidation storage flag is set.
+        (bool fullPolicyOk, bytes memory fullPolicyData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature(
+                "liquidateBorrowAllowed(address,address,address,address,uint256)",
+                vUsdt, vBusd, LIQUIDATOR, borrower, freshDebt
+            )
+        );
+        require(fullPolicyOk && fullPolicyData.length >= 32, "full-repay policy read unavailable");
+        uint256 fullPolicyError = abi.decode(fullPolicyData, (uint256));
+        (bool cappedPolicyOk, bytes memory cappedPolicyData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature(
+                "liquidateBorrowAllowed(address,address,address,address,uint256)",
+                vUsdt, vBusd, LIQUIDATOR, borrower, repayAmount
+            )
+        );
+        require(cappedPolicyOk && cappedPolicyData.length >= 32, "capped-repay policy read unavailable");
+        uint256 cappedPolicyError = abi.decode(cappedPolicyData, (uint256));
+        require(fullPolicyError == 17 && cappedPolicyError == 0, "live policy did not enforce expected close-factor cap");
+        emit CandidatePreflight(
+            block.number, freshDebt, freshDebt, closeFactor,
+            repayAmount, fullPolicyError, cappedPolicyError
+        );
+
         uint256 borrowerCollateral = IERC20Fork(vBusd).balanceOf(borrower);
         (bool seizeOk, bytes memory seizeData) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
                 "liquidateCalculateSeizeTokens(address,address,address,uint256)",
-                borrower,
-                vUsdt,
-                vBusd,
-                repayAmount
+                borrower, vUsdt, vBusd, repayAmount
             )
         );
         require(seizeOk && seizeData.length >= 64, "same-block seize quote unavailable");
         (uint256 seizeError, uint256 seizeTokens) = abi.decode(seizeData, (uint256, uint256));
         require(seizeError == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral, "seize exceeds borrower collateral");
+
+        (bool incentiveOk, bytes memory incentiveData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("getEffectiveLiquidationIncentive(address,address)", borrower, vBusd)
+        );
+        require(incentiveOk && incentiveData.length >= 32, "effective liquidation incentive unavailable");
+        uint256 incentive = abi.decode(incentiveData, (uint256));
+        (bool treasuryOk, bytes memory treasuryData) = LIQUIDATOR.staticcall(
+            abi.encodeWithSignature("treasuryPercentMantissa()")
+        );
+        require(treasuryOk && treasuryData.length >= 32, "treasury share unavailable");
+        uint256 treasuryShare = abi.decode(treasuryData, (uint256));
+        (bool exchangeRateOk, bytes memory exchangeRateData) = vBusd.staticcall(
+            abi.encodeWithSignature("exchangeRateStored()")
+        );
+        require(exchangeRateOk && exchangeRateData.length >= 32, "collateral exchange rate unavailable");
+        uint256 exchangeRate = abi.decode(exchangeRateData, (uint256));
+        uint256 bonusTokens = seizeTokens * (incentive - WAD) / incentive;
+        uint256 protocolSeizeTokens = bonusTokens * treasuryShare / WAD;
+        uint256 liquidatorSeizeTokens = seizeTokens - protocolSeizeTokens;
+        uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
 
         // Confirm this candidate's force-liquidation flag and Liquidator account restriction.
         bytes32 marketForcedSlot = keccak256(abi.encode(vBusd, uint256(45)));
@@ -262,6 +308,14 @@ contract VenusCoreFlashExecutorForkTest {
         require(IVTokenCoreExecutor(vUsdt).isFlashLoanEnabled(), "vUSDT flash loan disabled");
         require(IERC20Fork(usdt).balanceOf(vUsdt) >= repayAmount, "vUSDT flash cash insufficient");
 
+        address[] memory path = new address[](2);
+        path[0] = busd;
+        path[1] = usdt;
+        uint256[] memory liquidationQuote =
+            IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(collateralUnderlying, path);
+        require(liquidationQuote.length == 2 && liquidationQuote[1] > repayAmount, "capped liquidation quote not profitable before gas");
+        uint256 amountOutMin = liquidationQuote[1] * 9_900 / 10_000;
+
         VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
         executor.setProfitRecipient(address(0xBEEF));
         // Local-fork-only protocol authorization. Never written to BNB mainnet.
@@ -271,9 +325,6 @@ contract VenusCoreFlashExecutorForkTest {
         executor.setTokenAllowed(usdt, true);
         executor.setTokenAllowed(busd, true);
 
-        address[] memory path = new address[](2);
-        path[0] = busd;
-        path[1] = usdt;
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: borrower,
             debtMarket: IVTokenCoreExecutor(vUsdt),
