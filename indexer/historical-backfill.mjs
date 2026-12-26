@@ -186,7 +186,8 @@ export async function scanMarketRange(rpc, market, fromBlock, toBlock, options =
 
 export async function runHistoricalBackfill({
   rpc, manifest, checkpointPath, chunkBlocks = 5, safeBlock,
-  maxRpcRequests = 500, maxChunksPerRun = 10, initialRpcRequests = 0
+  maxRpcRequests = 500, maxChunksPerRun = 10, initialRpcRequests = 0,
+  concurrency = 1
 }) {
   const markets = validateManifest(manifest);
   if (!Number.isSafeInteger(safeBlock) || safeBlock < 0 || safeBlock > manifest.pinnedBlock) {
@@ -197,8 +198,9 @@ export async function runHistoricalBackfill({
   }
   if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1 ||
       !Number.isSafeInteger(maxChunksPerRun) || maxChunksPerRun < 1 ||
-      !Number.isSafeInteger(initialRpcRequests) || initialRpcRequests < 0 || initialRpcRequests > maxRpcRequests) {
-    throw new Error("RPC request and chunk budgets must be positive safe integers; initialRpcRequests must fit the RPC budget");
+      !Number.isSafeInteger(initialRpcRequests) || initialRpcRequests < 0 || initialRpcRequests > maxRpcRequests ||
+      !Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+    throw new Error("RPC/chunk budgets and concurrency must be safe; concurrency must be between 1 and 8");
   }
 
   const manifestFingerprint = manifest.pinnedBlock + "|" + markets
@@ -332,46 +334,65 @@ export async function runHistoricalBackfill({
     await rename(temp, target);
   };
 
-  // One chunk per market turn. Persist the next market pointer so small run
-  // budgets (for example 10 chunks across 55 markets) make forward progress
-  // across the entire manifest instead of starving markets at the end.
+  // Bounded batch scheduler: scan independent markets concurrently, then commit
+  // all successful chunks together so checkpoint writes remain atomic and race-free.
   while (!stoppedReason && completedChunksThisRun < maxChunksPerRun &&
       states.some(state => state.cursor < safeBlock)) {
-    let selectedIndex = -1;
-    for (let offset = 0; offset < markets.length; offset++) {
+    const batch = [];
+    const selected = new Set();
+    for (let offset = 0; offset < markets.length && batch.length < concurrency &&
+        completedChunksThisRun + batch.length < maxChunksPerRun; offset++) {
       const index = (nextMarketIndex + offset) % markets.length;
-      if (states[index].cursor < safeBlock) {
-        selectedIndex = index;
-        break;
-      }
+      if (states[index].cursor >= safeBlock || selected.has(index)) continue;
+      selected.add(index);
+      const state = states[index];
+      batch.push({
+        index,
+        state,
+        from: state.cursor + 1,
+        to: Math.min(safeBlock, state.cursor + chunkBlocks)
+      });
     }
-    if (selectedIndex < 0) break;
+    if (batch.length === 0) break;
 
-    const state = states[selectedIndex];
-    const from = state.cursor + 1;
-    const to = Math.min(safeBlock, from + chunkBlocks - 1);
-    let chunk;
-    try {
-      chunk = await scanMarketRange(budgetRpc, state.market, from, to);
-    } catch (error) {
-      if (error.code === "BACKFILL_BUDGET_EXHAUSTED") {
-        stoppedReason = "rpc_request_budget";
-        break;
+    const results = await Promise.allSettled(batch.map(item =>
+      scanMarketRange(budgetRpc, item.state.market, item.from, item.to)
+    ));
+    let budgetExhausted = false;
+    let firstFailure = null;
+    let lastCommittedIndex = null;
+
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      const item = batch[i];
+      if (result.status === "rejected") {
+        if (result.reason?.code === "BACKFILL_BUDGET_EXHAUSTED") budgetExhausted = true;
+        else if (!firstFailure) firstFailure = result.reason;
+        continue;
       }
-      throw error;
+      const state = item.state;
+      const chunk = result.value;
+      chunk.checkpointHash = checkpointChunkHash(chunk);
+      state.chunks.push(chunk);
+      state.cursor = item.to;
+      state.report.chunks = [...state.chunks];
+      state.report.indexedThrough = item.to;
+      state.report.complete = state.cursor === safeBlock;
+      state.report.candidateCountInScannedChunks = new Set(state.chunks.flatMap(entry => entry.candidates)).size;
+      checkpoint.markets[state.market.address] = { cursor: state.cursor, chunks: [...state.chunks] };
+      completedChunksThisRun++;
+      lastCommittedIndex = item.index;
     }
 
-    chunk.checkpointHash = checkpointChunkHash(chunk);
-    state.chunks.push(chunk);
-    state.cursor = to;
-    state.report.chunks = [...state.chunks];
-    state.report.indexedThrough = to;
-    state.report.complete = state.cursor === safeBlock;
-    state.report.candidateCountInScannedChunks = new Set(state.chunks.flatMap(item => item.candidates)).size;
-    checkpoint.markets[state.market.address] = { cursor: state.cursor, chunks: [...state.chunks] };
-    completedChunksThisRun++;
-    nextMarketIndex = (selectedIndex + 1) % markets.length;
-    await persistCheckpoint();
+    if (lastCommittedIndex !== null) {
+      nextMarketIndex = (lastCommittedIndex + 1) % markets.length;
+      await persistCheckpoint();
+    }
+    if (firstFailure) throw firstFailure;
+    if (budgetExhausted) {
+      stoppedReason = "rpc_request_budget";
+      break;
+    }
   }
 
   for (const state of states) {
@@ -391,7 +412,7 @@ export async function runHistoricalBackfill({
   return {
     chainId: 56, pinnedBlock: manifest.pinnedBlock, safeBlock, coverageComplete,
     stoppedReason, scheduler: "round_robin", nextMarketIndex,
-    scheduledChunkCapacity: maxChunksPerRun, unusedChunkBudget: 0,
+    scheduledChunkCapacity: maxChunksPerRun, concurrency, unusedChunkBudget: 0,
     rpcRequests, preflightRpcRequests: initialRpcRequests,
     backfillRpcRequests: rpcRequests - initialRpcRequests, maxRpcRequests, completedChunksThisRun, maxChunksPerRun,
     marketCount: reports.length, markets: reports,
@@ -412,6 +433,7 @@ async function main() {
   const chunkBlocks = Number(value("--chunk-blocks") || 5);
   const maxRpcRequests = Number(value("--max-rpc-requests") || 500);
   const maxChunksPerRun = Number(value("--max-chunks-per-run") || 400);
+  const concurrency = Number(value("--concurrency") || process.env.BACKFILL_CONCURRENCY || 1);
   const rpcUrl = process.env.BSC_RPC_URL;
   if (!manifestPath || !rpcUrl) throw new Error("Usage: BSC_RPC_URL=... node indexer/historical-backfill.mjs --manifest <json> [--checkpoint <json>] [--chunk-blocks 5] [--max-rpc-requests 500] [--max-chunks-per-run 10]");
   if (!Number.isSafeInteger(maxRpcRequests) || maxRpcRequests < 1) throw new Error("--max-rpc-requests must be a positive safe integer");
@@ -441,7 +463,7 @@ async function main() {
   const manifest = JSON.parse(await readFile(resolve(manifestPath), "utf8"));
   // Never claim event coverage beyond the block at which the market set was discovered.
   safeBlock = Math.min(safeBlock, manifest.pinnedBlock);
-  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, maxRpcRequests, maxChunksPerRun, initialRpcRequests: preflightRpcRequests });
+  const report = await runHistoricalBackfill({ rpc, manifest, checkpointPath, chunkBlocks, safeBlock, maxRpcRequests, maxChunksPerRun, initialRpcRequests: preflightRpcRequests, concurrency });
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
