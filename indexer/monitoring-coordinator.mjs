@@ -155,7 +155,7 @@ export class MonitoringCoordinator {
               if (cooldownUntil > now) return { created: false, throttled: true, task: null };
             }
             for (const [key, value] of all) {
-              if (value.status === "completed" && now - Date.parse(value.completedAt || value.createdAt) > COMPLETED_RETENTION_MS) {
+              if (["completed", "expired"].includes(value.status) && now - Date.parse(value.completedAt || value.expiredAt || value.createdAt) > COMPLETED_RETENTION_MS) {
                 await tx.delete(key);
               }
             }
@@ -172,7 +172,7 @@ export class MonitoringCoordinator {
               }
               if (retained.size >= MAX_RETAINED_TASKS) throw new Error("Task storage is full; no completed records can be pruned");
             }
-            const record = { ...task, status: "queued", createdAt: new Date(now).toISOString(), lease: null, result: null };
+            const record = { ...task, status: "queued", createdAt: new Date(now).toISOString(), expiresAt: now + (task.taskType === "borrower_health" ? 10 * 60 * 1000 : 30 * 60 * 1000), lease: null, result: null };
             await tx.put("task:" + task.taskId, record);
             if (cooldownKey) await tx.put(cooldownKey, now + BORROWER_TASK_COOLDOWN_MS);
             return { created: true, task: record };
@@ -204,11 +204,18 @@ export class MonitoringCoordinator {
         if (principal.role === "android-observer") return json({ ok: true, task: null, reason: "observer_only" });
         const result = await this.state.storage.transaction(async tx => {
           const tasks = await tx.list({ prefix: "task:" });
-          const candidates = [...tasks.entries()]
-            .map(([key, value]) => ({ key, value }))
-            .filter(item => item.value.status === "queued" ||
-              (item.value.status === "leased" && Number(item.value.lease?.expiresAt || 0) <= now))
-            .sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt));
+          const candidates = [];
+          for (const [key, value] of tasks) {
+            if (["queued", "leased"].includes(value.status) && Number(value.expiresAt || 0) <= now) {
+              await tx.put(key, { ...value, status: "expired", expiredAt: new Date(now).toISOString(), lease: null });
+              continue;
+            }
+            if (value.status === "queued" ||
+                (value.status === "leased" && Number(value.lease?.expiresAt || 0) <= now)) {
+              candidates.push({ key, value });
+            }
+          }
+          candidates.sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt));
           const selected = candidates[0];
           if (!selected) return null;
           const leaseToken = randomToken();
