@@ -68,10 +68,23 @@ async function executeTask(task) {
     const chainId = Number(BigInt(await rpc("eth_chainId", [])));
     if (chainId !== 56) throw new Error("RPC endpoint is not BNB Chain ID 56");
     const blockNumber = Number(BigInt(await rpc("eth_blockNumber", [])));
-    return { chainId, blockNumber, rpcChainId: chainId, status: "read_only_rpc_ok" };
+    const blockTag = hexBlock(blockNumber);
+    const block = await rpc("eth_getBlockByNumber", [blockTag, false]);
+    const blockHash = String(block?.hash || "").toLowerCase();
+    if (Number(BigInt(block?.number || "0x0")) !== blockNumber || !/^0x[a-f0-9]{64}$/.test(blockHash)) {
+      throw new Error("RPC health probe could not verify its reported block hash");
+    }
+    return { chainId, blockNumber, blockHash, rpcChainId: chainId, status: "read_only_rpc_ok" };
   }
   const blockNumber = Number(task.payload.blockNumber);
   const blockTag = hexBlock(blockNumber);
+  const pinnedBlock = await rpc("eth_getBlockByNumber", [blockTag, false]);
+  const blockHash = String(pinnedBlock?.hash || "").toLowerCase();
+  if (Number(BigInt(pinnedBlock?.number || "0x0")) !== blockNumber ||
+      !/^0x[a-f0-9]{64}$/.test(blockHash) ||
+      blockHash !== String(task.payload.blockHash || "").toLowerCase()) {
+    throw new Error("RPC endpoint block does not match the task's pinned BNB block hash");
+  }
   if (task.taskType === "borrower_health") {
     const account = String(task.payload.account || "").toLowerCase();
     if (!/^0x[a-f0-9]{40}$/.test(account)) throw new Error("Invalid borrower account");
@@ -80,7 +93,7 @@ async function executeTask(task) {
     if (typeof raw !== "string" || !/^0x[0-9a-f]{192}$/i.test(raw)) throw new Error("Unexpected Comptroller liquidity response");
     const words = raw.slice(2).match(/.{64}/g);
     return {
-      chainId: 56, blockNumber,
+      chainId: 56, blockNumber, blockHash,
       errorCode: BigInt("0x" + words[0]).toString(),
       liquidityRaw: BigInt("0x" + words[1]).toString(),
       shortfallRaw: BigInt("0x" + words[2]).toString(),
@@ -95,7 +108,7 @@ async function executeTask(task) {
     }
     const returnData = await rpc("eth_call", [{ to: router, data: calldata }, blockTag]);
     if (typeof returnData !== "string" || !/^0x[0-9a-f]*$/i.test(returnData)) throw new Error("Invalid eth_call response");
-    return { chainId: 56, blockNumber, router, returnData, status: "read_only_dex_call" };
+    return { chainId: 56, blockNumber, blockHash, router, returnData, status: "read_only_dex_call" };
   }
   throw new Error("Unsupported task type");
 }
