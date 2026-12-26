@@ -6,7 +6,7 @@ This agent is a Preview-only, read-only worker. It does not contain a wallet, pr
 
 The coordinator API is exposed through the Preview indexer Worker at:
 
-`https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/nodes`
+`https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev/nodes`
 
 The API remains unavailable until the Preview Worker is deployed with the `MONITORING_COORDINATOR` Durable Object migration and the Preview configuration is verified.
 
@@ -17,9 +17,9 @@ Use the authenticated Preview admin token locally. Do not paste it into chat, co
 Windows PowerShell:
 
 ```powershell
-$env:ADMIN_TOKEN = "<PREVIEW_ADMIN_TOKEN>"
+$env:WATCHER_CONTROL_TOKEN = "<PREVIEW_WATCHER_CONTROL_TOKEN>"
 $body = @{ nodeId = "desktop-node-01"; role = "desktop" } | ConvertTo-Json
-$result = Invoke-RestMethod -Method Post -Uri "https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/nodes/admin/enroll" -Headers @{ Authorization = "Bearer $env:ADMIN_TOKEN" } -ContentType "application/json" -Body $body
+$result = Invoke-RestMethod -Method Post -Uri "https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev/nodes/admin/enroll" -Headers @{ Authorization = "Bearer $env:WATCHER_CONTROL_TOKEN" } -ContentType "application/json" -Body $body
 $env:MONITORING_DEVICE_TOKEN = $result.deviceToken
 ```
 
@@ -37,7 +37,7 @@ node indexer/monitoring-node.mjs
 
 Set these environment variables before starting:
 
-- `MONITORING_URL=https://bnb-flash-manager-readonly-preview.mohsendani20.workers.dev/nodes`
+- `MONITORING_URL=https://bnb-liquidation-watcher-preview.mohsendani20.workers.dev/nodes`
 - `MONITORING_DEVICE_TOKEN=<one-time-enrollment-token>`
 - `BSC_RPC_URLS=<read-only-RPC-URL-1>,<read-only-RPC-URL-2>`
 
