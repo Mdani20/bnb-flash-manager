@@ -65,7 +65,7 @@ jobs:
           }
           writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
           appendFileSync(process.env.GITHUB_ENV,
-            "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\\n");
+            "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
           const summary = [
             "## Historical candidate discovery",
             "",
@@ -76,7 +76,7 @@ jobs:
             "- Accounts selected for live recheck: " + report.selectedCandidates.length,
             "",
             "Selection is based on event history only; current shortfall and profitability are evaluated separately."
-          ].join("\\n") + "\\n";
+          ].join("\n") + "\n";
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
           console.log(JSON.stringify({
             pinnedBlock: report.pinnedBlock,
