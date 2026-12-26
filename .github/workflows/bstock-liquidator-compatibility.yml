@@ -15,7 +15,6 @@ on:
       - "indexer/scan-candidate-health.mjs"
       - "indexer/liquidation-engine.js"
   pull_request:
-  pull_request:
     paths:
       - "indexer/bstock-liquidator-verifier.js"
       - "indexer/bstock-liquidator-verifier.test.mjs"
