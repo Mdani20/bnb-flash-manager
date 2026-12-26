@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/venus-historical-backfill
-          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
 
@@ -164,7 +164,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/venus-historical-backfill
-          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload read-only coverage evidence
         if: ${{ always() }}
