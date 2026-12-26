@@ -671,7 +671,7 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Uses the exact live-scan block. Any authorization slot override is confined to this disposable fork.
     function testDec27AdaBusdCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141675994;
-        address borrower = 0x5D1124FB77c539eC92e3ef853053bBcE1E98271b;
+        address borrower = 0x5D1124FB77c539eC92E3ef853053bBcE1E98271b;
         address vAda = 0x9A0AF7FDb2065Ce470D72664DE73cAE409dA28Ec;
         address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
         address ada = 0x3EE2200Efb3400fAbB9AacF31297cBdD1d435D47;
