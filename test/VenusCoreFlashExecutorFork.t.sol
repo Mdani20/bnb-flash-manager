@@ -828,6 +828,161 @@ contract VenusCoreFlashExecutorForkTest {
         // Measurement only: netProfitRaw is the decision metric; no live trade is promoted here.
     }
 
+
+    /// @notice Full local-fork simulation of the live ETH-debt/XVS-collateral candidate.
+    /// @dev Pinned to the live scan's evaluated block; all authorization changes stay on the disposable fork.
+    function testDec27EthXvsCandidateFullForkSimulation() public {
+        uint256 candidateBlock = 141679451;
+        address borrower = 0xb3fc535f715a163bfeb71f40082f5fc1c60e1667;
+        address vEth = 0xf508fcd89b8bd15579dc79a6827cb4686a3592c8;
+        address vXvs = 0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d;
+        address ethToken = 0x2170ed0880ac9a755fd29b2688956bd959f933f8;
+        address xvsToken = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
+        uint256 gasPriceScenarioWei = 50_000_000;
+
+        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
+        require(block.chainid == 56 && block.number == candidateBlock, "ETH/XVS candidate fork block mismatch");
+        require(uint256(vm.load(UNITROLLER, bytes32(FLASH_PAUSED_SLOT))) & 0xff == 0, "Venus flash loans paused");
+
+        (bool accrueDebtOk, bytes memory accrueDebtData) =
+            vEth.call(abi.encodeWithSignature("accrueInterest()"));
+        require(accrueDebtOk && accrueDebtData.length >= 32, "vETH accrual failed");
+        require(abi.decode(accrueDebtData, (uint256)) == 0, "vETH accrual error");
+        (bool accrueCollateralOk, bytes memory accrueCollateralData) =
+            vXvs.call(abi.encodeWithSignature("accrueInterest()"));
+        require(accrueCollateralOk && accrueCollateralData.length >= 32, "vXVS accrual failed");
+        require(abi.decode(accrueCollateralData, (uint256)) == 0, "vXVS accrual error");
+
+        uint256 freshDebt = IVTokenCoreExecutor(vEth).borrowBalanceCurrent(borrower);
+        require(freshDebt > 0, "candidate ETH debt is zero");
+        (bool closeFactorOk, bytes memory closeFactorData) =
+            UNITROLLER.staticcall(abi.encodeWithSignature("closeFactorMantissa()"));
+        require(closeFactorOk && closeFactorData.length >= 32, "close factor unavailable");
+        uint256 maxCloseFactorRepay = freshDebt * abi.decode(closeFactorData, (uint256)) / WAD;
+        require(maxCloseFactorRepay > 0, "close-factor repay cap is zero");
+
+        uint256 borrowerCollateral = IERC20Fork(vXvs).balanceOf(borrower);
+        require(borrowerCollateral > 0, "candidate XVS collateral is zero");
+        uint256 low;
+        uint256 high = maxCloseFactorRepay;
+        while (low < high) {
+            uint256 mid = low + (high - low + 1) / 2;
+            (uint256 quoteError, uint256 seizeTokens) =
+                _quoteCandidateSeizeTokens(borrower, vEth, vXvs, mid);
+            if (quoteError == 0 && seizeTokens <= borrowerCollateral) low = mid;
+            else high = mid - 1;
+        }
+        uint256 collateralBackedRepay = low;
+        uint256 repayAmount = collateralBackedRepay * COLLATERAL_HEADROOM_BPS / 10_000;
+        require(repayAmount > 0, "no collateral-backed ETH repay");
+
+        (bool policyOk, bytes memory policyData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature(
+                "liquidateBorrowAllowed(address,address,address,address,uint256)",
+                vEth, vXvs, LIQUIDATOR, borrower, repayAmount
+            )
+        );
+        require(policyOk && policyData.length >= 32, "Venus liquidation policy unavailable");
+        require(abi.decode(policyData, (uint256)) == 0, "Venus rejected ETH/XVS liquidation");
+
+        (uint256 seizeError, uint256 seizeTokens) =
+            _quoteCandidateSeizeTokens(borrower, vEth, vXvs, repayAmount);
+        require(seizeError == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral,
+            "XVS seize exceeds borrower collateral");
+
+        (bool restrictionOk, bytes memory restrictionData) =
+            LIQUIDATOR.staticcall(abi.encodeWithSignature("liquidationRestricted(address)", borrower));
+        require(restrictionOk && restrictionData.length >= 32, "borrower restriction read unavailable");
+        require(!abi.decode(restrictionData, (bool)),
+            "borrower restriction requires exact project Executor allowlist");
+
+        (bool incentiveOk, bytes memory incentiveData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("getEffectiveLiquidationIncentive(address,address)", borrower, vXvs)
+        );
+        require(incentiveOk && incentiveData.length >= 32, "liquidation incentive unavailable");
+        uint256 incentive = abi.decode(incentiveData, (uint256));
+        (bool treasuryOk, bytes memory treasuryData) =
+            LIQUIDATOR.staticcall(abi.encodeWithSignature("treasuryPercentMantissa()"));
+        require(treasuryOk && treasuryData.length >= 32, "treasury share unavailable");
+        uint256 treasuryShare = abi.decode(treasuryData, (uint256));
+        (bool exchangeOk, bytes memory exchangeData) =
+            vXvs.staticcall(abi.encodeWithSignature("exchangeRateStored()"));
+        require(exchangeOk && exchangeData.length >= 32, "vXVS exchange rate unavailable");
+        uint256 exchangeRate = abi.decode(exchangeData, (uint256));
+        uint256 bonusTokens = seizeTokens * (incentive - WAD) / incentive;
+        uint256 protocolSeizeTokens = bonusTokens * treasuryShare / WAD;
+        uint256 liquidatorSeizeTokens = seizeTokens - protocolSeizeTokens;
+        uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
+        require(collateralUnderlying > 0, "no XVS underlying received");
+
+        require(IVTokenCoreExecutor(vEth).isFlashLoanEnabled(), "vETH flash loan disabled");
+        require(IERC20Fork(ethToken).balanceOf(vEth) >= repayAmount, "vETH flash cash insufficient");
+
+        address[] memory path = new address[](3);
+        path[0] = xvsToken;
+        path[1] = WBNB;
+        path[2] = ethToken;
+        uint256[] memory liquidationQuote =
+            IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(collateralUnderlying, path);
+        require(liquidationQuote.length == 3 && liquidationQuote[2] > repayAmount,
+            "same-block XVS/ETH quote is not gross-profitable");
+        uint256 amountOutMin = liquidationQuote[2] * 9_900 / 10_000;
+
+        VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
+        executor.setProfitRecipient(address(0xBEEF));
+        bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
+        vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
+        executor.setRouter(PANCAKE_V2_ROUTER, true);
+        executor.setTokenAllowed(ethToken, true);
+        executor.setTokenAllowed(xvsToken, true);
+        executor.setTokenAllowed(WBNB, true);
+
+        VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
+            borrower: borrower,
+            debtMarket: IVTokenCoreExecutor(vEth),
+            flashLoanMarket: IVTokenCoreExecutor(vEth),
+            collateralMarket: IVTokenCoreExecutor(vXvs),
+            repayAmount: repayAmount,
+            router: PANCAKE_V2_ROUTER,
+            path: path,
+            amountOutMin: amountOutMin,
+            minProfit: 1,
+            deadline: block.timestamp + 60
+        });
+
+        address recipient = address(0xBEEF);
+        uint256 recipientBefore = IERC20Fork(ethToken).balanceOf(recipient);
+        address[] memory bnbToEth = new address[](2);
+        bnbToEth[0] = WBNB;
+        bnbToEth[1] = ethToken;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToEth);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/ETH gas conversion unavailable");
+
+        bytes memory transactionCalldata =
+            abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
+        vm.txGasPrice(gasPriceScenarioWei);
+        uint256 gasBefore = gasleft();
+        (bool executionOk, bytes memory executionResult) = address(executor).call(transactionCalldata);
+        if (!executionOk) {
+            assembly { revert(add(executionResult, 32), mload(executionResult)) }
+        }
+        uint256 gasUsedUpperBound = gasBefore - gasleft() + _calldataIntrinsicGas(transactionCalldata);
+
+        uint256 realizedProfit = IERC20Fork(ethToken).balanceOf(recipient) - recipientBefore;
+        require(realizedProfit > 0, "fork liquidation produced no positive ETH proceeds");
+        uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
+        uint256 gasCostRaw = _ceilDiv(gasCostWei * bnbQuote[1], WAD);
+        uint256 gasReserveRaw = _ceilDiv(gasCostRaw * 12_000, 10_000);
+        uint256 netProfitRaw = realizedProfit > gasReserveRaw ? realizedProfit - gasReserveRaw : 0;
+        uint256 breakEvenGasPriceWei = realizedProfit * WAD / (gasUsedUpperBound * bnbQuote[1]);
+
+        emit CandidateSizing(maxCloseFactorRepay, borrowerCollateral, seizeTokens, collateralBackedRepay, repayAmount);
+        emit ForkSimulationResult(
+            block.number, gasUsedUpperBound, tx.gasprice, bnbQuote[1],
+            realizedProfit, gasCostRaw, gasReserveRaw, netProfitRaw, breakEvenGasPriceWei
+        );
+    }
+
     function _quoteCandidateSeizeTokens(
         address borrower,
         address debtMarket,
