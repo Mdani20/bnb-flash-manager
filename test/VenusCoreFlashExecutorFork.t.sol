@@ -1029,7 +1029,7 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev All protocol authorization changes are confined to this disposable local fork.
     function testDec27LiveUsdtBusdCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141684660;
-        address borrower = 0xf37A8fad82771Ee2C27b698163646cB99E228cA9;
+        address borrower = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
         address vUsdt = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
         address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
         address usdt = 0x55d398326f99059fF775485246999027B3197955;
