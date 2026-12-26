@@ -27,6 +27,8 @@ The coordinator must enforce:
 - no secrets in node logs or result payloads;
 - explicit pause/kill switch.
 
+The PR #181 coordinator implementation additionally enforces a streamed 20 KB request-body cap, a 12 KB result cap, 60 authenticated device requests per fixed minute, and 120 authenticated admin requests per fixed minute. Borrower/DEX tasks carry both a pinned block number and block hash; nodes must read that exact block from their RPC provider, and the coordinator rejects results whose number or hash differs from the task. These are code-level controls covered by unit tests, not evidence of a live Preview deployment or real-device validation.
+
 Do not use KV read-modify-write as a distributed lock. Use a Durable Object (or another atomic coordinator) for lease ownership and task state.
 
 ## Work allocation
