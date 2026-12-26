@@ -32,6 +32,7 @@ jobs:
           node --experimental-default-type=module --check indexer/worker.js
           node --experimental-default-type=module --check indexer/monitoring-coordinator.mjs
           node --experimental-default-type=module --check indexer/monitoring-node.mjs
+          node --experimental-default-type=module --check indexer/continuous-venus-watcher.js
           node --experimental-default-type=module --check indexer/ten-engine-pipeline.js
           node --experimental-default-type=module --check indexer/ten-engine-runtime-adapters.js
           node --experimental-default-type=module --check indexer/autonomous-scan.js
