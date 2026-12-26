@@ -32,9 +32,10 @@ async function coordinator(path, body = {}) {
   return data;
 }
 
-async function rpc(method, params) {
+async function rpc(method, params, endpointOverride = null) {
   const errors = [];
-  for (const endpoint of rpcUrls) {
+  const endpoints = endpointOverride ? [endpointOverride] : rpcUrls;
+  for (const endpoint of endpoints) {
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -62,6 +63,26 @@ function word(value) {
   return BigInt(value).toString(16).padStart(64, "0");
 }
 
+async function rpcAtPinnedBlock(method, params, blockTag, blockNumber, expectedHash) {
+  const errors = [];
+  for (const endpoint of rpcUrls) {
+    try {
+      const block = await rpc("eth_getBlockByNumber", [blockTag, false], endpoint);
+      const blockHash = String(block?.hash || "").toLowerCase();
+      if (Number(BigInt(block?.number || "0x0")) !== blockNumber ||
+          !/^0x[a-f0-9]{64}$/.test(blockHash) ||
+          blockHash !== String(expectedHash || "").toLowerCase()) {
+        throw new Error("RPC endpoint block does not match the task's pinned BNB block hash");
+      }
+      const result = await rpc(method, params, endpoint);
+      return { result, blockHash };
+    } catch (error) {
+      errors.push(String(error?.message || error).slice(0, 160));
+    }
+  }
+  throw new Error("No RPC endpoint verified and served the pinned block: " + errors.join(" | "));
+}
+
 async function executeTask(task) {
   if (task.payload.chainId !== 56) throw new Error("Refusing non-BNB task");
   if (task.taskType === "rpc_health") {
@@ -78,18 +99,13 @@ async function executeTask(task) {
   }
   const blockNumber = Number(task.payload.blockNumber);
   const blockTag = hexBlock(blockNumber);
-  const pinnedBlock = await rpc("eth_getBlockByNumber", [blockTag, false]);
-  const blockHash = String(pinnedBlock?.hash || "").toLowerCase();
-  if (Number(BigInt(pinnedBlock?.number || "0x0")) !== blockNumber ||
-      !/^0x[a-f0-9]{64}$/.test(blockHash) ||
-      blockHash !== String(task.payload.blockHash || "").toLowerCase()) {
-    throw new Error("RPC endpoint block does not match the task's pinned BNB block hash");
-  }
   if (task.taskType === "borrower_health") {
     const account = String(task.payload.account || "").toLowerCase();
     if (!/^0x[a-f0-9]{40}$/.test(account)) throw new Error("Invalid borrower account");
     const data = "0x5ec88c79" + account.slice(2).padStart(64, "0");
-    const raw = await rpc("eth_call", [{ to: comptroller, data }, blockTag]);
+    const pinned = await rpcAtPinnedBlock("eth_call", [{ to: comptroller, data }, blockTag], blockTag, blockNumber, task.payload.blockHash);
+    const raw = pinned.result;
+    const blockHash = pinned.blockHash;
     if (typeof raw !== "string" || !/^0x[0-9a-f]{192}$/i.test(raw)) throw new Error("Unexpected Comptroller liquidity response");
     const words = raw.slice(2).match(/.{64}/g);
     return {
@@ -106,7 +122,9 @@ async function executeTask(task) {
     if (!/^0x[a-f0-9]{40}$/.test(router) || !/^0x[0-9a-f]{8,8192}$/i.test(calldata)) {
       throw new Error("Invalid router or calldata");
     }
-    const returnData = await rpc("eth_call", [{ to: router, data: calldata }, blockTag]);
+    const pinned = await rpcAtPinnedBlock("eth_call", [{ to: router, data: calldata }, blockTag], blockTag, blockNumber, task.payload.blockHash);
+    const returnData = pinned.result;
+    const blockHash = pinned.blockHash;
     if (typeof returnData !== "string" || !/^0x[0-9a-f]*$/i.test(returnData)) throw new Error("Invalid eth_call response");
     return { chainId: 56, blockNumber, blockHash, router, returnData, status: "read_only_dex_call" };
   }
