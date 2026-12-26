@@ -225,6 +225,24 @@ async function checkAccount(env, address, blockTag) {
   return decodeAccountLiquidity(result);
 }
 
+export { MonitoringCoordinator } from "./monitoring-coordinator.mjs";
+
+async function enqueueDeviceTask(env, task) {
+  if (!env.MONITORING_COORDINATOR) return { queued: false, reason: "coordinator_binding_missing" };
+  const token = String(env.WATCHER_CONTROL_TOKEN || "");
+  if (token.length < 32) return { queued: false, reason: "watcher_control_token_missing" };
+  const id = env.MONITORING_COORDINATOR.idFromName("bnb-readonly-monitoring-coordinator-v1");
+  const stub = env.MONITORING_COORDINATOR.get(id);
+  const response = await stub.fetch("https://monitoring-coordinator.internal/admin/tasks", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify(task)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("Node task enqueue HTTP " + response.status + ": " + String(result.error || "unknown error"));
+  return { queued: result.created === true, duplicate: result.created === false };
+}
+
 export async function runWatchCycle(env) {
   if (!env.WATCHER_STATE) throw new Error("WATCHER_STATE KV binding is missing");
   const chainId = await rpc(env, "eth_chainId", []);
@@ -381,6 +399,25 @@ export async function runWatchCycle(env) {
   state.lastError = rpcErrors ? "Some borrower health checks were deferred after RPC errors." : null;
   await env.WATCHER_STATE.put(STATE_KEY, JSON.stringify(state));
 
+  // Delegate only bounded same-safe-block verification tasks to enrolled desktop/laptop nodes.
+  // The canonical watcher remains authoritative and continues if the node queue is unavailable.
+  let nodeTasksQueued = 0;
+  let nodeTaskErrors = 0;
+  for (const candidate of rankedCandidates.slice(0, 2)) {
+    try {
+      const taskId = "borrower-health-" + safeBlock + "-" + candidate.address.slice(2, 10);
+      const result = await enqueueDeviceTask(env, {
+        taskId,
+        taskType: "borrower_health",
+        payload: { chainId: 56, account: candidate.address, blockNumber: safeBlock }
+      });
+      if (result.queued) nodeTasksQueued++;
+    } catch (error) {
+      nodeTaskErrors++;
+      console.warn("VENUS_NODE_TASK_ENQUEUE_FAILED", String(error?.message || error).slice(0, 180));
+    }
+  }
+
   return {
     status: "ok",
     chainId: 56,
@@ -395,6 +432,8 @@ export async function runWatchCycle(env) {
     shortfallCandidates: state.candidates.length,
     shortfallChecks,
     deferredRpcErrors: rpcErrors,
+    nodeTasksQueued,
+    nodeTaskErrors,
     cursorBlock: state.cursorBlock,
     d1Reads: 0,
     d1Writes: 0,
