@@ -28,12 +28,12 @@ on:
         description: "Total RPC request budget per run, including preflight"
         required: false
         type: number
-        default: 1000
+        default: 1100
       max_chunks_per_run:
         description: "Maximum completed chunks per run"
         required: false
         type: number
-        default: 760
+        default: 850
 
 permissions:
   contents: read
@@ -148,8 +148,8 @@ jobs:
           # Prefer an explicit workflow input; otherwise use the range measured for the selected provider.
           # The safe 5-block fallback is used only if the diagnostic cannot set a selection.
           if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
-          MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-1000}"
-          MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-760}"
+          MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-1100}"
+          MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-850}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
           node indexer/historical-backfill.mjs \
             --manifest .cache/venus-historical-backfill/manifest.json \
