@@ -157,13 +157,11 @@ export async function verifyVenusLiquidator({
   if (typeof rpc !== "function") throw new Error("An RPC function is required");
   if (!/^0x[0-9a-fA-F]{40}$/.test(liquidator)) throw new Error("Invalid Liquidator proxy address");
   if (!/^0x[0-9a-fA-F]+$/.test(blockTag || "")) throw new Error("A fixed hexadecimal blockTag is required");
-  if ((borrower === undefined) !== (liquidatorAccount === undefined)) {
-    throw new Error("Provide both borrower and liquidatorAccount, or neither");
+  if (borrower === undefined && liquidatorAccount !== undefined) {
+    throw new Error("A borrower is required when checking a liquidator account");
   }
-  if (borrower !== undefined) {
-    addressWord(borrower);
-    addressWord(liquidatorAccount);
-  }
+  if (borrower !== undefined) addressWord(borrower);
+  if (liquidatorAccount !== undefined) addressWord(liquidatorAccount);
 
   const chainHex = await rpcCall(rpc, "eth_chainId", []);
   if (typeof chainHex !== "string" || !/^0x[0-9a-fA-F]+$/.test(chainHex)) throw new Error("Malformed chain ID");
@@ -213,16 +211,21 @@ export async function verifyVenusLiquidator({
     const restrictedData = await callWord(rpc, proxy, "liquidationRestricted(address)", [borrower], blockTag);
     const restrictedWord = decodeWord(restrictedData);
     if (restrictedWord !== 0n && restrictedWord !== 1n) throw new Error("Malformed liquidationRestricted result");
-    const allowData = await callWord(rpc, proxy, "allowedLiquidatorsByAccount(address,address)",
-      [borrower, liquidatorAccount], blockTag);
-    const allowedWord = decodeWord(allowData);
-    if (allowedWord !== 0n && allowedWord !== 1n) throw new Error("Malformed allowlist result");
+    let allowlisted = null;
+    if (liquidatorAccount !== undefined) {
+      const allowData = await callWord(rpc, proxy, "allowedLiquidatorsByAccount(address,address)",
+        [borrower, liquidatorAccount], blockTag);
+      const allowedWord = decodeWord(allowData);
+      if (allowedWord !== 0n && allowedWord !== 1n) throw new Error("Malformed allowlist result");
+      allowlisted = allowedWord === 1n;
+    }
+    const restricted = restrictedWord === 1n;
     borrowerRestriction = {
       borrower: borrower.toLowerCase(),
-      liquidator: liquidatorAccount.toLowerCase(),
-      restricted: restrictedWord === 1n,
-      allowlisted: allowedWord === 1n,
-      allowedByThisCheck: restrictedWord === 0n || allowedWord === 1n
+      liquidator: liquidatorAccount?.toLowerCase() ?? null,
+      restricted,
+      allowlisted,
+      allowedByThisCheck: restricted ? (allowlisted === null ? null : allowlisted) : true
     };
   }
 
