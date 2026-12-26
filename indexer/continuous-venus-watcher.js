@@ -251,6 +251,11 @@ export async function runWatchCycle(env) {
   if (!Number.isSafeInteger(latest) || latest < 20) throw new Error("Invalid BNB latest block");
   const safeBlock = latest - 15;
   const blockTag = "0x" + safeBlock.toString(16);
+  const pinnedBlock = await rpc(env, "eth_getBlockByNumber", [blockTag, false]);
+  const safeBlockHash = String(pinnedBlock?.hash || "").toLowerCase();
+  if (Number(BigInt(pinnedBlock?.number || "0x0")) !== safeBlock || !/^0x[a-f0-9]{64}$/.test(safeBlockHash)) {
+    throw new Error("Could not verify the canonical hash for the watcher's pinned safe block");
+  }
   const stored = await env.WATCHER_STATE.get(STATE_KEY, "json");
   const state = normalizeState(stored, safeBlock);
   const marketData = await rpc(env, "eth_call", [{ to: COMPTROLLER, data: GET_ALL_MARKETS_SELECTOR }, blockTag]);
@@ -409,7 +414,7 @@ export async function runWatchCycle(env) {
       const result = await enqueueDeviceTask(env, {
         taskId,
         taskType: "borrower_health",
-        payload: { chainId: 56, account: candidate.address, blockNumber: safeBlock }
+        payload: { chainId: 56, account: candidate.address, blockNumber: safeBlock, blockHash: safeBlockHash }
       });
       if (result.queued) nodeTasksQueued++;
     } catch (error) {
