@@ -91,3 +91,56 @@ A follow-up read-only workflow is expanding the deep-screen limit from 3 to **8 
 This work uses only public read-only BNB state plus local disposable-fork state overrides for protocol simulation. No mainnet state is changed. No D1 writes, deployment, authorization, signing, transaction broadcast, Production Worker/D1 mutation, or PR merge occurred.
 
 PR #181 remains Draft and unmerged. A passing fork test would prove only the tested historical state and disposable-fork path, not current live authorization or future profitability.
+
+
+## 2026-12-26 checkpoint-backed refresh and access verification
+
+Two independent read-only workflows completed successfully on PR head `badf52cda1b0c6484805305f20ecef3059fc383f`:
+
+- Candidate refresh [run #51899002489](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51899002489), artifact `17893605408`.
+- Preview-D1 access verification [run #51899002417](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51899002417), artifact `17892992883`.
+
+Both restored the existing historical checkpoint and preferred candidates discovered from completed chunks. They are separate candidate populations and must not be added together:
+
+- Historical-checkpoint refresh at block **141539368**: 23/23 scanned, zero scan errors, 23 reported shortfalls, **19 reconciled** and 4 rejected as unreconciled; 19 reconciled candidates received deep pair/DEX screening.
+- Preview-D1 recheck at block **141539370**: 20/20 scanned, zero scan errors, 20 reported shortfalls, **16 reconciled** and 4 rejected as unreconciled. All 20 addresses overlap the checkpoint refresh population; the checkpoint refresh adds three further candidates.
+- The Preview-D1 run recorded 4,751 successful RPC fallback events, 4,761 endpoint errors and 10 call reverts. These were handled without scan errors; they do not establish endpoint health or eliminate the need for provider monitoring.
+- The read-only BStockLiquidator check again matched its documented implementation address and bytecode fingerprint. This is Venus's own bStock-specific, owner/operator-gated backstop, not project Executor authorization.
+
+### Deep-screen economic gate
+
+The 19 checkpoint-backed deep screens evaluated **74 debt/collateral pairs**: 69 pair-and-DEX quote checks completed, 4 pairs were blocked, and 1 pair check failed. Thirteen pairs had the forced-liquidation market flag; 46 had flash-loan markets enabled.
+
+Thirteen pair estimates were positive after subtracting only the **21,000-gas intrinsic floor**. The best forced-liquidation-flagged pair was:
+
+- Borrower: `0xf37a8fad82771ee2c27b698163646cb99e228ca9`
+- Debt market: vUSDT `0xfd5840cd36d94d7229439859c0112a4185bc0255`
+- Collateral market: vBUSD `0x95c78222b3d6e262426483d42cfa53685a67ab9d`
+- Preliminary margin after flash fee: approximately **$0.004419**
+- Margin after the intrinsic gas floor: approximately **$0.003936**
+- Maximum gas affordable at the screening assumptions: **192,025 units**
+
+This remains **not actionable**. The exact Executor address is not configured, its Venus authorization is not verified, and exact transaction gas/fork execution has not been measured for this candidate. The affordable-gas ceiling is a screening bound, not an actual gas estimate. The two positive after-floor pairs previously found for `0x5d11...` remain materially smaller (approximately $0.000490 and $0.000147).
+
+The Preview-D1 report also contains many reconciled accounts with extremely small oracle-valued positions. Reconciliation means the aggregate shortfall is consistent with the positions; it does not imply economically meaningful repay size or profitable liquidation.
+
+## 2026-12-26 historical backfill checkpoint evidence
+
+The latest inspected historical backfill artifact is [run #51848672617](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51848672617), artifact `17873210906`:
+
+- Pinned BNB block: **141436007**; verified Core market manifest: **55/55**.
+- Existing checkpoint: **5,810 complete chunks**, **53,092 logs**, **18,821 candidate occurrences**, and **6,592 unique candidate accounts**.
+- The run completed 376 additional chunks using 500 total RPC requests (14 preflight, 486 backfill).
+- Measured provider diagnostic selected a **50,000-block** range at the first market deployment boundary. A separate NodeReal probe [#51841936413](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51841936413) had independently succeeded for historical code and log spans up to 2,000 blocks.
+- Coverage remains **incomplete**: 21,092,275 market-blocks covered out of 5,765,595,106 possible (about **0.3658%**); **0/55 markets are historically complete**.
+- Stop reason: `rpc_request_budget`. The checkpoint and pinned manifest are retained; no reset was performed.
+
+A successful bounded provider probe and a growing checkpoint are not proof of complete historical event coverage. Continue from this checkpoint, measure real throughput and provider limits, and retain all integrity checks.
+
+## Artifact-source 503 resilience
+
+The pull-request indexer check initially failed after 253/253 unit tests passed because raw GitHub returned HTTP 503 for the pinned Liquidator artifact. Re-running only the failed GitHub Actions job succeeded, including the official artifact comparison. A further bounded fallback was added on the PR branch: after retries against the raw URL, the loader retrieves the same full pinned commit/path through the GitHub Contents API and decodes the returned base64 content. It does not change the pinned source revision or weaken runtime/hash checks; failure of both sources remains fail-closed. Dedicated unit tests cover raw success, transient-503 fallback, invalid pins/paths, unavailable sources and malformed API payloads.
+
+## Safety and scope — 2026-12-26
+
+No liquidation is currently classified as profitable or executable. No project Executor address or live Venus authorization is configured. No transaction was built, signed or broadcast. PR #181 remains Draft and unmerged; no Production Worker/D1 mutation or contract deployment occurred.
