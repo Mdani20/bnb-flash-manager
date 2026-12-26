@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BSC_RPC_URLS: https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com
+      # Public deployment address only; absent value keeps authorization checks fail-closed.
+      EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
       # Bounded candidate snapshot from Preview D1, read on 2026-12-24.
       # Read-only access probe: check whether the user wallet is already an authorized BStock operator.
       BSTOCK_OPERATOR_PROBE_ADDRESS: "0x4EC9c1b0BdE0703B7fBa763AfB34fD2F0cb58129"
