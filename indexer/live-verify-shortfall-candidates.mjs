@@ -125,7 +125,15 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
     const marketSnapshot = await inspectVenusCoreMarkets({
       rpc, marketAddresses, blockTag, borrower: lead.account, unitroller: COMPTROLLER
     });
-    const liquidatorSnapshot = await verifyVenusLiquidator({ rpc, blockTag });
+    const executorAddress = (process.env.EXECUTOR_ADDRESS || "").trim();
+    if (executorAddress && !/^0x[0-9a-fA-F]{40}$/.test(executorAddress)) {
+      throw new Error("EXECUTOR_ADDRESS is present but is not a valid EVM address");
+    }
+    const executorAddressConfigured = Boolean(executorAddress);
+    const liquidatorSnapshot = await verifyVenusLiquidator({
+      rpc, blockTag, borrower: lead.account,
+      ...(executorAddressConfigured ? { liquidatorAccount: executorAddress } : {})
+    });
     const priceOf = market => BigInt(marketSnapshot.oraclePrices?.[market.toLowerCase()]?.raw || "0");
     const gasPriceWei = BigInt(await rpc("eth_gasPrice", []));
     const bnbOraclePriceWad = BigInt(
@@ -211,6 +219,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           seizedUnderlyingRaw: seizedUnderlyingRaw.toString(),
           quote,
           quoteErrors,
+          borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
           flashLoanMarketEnabled: flashEnabled,
           flashLoanFeeMantissa: fee ?? null,
           flashLoanCashRaw: flashCash ?? null,
@@ -226,7 +235,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
             ? ((amountToUsdWad(preGasAfterFlashFee, debt.underlyingDecimals, priceOf(debtMarket)) * WAD) /
               (gasPriceWei * bnbOraclePriceWad)).toString() : null,
           intrinsicGasFloorOnly: true,
-          executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
+          executorAddressConfigured,
           executorAuthorization: "not_verified_without_project_executor_address",
           gasEstimate: "not_available_without_exact_executor_transaction"
         });
@@ -247,12 +256,13 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
       bnbOraclePriceWad: bnbOraclePriceWad.toString(),
       intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
       gasFloorNote: "21,000 gas intrinsic minimum only; actual contract transaction gas is higher.",
+      borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
       pairChecks,
       releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
     });
-    if (/^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || "")) {
+    if (executorAddressConfigured) {
       deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = await verifyCoreFlashLoanExecutor({
-        rpc, executor: process.env.EXECUTOR_ADDRESS, blockTag, unitroller: COMPTROLLER
+        rpc, executor: executorAddress, blockTag, unitroller: COMPTROLLER
       });
     } else {
       deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = {
