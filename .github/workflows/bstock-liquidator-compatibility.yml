@@ -3,6 +3,18 @@ name: Venus access and live candidate verification
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/bstock-liquidator-compatibility.yml"
+      - "indexer/bstock-liquidator-verifier.js"
+      - "indexer/bstock-liquidator-verifier.test.mjs"
+      - "indexer/live-verify-bstock-liquidator.mjs"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
+  pull_request:
   pull_request:
     paths:
       - "indexer/bstock-liquidator-verifier.js"
