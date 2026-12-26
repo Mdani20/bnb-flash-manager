@@ -96,7 +96,13 @@ export class MonitoringCoordinator {
     }
     let body = {};
     if (request.method === "POST") {
-      try { body = await request.json(); } catch { return json({ ok: false, error: "Invalid JSON" }, 400); }
+      const declaredLength = Number(request.headers.get("content-length") || 0);
+      if (declaredLength > 20_000) return json({ ok: false, error: "Request body exceeds 20 KB" }, 413);
+      try {
+        const raw = await request.text();
+        if (new TextEncoder().encode(raw).byteLength > 20_000) return json({ ok: false, error: "Request body exceeds 20 KB" }, 413);
+        body = JSON.parse(raw);
+      } catch { return json({ ok: false, error: "Invalid JSON" }, 400); }
     }
 
     if (path.startsWith("/admin/")) {
