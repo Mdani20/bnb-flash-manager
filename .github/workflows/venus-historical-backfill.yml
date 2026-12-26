@@ -176,3 +176,4 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 # Manual push trigger: resume the existing cached checkpoint; do not refresh the manifest.
+# Checkpoint resume trigger: bounded read-only continuation; manifest refresh remains disabled.
