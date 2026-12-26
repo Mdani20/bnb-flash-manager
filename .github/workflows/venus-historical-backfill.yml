@@ -178,3 +178,4 @@ jobs:
 # Manual push trigger: resume the existing cached checkpoint; do not refresh the manifest.
 # Checkpoint resume trigger: bounded read-only continuation; manifest refresh remains disabled.
 # Run 44 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
+# Run 45 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
