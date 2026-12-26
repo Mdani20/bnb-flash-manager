@@ -187,3 +187,19 @@ test("unclaimed borrower tasks expire instead of creating a stale backlog", asyn
     Date.now = originalNow;
   }
 });
+
+
+test("borrower results are rejected when they do not match the task's pinned block", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  const token = await enroll(coordinator, "desktop-node-06");
+  await coordinator.fetch(request("/admin/tasks", {
+    taskId: "borrower-health-pin-01", taskType: "borrower_health",
+    payload: { chainId: 56, account: "0x" + "5".repeat(40), blockNumber: 200 }
+  }));
+  const claim = await (await coordinator.fetch(request("/node/next", {}, "Device " + token))).json();
+  const response = await coordinator.fetch(request("/node/complete", {
+    taskId: claim.task.taskId, leaseToken: claim.task.leaseToken, fencingToken: claim.task.fencingToken,
+    result: { chainId: 56, blockNumber: 201, shortfallRaw: "0" }
+  }, "Device " + token));
+  assert.equal(response.status, 409);
+});
