@@ -54,7 +54,7 @@ function validateTask(task) {
   return { taskId: task.taskId, taskType: task.taskType, payload: p };
 }
 function authorizedService(request, env) {
-  const expected = String(env.MONITORING_COORDINATOR_TOKEN || env.WATCHER_CONTROL_TOKEN || env.ADMIN_TOKEN || "");
+  const expected = String(env.WATCHER_CONTROL_TOKEN || env.MONITORING_COORDINATOR_TOKEN || env.ADMIN_TOKEN || "");
   const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (expected.length < 32 || supplied.length !== expected.length) return false;
   let diff = 0;
