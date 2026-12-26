@@ -833,11 +833,11 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Pinned to the live scan's evaluated block; all authorization changes stay on the disposable fork.
     function testDec27EthXvsCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141679451;
-        address borrower = 0xb3fc535f715a163bfeb71f40082f5fc1c60e1667;
-        address vEth = 0xf508fcd89b8bd15579dc79a6827cb4686a3592c8;
-        address vXvs = 0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d;
-        address ethToken = 0x2170ed0880ac9a755fd29b2688956bd959f933f8;
-        address xvsToken = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
+        address borrower = 0xb3fc535F715a163bfeB71F40082f5fC1C60e1667;
+        address vEth = 0xf508fCD89b8bd15579dc79A6827cB4686A3592c8;
+        address vXvs = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
+        address ethToken = 0x2170Ed0880ac9A755fd29B2688956BD959F933F8;
+        address xvsToken = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
         uint256 gasPriceScenarioWei = 50_000_000;
 
         vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
