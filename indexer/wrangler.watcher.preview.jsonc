@@ -11,9 +11,27 @@
     }
   ],
   "triggers": {
-    "crons": ["*/2 * * * *"]
+    "crons": [
+      "*/2 * * * *"
+    ]
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MONITORING_COORDINATOR",
+        "class_name": "MonitoringCoordinator"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "monitoring-coordinator-v1",
+      "new_sqlite_classes": [
+        "MonitoringCoordinator"
+      ]
+    }
+  ]
 }
