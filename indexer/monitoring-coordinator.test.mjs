@@ -103,13 +103,13 @@ test("expired lease is reclaimed with a higher fencing token", async () => {
   const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
   const tokenA = await enroll(coordinator, "desktop-node-02");
   const tokenB = await enroll(coordinator, "laptop-node-02", "laptop");
-  await coordinator.fetch(request("/admin/tasks", {
-    taskId: "rpc-health-lease-01", taskType: "rpc_health", payload: { chainId: 56, probe: "chain_identity" }
-  }));
   const originalNow = Date.now;
   let clock = 1_800_000_000_000;
   Date.now = () => clock;
   try {
+    await coordinator.fetch(request("/admin/tasks", {
+      taskId: "rpc-health-lease-01", taskType: "rpc_health", payload: { chainId: 56, probe: "chain_identity" }
+    }));
     const first = await (await coordinator.fetch(request("/node/next", {}, "Device " + tokenA))).json();
     clock += 91_000;
     const second = await (await coordinator.fetch(request("/node/next", {}, "Device " + tokenB))).json();
