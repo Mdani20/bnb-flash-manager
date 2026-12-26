@@ -5,7 +5,6 @@ import { getCoreMarketsFromComptroller } from "./venus-market-discovery.js";
 import { runTenEngineRuntime } from "./ten-engine-runtime-adapters.js";
 import { buildExecutionReadiness } from "./execution-readiness.mjs";
 export { ContributorCoordinator } from "./contributor-coordinator.mjs";
-export { MonitoringCoordinator } from "./monitoring-coordinator.mjs";
 const CORE_COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const MASTER_CONTROL_KEY = "venus-readonly-watcher-v1:control";
 
@@ -641,16 +640,6 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(request.url);
     try {
-      if (url.pathname.startsWith("/nodes/")) {
-        if (!env.MONITORING_COORDINATOR) {
-          return json({ ok: false, error: "Monitoring coordinator binding is unavailable" }, 503);
-        }
-        const id = env.MONITORING_COORDINATOR.idFromName("bnb-readonly-monitoring-coordinator-v1");
-        const stub = env.MONITORING_COORDINATOR.get(id);
-        const coordinatorUrl = new URL(request.url);
-        coordinatorUrl.pathname = url.pathname.slice("/nodes".length);
-        return stub.fetch(new Request(coordinatorUrl, request));
-      }
       if (url.pathname.startsWith("/contributors/")) {
         if (!env.CONTRIBUTOR_COORDINATOR) {
           return json({ ok: false, error: "Contributor coordinator binding is unavailable" }, 503);
