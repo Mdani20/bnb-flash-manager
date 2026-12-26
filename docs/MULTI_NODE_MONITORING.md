@@ -11,7 +11,7 @@ Cloudflare remains the always-on coordinator and durable source of truth. User-o
 - **Cloudflare Preview:** schedules, coordination, checkpoints, deduplication, candidate state, audit trail, and kill switch.
 - **Desktop PC:** preferred user-owned worker for continuous read-only RPC/event processing while powered and online.
 - **Laptop:** secondary worker for bounded independent verification and RPC-provider diversity; it must not duplicate an active lease.
-- **Android phone:** alerting and operator console by default. A Termux-based lightweight worker may be added later, but Android background execution, battery optimization, mobile data changes, and OS process suspension make it unsuitable as a guaranteed 24/7 node.
+- **Android phone:** observer/alerting console only in the first rollout. It sends heartbeats but cannot claim tasks; Android background execution, battery optimization, mobile data changes, and OS process suspension make it unsuitable as a guaranteed 24/7 worker.
 
 ## Required node protocol before device rollout
 
