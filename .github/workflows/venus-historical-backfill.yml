@@ -136,7 +136,7 @@ jobs:
           CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
           MAX_RPC_REQUESTS: ${{ inputs.max_rpc_requests }}
           MAX_CHUNKS_PER_RUN: ${{ inputs.max_chunks_per_run }}
-          BACKFILL_CONCURRENCY: ${{ inputs.concurrency }}
+          BACKFILL_CONCURRENCY: ${{ inputs.concurrency || 4 }}
         run: |
           set -euo pipefail
           SELECTED_CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-0}"
@@ -164,6 +164,7 @@ jobs:
             --chunk-blocks "$CHUNK_BLOCKS" \
             --max-rpc-requests "$MAX_RPC_REQUESTS" \
             --max-chunks-per-run "$MAX_CHUNKS_PER_RUN" \
+            --concurrency "${BACKFILL_CONCURRENCY:-4}" \
             | tee .cache/venus-historical-backfill/latest-report.json
 
       - name: Save resumable checkpoint and pinned manifest
