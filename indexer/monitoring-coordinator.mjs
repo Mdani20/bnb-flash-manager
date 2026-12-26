@@ -42,6 +42,9 @@ function validateTask(task) {
     throw new Error("dex_quote_check requires a router address and bounded calldata for eth_call");
   }
   if (task.taskType === "rpc_health" && p.probe !== "chain_identity") throw new Error("rpc_health only supports chain_identity probe");
+  if (task.taskType !== "rpc_health" && !Number.isSafeInteger(p.blockNumber)) {
+    throw new Error("Pinned blockNumber is required for account and DEX checks");
+  }
   if (p.blockNumber !== undefined && (!Number.isSafeInteger(p.blockNumber) || p.blockNumber < 1)) {
     throw new Error("blockNumber must be a positive safe integer");
   }
