@@ -8,6 +8,10 @@ const COMPLETED_RETENTION_MS = 24 * 60 * 60 * 1000;
 const BORROWER_TASK_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_RESULT_BYTES = 12_000;
 const MAX_PAYLOAD_BYTES = 8_000;
+const RATE_WINDOW_MS = 60_000;
+const NODE_REQUESTS_PER_WINDOW = 60;
+const ADMIN_REQUESTS_PER_WINDOW = 120;
+const BLOCK_HASH_RE = /^0x[a-f0-9]{64}$/i;
 
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -25,6 +29,39 @@ function randomToken() {
 }
 function safeJsonBytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
+async function readJsonLimited(request, maxBytes) {
+  if (!request.body) return { value: {}, error: null };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { value: null, error: "Request body exceeds 20 KB", status: 413 };
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return { value: JSON.parse(new TextDecoder().decode(bytes)), error: null }; }
+  catch { return { value: null, error: "Invalid JSON", status: 400 }; }
+}
+async function consumeRateLimit(storage, key, now, limit) {
+  return storage.transaction(async tx => {
+    const current = await tx.get(key);
+    const windowStart = Math.floor(now / RATE_WINDOW_MS) * RATE_WINDOW_MS;
+    const record = current?.windowStart === windowStart ? current : { windowStart, count: 0 };
+    if (record.count >= limit) return false;
+    await tx.put(key, { windowStart, count: record.count + 1 });
+    return true;
+  });
 }
 function isAddress(value) {
   return typeof value === "string" && /^0x[a-f0-9]{40}$/i.test(value);
@@ -44,6 +81,9 @@ function validateTask(task) {
   if (task.taskType === "rpc_health" && p.probe !== "chain_identity") throw new Error("rpc_health only supports chain_identity probe");
   if (task.taskType !== "rpc_health" && !Number.isSafeInteger(p.blockNumber)) {
     throw new Error("Pinned blockNumber is required for account and DEX checks");
+  }
+  if (task.taskType !== "rpc_health" && !BLOCK_HASH_RE.test(String(p.blockHash || ""))) {
+    throw new Error("Pinned blockHash is required for account and DEX checks");
   }
   if (p.blockNumber !== undefined && (!Number.isSafeInteger(p.blockNumber) || p.blockNumber < 1)) {
     throw new Error("blockNumber must be a positive safe integer");
@@ -98,15 +138,16 @@ export class MonitoringCoordinator {
     if (request.method === "POST") {
       const declaredLength = Number(request.headers.get("content-length") || 0);
       if (declaredLength > 20_000) return json({ ok: false, error: "Request body exceeds 20 KB" }, 413);
-      try {
-        const raw = await request.text();
-        if (new TextEncoder().encode(raw).byteLength > 20_000) return json({ ok: false, error: "Request body exceeds 20 KB" }, 413);
-        body = JSON.parse(raw);
-      } catch { return json({ ok: false, error: "Invalid JSON" }, 400); }
+      const parsed = await readJsonLimited(request, 20_000);
+      if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.status);
+      body = parsed.value;
     }
 
     if (path.startsWith("/admin/")) {
       if (!authorizedService(request, this.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+      if (!await consumeRateLimit(this.state.storage, "rate:admin", Date.now(), ADMIN_REQUESTS_PER_WINDOW)) {
+        return json({ ok: false, error: "Admin rate limit exceeded; retry next minute" }, 429);
+      }
       try {
         if (path === "/admin/enroll") {
           const nodeId = String(body.nodeId || "");
@@ -201,6 +242,9 @@ export class MonitoringCoordinator {
     const principal = await this.authenticateNode(request);
     if (!principal) return json({ ok: false, error: "Active device credential required" }, 401);
     const now = Date.now();
+    if (!await consumeRateLimit(this.state.storage, "rate:node:" + principal.nodeId, now, NODE_REQUESTS_PER_WINDOW)) {
+      return json({ ok: false, error: "Device rate limit exceeded; retry next minute" }, 429);
+    }
     try {
       if (path === "/node/heartbeat") {
         const node = await this.state.storage.get("node:" + principal.nodeId);
@@ -247,8 +291,9 @@ export class MonitoringCoordinator {
         }
         if (!body.result || typeof body.result !== "object" || Array.isArray(body.result) ||
             safeJsonBytes(body.result) > MAX_RESULT_BYTES || body.result.chainId !== 56 ||
-            !Number.isSafeInteger(body.result.blockNumber) || body.result.blockNumber < 1) {
-          return json({ ok: false, error: "Result must be <=12 KB and include chainId 56 and a positive pinned blockNumber" }, 400);
+            !Number.isSafeInteger(body.result.blockNumber) || body.result.blockNumber < 1 ||
+            !BLOCK_HASH_RE.test(String(body.result.blockHash || ""))) {
+          return json({ ok: false, error: "Result must be <=12 KB and include chainId 56, blockNumber and blockHash" }, 400);
         }
         const tokenHash = await sha256(leaseToken);
         const resultHash = await sha256(JSON.stringify(body.result));
@@ -258,7 +303,8 @@ export class MonitoringCoordinator {
           if (!task || task.status !== "leased" || !task.lease || task.lease.expiresAt <= now ||
               task.lease.nodeId !== principal.nodeId || task.lease.fencingToken !== fencingToken ||
               task.lease.tokenHash !== tokenHash ||
-              (task.taskType !== "rpc_health" && body.result.blockNumber !== task.payload.blockNumber)) return false;
+              (task.taskType !== "rpc_health" && (body.result.blockNumber !== task.payload.blockNumber ||
+                String(body.result.blockHash).toLowerCase() !== String(task.payload.blockHash).toLowerCase()))) return false;
           await tx.put(key, { ...task, status: "completed", completedAt: new Date(now).toISOString(),
             result: body.result, resultHash, resultNodeId: principal.nodeId, lease: null });
           return true;
