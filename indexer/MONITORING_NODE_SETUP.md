@@ -49,7 +49,7 @@ For PowerShell, set them with `$env:NAME = "value"`. For Termux, install Node.js
 - `borrower_health`: calls Venus Comptroller `getAccountLiquidity` at a specified pinned block. This is only a health signal, not proof of debt/collateral positions, liquidation permission or profitability.
 - `dex_quote_check`: performs a bounded read-only `eth_call` against the supplied router/calldata at a pinned block. The returned bytes require independent decoding and validation.
 
-Tasks are limited to BNB Chain, payload/result sizes are bounded, block ranges are capped, and each task uses an expiring lease with a fencing token. A failed node task is reclaimed after its lease expires. Duplicate task IDs are idempotent.
+Tasks are limited to BNB Chain, request bodies are capped while streaming (20 KB), results are capped (12 KB), and authenticated devices/admins are rate limited (60/120 requests per fixed minute). Borrower/DEX tasks include a pinned block number and hash; the node verifies that exact block against its RPC provider before running the read-only call, and the coordinator checks the returned hash again. Each task uses an expiring lease with a fencing token. A failed node task is reclaimed after its lease expires. Duplicate task IDs are idempotent.
 
 ## Operations
 
