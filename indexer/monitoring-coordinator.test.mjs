@@ -14,6 +14,7 @@ class MemoryStorage {
     const tx = {
       get: async key => copy.get(key) ?? null,
       put: async (key,value) => copy.set(key,structuredClone(value)),
+      delete: async key => copy.delete(key),
       list: async ({prefix=""}={}) => new Map([...copy.entries()].filter(([key])=>key.startsWith(prefix)))
     };
     const result = await fn(tx);
@@ -143,4 +144,22 @@ test("duplicate task IDs cannot silently change payload", async () => {
     taskId: "borrower-health-dup", taskType: "borrower_health", payload: { chainId: 56, account: "0x" + "2".repeat(40), blockNumber: 123 }
   }));
   assert.equal(second.status, 400);
+});
+
+
+test("borrower task cooldown prevents every watcher tick from duplicating node work", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  await enroll(coordinator, "desktop-node-04");
+  const account = "0x" + "3".repeat(40);
+  const first = await coordinator.fetch(request("/admin/tasks", {
+    taskId: "borrower-health-100-33333333", taskType: "borrower_health",
+    payload: { chainId: 56, account, blockNumber: 100 }
+  }));
+  assert.equal(first.status, 201);
+  const second = await coordinator.fetch(request("/admin/tasks", {
+    taskId: "borrower-health-101-33333333", taskType: "borrower_health",
+    payload: { chainId: 56, account, blockNumber: 101 }
+  }));
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).throttled, true);
 });
