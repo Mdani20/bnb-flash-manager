@@ -129,6 +129,21 @@ test("HTTP 413 for a single block remains a hard error", async () => {
   );
 });
 
+test("provider log-count cap errors split the single-block OR-topic filter", async () => {
+  const calls = [];
+  const result = await scanMarketRange(async (_method, params) => {
+    const topics = params[0].topics[0];
+    calls.push([...topics]);
+    if (topics.length > 1) throw new Error("logs count exceeds the limit 50000");
+    return [];
+  }, market, 2, 2);
+  assert.equal(result.complete, true);
+  assert.equal(result.topicSplits, 4);
+  assert.equal(result.rpcLogRequests, 9);
+  assert.equal(calls.length, 9);
+  assert.equal(calls.filter(topics => topics.length === 1).length, Object.keys(EVENT_TOPICS).length);
+});
+
 test("single-block HTTP 413 splits the OR-topic filter before failing closed", async () => {
   const calls = [];
   const result = await scanMarketRange(async (_method, params) => {
