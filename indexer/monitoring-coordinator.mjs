@@ -2,7 +2,10 @@ const NODE_ID = /^[a-zA-Z0-9_-]{8,80}$/;
 const TASK_ID = /^[a-zA-Z0-9:_-]{8,160}$/;
 const TASK_TYPES = new Set(["rpc_health", "borrower_health", "dex_quote_check"]);
 const TOKEN_RE = /^[a-f0-9]{64}$/i;
-const MAX_TASKS = 100;
+const MAX_PENDING_TASKS = 100;
+const MAX_RETAINED_TASKS = 200;
+const COMPLETED_RETENTION_MS = 24 * 60 * 60 * 1000;
+const BORROWER_TASK_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_RESULT_BYTES = 12_000;
 const MAX_PAYLOAD_BYTES = 8_000;
 
@@ -85,7 +88,7 @@ export class MonitoringCoordinator {
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    if (request.method !== "POST" && !(request.method === "GET" && path === "/admin/nodes")) {
+    if (request.method !== "POST" && !(request.method === "GET" && ["/admin/nodes", "/admin/tasks"].includes(path))) {
       return json({ ok: false, error: "Method not allowed" }, 405);
     }
     let body = {};
@@ -125,6 +128,14 @@ export class MonitoringCoordinator {
           await this.state.storage.put("node:" + nodeId, { ...node, status: "revoked", revokedAt: new Date().toISOString() });
           return json({ ok: true, nodeId, revoked: true });
         }
+        if (path === "/admin/tasks" && request.method === "GET") {
+          const tasks = await this.state.storage.list({ prefix: "task:" });
+          return json({ ok: true, tasks: [...tasks.values()].map(task => ({
+            taskId: task.taskId, taskType: task.taskType, status: task.status,
+            createdAt: task.createdAt, completedAt: task.completedAt || null,
+            resultNodeId: task.resultNodeId || null, result: task.result || null
+          })) });
+        }
         if (path === "/admin/tasks") {
           const task = validateTask(body);
           const result = await this.state.storage.transaction(async tx => {
@@ -136,9 +147,34 @@ export class MonitoringCoordinator {
               return { created: false, task: existing };
             }
             const all = await tx.list({ prefix: "task:" });
-            if (all.size >= MAX_TASKS) throw new Error("Queue is full; refusing unbounded task growth");
-            const record = { ...task, status: "queued", createdAt: new Date().toISOString(), lease: null, result: null };
+            const now = Date.now();
+            const cooldownKey = task.taskType === "borrower_health"
+              ? "cooldown:borrower:" + String(task.payload.account).toLowerCase() : null;
+            if (cooldownKey) {
+              const cooldownUntil = Number(await tx.get(cooldownKey) || 0);
+              if (cooldownUntil > now) return { created: false, throttled: true, task: null };
+            }
+            for (const [key, value] of all) {
+              if (value.status === "completed" && now - Date.parse(value.completedAt || value.createdAt) > COMPLETED_RETENTION_MS) {
+                await tx.delete(key);
+              }
+            }
+            const retained = await tx.list({ prefix: "task:" });
+            const pending = [...retained.values()].filter(item => item.status === "queued" || item.status === "leased").length;
+            if (pending >= MAX_PENDING_TASKS) throw new Error("Pending task queue is full; refusing unbounded work");
+            if (retained.size >= MAX_RETAINED_TASKS) {
+              const completed = [...retained.entries()].filter(([, item]) => item.status === "completed")
+                .sort((a, b) => String(a[1].completedAt || "").localeCompare(String(b[1].completedAt || "")));
+              while (retained.size >= MAX_RETAINED_TASKS && completed.length) {
+                const [key] = completed.shift();
+                await tx.delete(key);
+                retained.delete(key);
+              }
+              if (retained.size >= MAX_RETAINED_TASKS) throw new Error("Task storage is full; no completed records can be pruned");
+            }
+            const record = { ...task, status: "queued", createdAt: new Date(now).toISOString(), lease: null, result: null };
             await tx.put("task:" + task.taskId, record);
+            if (cooldownKey) await tx.put(cooldownKey, now + BORROWER_TASK_COOLDOWN_MS);
             return { created: true, task: record };
           });
           return json({ ok: true, ...result }, result.created ? 201 : 200);
