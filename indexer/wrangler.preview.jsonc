@@ -6,11 +6,29 @@
   "workers_dev": true,
   "durable_objects": {
     "bindings": [
-      { "name": "CONTRIBUTOR_COORDINATOR", "class_name": "ContributorCoordinator" }
+      {
+        "name": "CONTRIBUTOR_COORDINATOR",
+        "class_name": "ContributorCoordinator"
+      },
+      {
+        "name": "MONITORING_COORDINATOR",
+        "class_name": "MonitoringCoordinator"
+      }
     ]
   },
   "migrations": [
-    { "tag": "contributor-coordinator-v1", "new_sqlite_classes": ["ContributorCoordinator"] }
+    {
+      "tag": "contributor-coordinator-v1",
+      "new_sqlite_classes": [
+        "ContributorCoordinator"
+      ]
+    },
+    {
+      "tag": "monitoring-coordinator-v1",
+      "new_sqlite_classes": [
+        "MonitoringCoordinator"
+      ]
+    }
   ],
   "kv_namespaces": [
     {
