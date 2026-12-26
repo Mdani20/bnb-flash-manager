@@ -16,18 +16,6 @@ on:
       - "indexer/pinned-dex-gas-adapters.js"
       - "indexer/discover-historical-candidates.mjs"
       - "indexer/discover-historical-candidates.test.mjs"
-  pull_request:
-    paths:
-      - ".github/workflows/venus-candidate-readonly-refresh.yml"
-      - ".github/workflows/bstock-liquidator-compatibility.yml"
-      - "indexer/live-verify-shortfall-candidates.mjs"
-      - "indexer/scan-candidate-health.mjs"
-      - "indexer/liquidation-engine.js"
-      - "indexer/venus-market-inspector.js"
-      - "indexer/venus-liquidator-verifier.js"
-      - "indexer/pinned-dex-gas-adapters.js"
-      - "indexer/discover-historical-candidates.mjs"
-      - "indexer/discover-historical-candidates.test.mjs"
 
 permissions:
   contents: read
@@ -41,8 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VENUS_CANDIDATES_JSON: >-
-        ["0x5d1124fb77c539ec92e3ef853053bbce1e98271b","0xf4d3406dc82e5e5a4251b2afc4c5016358e7db8e","0x519c23b65e9d79b67fd804954d88d4cb48982957","0xb8f95d0707a6811cfa4676316de289beea0daa5d","0x00000b20f0f6a3a212aa6b85106709cd5941457c","0xf37a8fad82771ee2c27b698163646cb99e228ca9","0xb3fc535f715a163bfeb71f40082f5fc1c60e1667","0x6dd11b09c954ce53b5948f84e27142a220a800dc","0xdac976629020966a03ed95f19d0db8f3a8a7215a","0xf19f4c6427b154f766f114b45fd2e3b461e06764","0x356930cad4554f95f425d5ef8c22bca952c1aed1","0x19246d4cb92671d0f2166d00c9de687ead3206f8","0xe6eeb5d275fa784a32afc945b9d6844ac20b7aaa","0x4f6a9ffb1d57fe936a7a05c7f09a99623a9dd3c5","0xc1e8aa7348419a10e0b5413fb1dc4c3e2a00970d","0x5da0834f5dbec360675a2e32377e2346a01b7c12","0xf8673bb7c7b34ba8c6f4402c629a45019f945ab7","0xed11a3ee440816a9b12c3512262b424f3ebaea26","0x35d52daeace8bec91deccc5e7acbab7b16e98261","0xbea1ed3a54c4d19649713b246459a9228a4a13ee","0x00736cd33ac5bacc1ddbcdbd8d9c2fe14c56d006","0x988ba74a1986a3be55e2c3ecb2a6257de934cc86","0x9c561160b336839753709aa29c2219cea0120604"]
       VENUS_DEEP_CANDIDATE_COUNT: "19"
     steps:
       - uses: actions/checkout@v4
@@ -57,35 +43,49 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
 
-      - name: Prefer candidates discovered from completed historical chunks
+      - name: Require and discover candidates from the restored historical checkpoint
         run: |
           set -euo pipefail
           mkdir -p artifacts
           CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
-          if [ -s "$CHECKPOINT" ]; then
-            node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
-            node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs";
-            const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
-            if (report.chainId !== 56 || !Array.isArray(report.selectedCandidates)) {
-              throw new Error("Historical candidate discovery report is invalid");
-            }
-            if (report.selectedCandidates.length > 0) {
-              writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
-              process.stdout.write("Prepared " + report.selectedCandidates.length +
-                " event-derived accounts from " + report.completeChunkCount +
-                " completed chunks across " + report.completeMarketCount + " markets.\\n");
-            } else {
-              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\\n");
-            }
-            '
-            if [ -s artifacts/selected-candidates.json ]; then
-              echo "VENUS_CANDIDATES_JSON=$(cat artifacts/selected-candidates.json)" >> "$GITHUB_ENV"
-            fi
-          else
-            echo "No restored historical checkpoint; retaining the bounded fallback candidate list."
+          if [ ! -s "$CHECKPOINT" ]; then
+            echo "::error::Historical checkpoint was not restored for this branch. Refusing to use a hard-coded candidate list or report a fallback scan as historical discovery."
+            exit 1
           fi
-
+          node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+          if (report.chainId !== 56 || !Number.isSafeInteger(report.pinnedBlock) ||
+              !Number.isSafeInteger(report.completeChunkCount) || report.completeChunkCount < 1 ||
+              !Array.isArray(report.selectedCandidates) || report.selectedCandidates.length < 1 ||
+              report.selectedCandidates.length > 25 ||
+              report.selectedCandidates.some(address => !/^0x[a-f0-9]{40}$/.test(address))) {
+            throw new Error("Historical discovery produced no valid event-derived candidates; refusing fallback.");
+          }
+          writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
+          appendFileSync(process.env.GITHUB_ENV,
+            "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\\n");
+          const summary = [
+            "## Historical candidate discovery",
+            "",
+            "- Pinned block: " + report.pinnedBlock,
+            "- Complete chunks: " + report.completeChunkCount,
+            "- Markets with completed chunks: " + report.completeMarketCount,
+            "- Unique event-derived accounts: " + report.uniqueCandidateCount,
+            "- Accounts selected for live recheck: " + report.selectedCandidates.length,
+            "",
+            "Selection is based on event history only; current shortfall and profitability are evaluated separately."
+          ].join("\\n") + "\\n";
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          console.log(JSON.stringify({
+            pinnedBlock: report.pinnedBlock,
+            completeChunks: report.completeChunkCount,
+            completeMarkets: report.completeMarketCount,
+            uniqueEventDerivedAccounts: report.uniqueCandidateCount,
+            selectedForLiveRecheck: report.selectedCandidates.length
+          }));
+          NODE
       - name: Run read-only BNB candidate refresh at a confirmed block
         run: |
           mkdir -p artifacts
