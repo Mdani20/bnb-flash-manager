@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: venus-candidate-readonly-refresh
+  group: venus-candidate-readonly-refresh-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
