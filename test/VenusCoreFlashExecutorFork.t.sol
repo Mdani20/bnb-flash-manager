@@ -671,11 +671,11 @@ contract VenusCoreFlashExecutorForkTest {
     /// @dev Uses the exact live-scan block. Any authorization slot override is confined to this disposable fork.
     function testDec27AdaBusdCandidateFullForkSimulation() public {
         uint256 candidateBlock = 141675994;
-        address borrower = 0x5D1124Fb77C539Ec92E3ef853053BbCE1E98271B;
+        address borrower = 0x5D1124FB77c539eC92e3ef853053bBcE1E98271b;
         address vAda = 0x9A0AF7FDb2065Ce470D72664DE73cAE409dA28Ec;
-        address vBusd = 0x95C78222B3D6E262426483D42CfA53685A67Ab9D;
+        address vBusd = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
         address ada = 0x3EE2200Efb3400fAbB9AacF31297cBdD1d435D47;
-        address busd = 0xe9e7CEA3DedcA5984780bafc599bD69ADd087D56;
+        address busd = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
         uint256 gasPriceScenarioWei = 50_000_000;
 
         vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
