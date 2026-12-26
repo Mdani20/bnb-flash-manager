@@ -1,4 +1,5 @@
 # Select the best configured BNB log RPC, then resume bounded read-only backfill.
+# Push-triggered runs preserve the cached manifest/checkpoint; never set refresh_manifest on this path.
 name: Venus historical borrower backfill (read-only)
 
 on:
