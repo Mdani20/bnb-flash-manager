@@ -59,6 +59,7 @@ Tasks are limited to BNB Chain, payload/result sizes are bounded, block ranges a
 - Enroll node (admin): `POST /nodes/admin/enroll`
 - Revoke node (admin): `POST /nodes/admin/revoke`
 - List nodes (admin): `GET /nodes/admin/nodes`
+- Inspect task results (admin): `GET /nodes/admin/tasks`
 - Enqueue bounded task (admin): `POST /nodes/admin/tasks`
 
 All node requests use `Authorization: Device <device-token>`. Admin requests use `Authorization: Bearer <Preview ADMIN_TOKEN>`.
