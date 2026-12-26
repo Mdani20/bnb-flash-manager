@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 30
     env:
       VENUS_DEEP_CANDIDATE_COUNT: "19"
+      # Public deployment address only; absent value keeps authorization checks fail-closed.
+      EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
