@@ -472,6 +472,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: controlCors() });
+    if (url.pathname.startsWith("/nodes/")) {
+      if (!env.MONITORING_COORDINATOR) return jsonResponse({ ok: false, error: "Monitoring coordinator binding unavailable" }, 503);
+      const id = env.MONITORING_COORDINATOR.idFromName("bnb-readonly-monitoring-coordinator-v1");
+      const stub = env.MONITORING_COORDINATOR.get(id);
+      const coordinatorUrl = new URL(request.url);
+      coordinatorUrl.pathname = url.pathname.slice("/nodes".length);
+      return stub.fetch(new Request(coordinatorUrl, request));
+    }
     if (url.pathname === "/control") {
       if (!env.WATCHER_STATE) return jsonResponse({ ok: false, error: "KV binding unavailable" }, 503);
       if (request.method === "GET") {
