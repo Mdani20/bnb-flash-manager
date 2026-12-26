@@ -129,7 +129,12 @@ export class MonitoringCoordinator {
           const task = validateTask(body);
           const result = await this.state.storage.transaction(async tx => {
             const existing = await tx.get("task:" + task.taskId);
-            if (existing) return { created: false, task: existing };
+            if (existing) {
+              if (existing.taskType !== task.taskType || JSON.stringify(existing.payload) !== JSON.stringify(task.payload)) {
+                throw new Error("taskId already exists with different task content");
+              }
+              return { created: false, task: existing };
+            }
             const all = await tx.list({ prefix: "task:" });
             if (all.size >= MAX_TASKS) throw new Error("Queue is full; refusing unbounded task growth");
             const record = { ...task, status: "queued", createdAt: new Date().toISOString(), lease: null, result: null };
