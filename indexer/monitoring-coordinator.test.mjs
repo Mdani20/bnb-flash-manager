@@ -96,3 +96,51 @@ test("completion requires matching unexpired lease, fencing token and pinned BNB
   }, "Device " + token));
   assert.equal(stale.status, 409);
 });
+
+
+test("expired lease is reclaimed with a higher fencing token", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  const tokenA = await enroll(coordinator, "desktop-node-02");
+  const tokenB = await enroll(coordinator, "laptop-node-02", "laptop");
+  await coordinator.fetch(request("/admin/tasks", {
+    taskId: "rpc-health-lease-01", taskType: "rpc_health", payload: { chainId: 56, probe: "chain_identity" }
+  }));
+  const originalNow = Date.now;
+  let clock = 1_800_000_000_000;
+  Date.now = () => clock;
+  try {
+    const first = await (await coordinator.fetch(request("/node/next", {}, "Device " + tokenA))).json();
+    clock += 91_000;
+    const second = await (await coordinator.fetch(request("/node/next", {}, "Device " + tokenB))).json();
+    assert.equal(second.task.taskId, first.task.taskId);
+    assert.ok(second.task.fencingToken > first.task.fencingToken);
+    const stale = await coordinator.fetch(request("/node/complete", {
+      taskId: first.task.taskId, leaseToken: first.task.leaseToken, fencingToken: first.task.fencingToken,
+      result: { chainId: 56, blockNumber: 100 }
+    }, "Device " + tokenA));
+    assert.equal(stale.status, 409);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("revoked node credentials are rejected", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  const token = await enroll(coordinator, "desktop-node-03");
+  const revoked = await coordinator.fetch(request("/admin/revoke", { nodeId: "desktop-node-03" }));
+  assert.equal(revoked.status, 200);
+  const heartbeat = await coordinator.fetch(request("/node/heartbeat", {}, "Device " + token));
+  assert.equal(heartbeat.status, 401);
+});
+
+test("duplicate task IDs cannot silently change payload", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  const first = await coordinator.fetch(request("/admin/tasks", {
+    taskId: "rpc-health-dup-01", taskType: "rpc_health", payload: { chainId: 56, probe: "chain_identity" }
+  }));
+  assert.equal(first.status, 201);
+  const second = await coordinator.fetch(request("/admin/tasks", {
+    taskId: "rpc-health-dup-01", taskType: "rpc_health", payload: { chainId: 56, probe: "different" }
+  }));
+  assert.equal(second.status, 400);
+});
