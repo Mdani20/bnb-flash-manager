@@ -410,6 +410,43 @@ test("10-chunk runs rotate across a 55-market manifest instead of assigning zero
   }
 });
 
+test("bounded concurrency scans independent markets in parallel and checkpoints completed batches", async () => {
+  const markets = Array.from({ length: 4 }, (_, index) => ({
+    address: "0x" + (index + 1).toString(16).padStart(40, "0"),
+    symbol: "v" + index, deploymentBlock: 2
+  }));
+  let active = 0;
+  let maxActive = 0;
+  const rpc = async (method, params) => {
+    if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
+    if (method === "eth_getLogs") {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return [];
+    }
+    throw new Error("unexpected method " + method);
+  };
+  const directory = await mkdtemp(join(tmpdir(), "venus-backfill-parallel-"));
+  const checkpointPath = join(directory, "checkpoint.json");
+  try {
+    const report = await runHistoricalBackfill({
+      rpc, manifest: { status: "verified", chainId: 56, pinnedBlock: 3, markets },
+      checkpointPath, chunkBlocks: 1, safeBlock: 3, maxRpcRequests: 30,
+      maxChunksPerRun: 4, concurrency: 2
+    });
+    assert.equal(report.completedChunksThisRun, 4);
+    assert.equal(report.concurrency, 2);
+    assert.equal(maxActive, 2);
+    assert.deepEqual(report.markets.map(item => item.chunks.length), [1, 1, 1, 1]);
+    const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
+    assert.equal(Object.keys(checkpoint.markets).length, 4);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("chunk budget produces an explicitly incomplete resumable report", async () => {
   const rpc = async (method, params) => {
     if (method === "eth_getCode") return params[1] === "0x1" ? "0x" : "0x6000";
