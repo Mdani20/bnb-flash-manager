@@ -5,13 +5,18 @@ on:
   pull_request:
     paths:
       - "indexer/**"
+      - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
+      - "docs/VENUS_EXECUTOR_EVIDENCE_CONTRACT.md"
       - ".github/workflows/venus-indexer-tests.yml"
   push:
     branches:
       - "engineering/indexer-hardening"
       - "feature/verified-opportunity-screen"
+      - "feat/guarded-venus-executor-deploy-script"
     paths:
       - "indexer/**"
+      - "docs/VENUS_EXECUTOR_POST_DEPLOYMENT_CHECKLIST.md"
+      - "docs/VENUS_EXECUTOR_EVIDENCE_CONTRACT.md"
       - ".github/workflows/venus-indexer-tests.yml"
 
 jobs:
@@ -25,6 +30,9 @@ jobs:
       - name: Syntax check
         run: |
           node --experimental-default-type=module --check indexer/worker.js
+          node --experimental-default-type=module --check indexer/monitoring-coordinator.mjs
+          node --experimental-default-type=module --check indexer/monitoring-node.mjs
+          node --experimental-default-type=module --check indexer/continuous-venus-watcher.js
           node --experimental-default-type=module --check indexer/ten-engine-pipeline.js
           node --experimental-default-type=module --check indexer/ten-engine-runtime-adapters.js
           node --experimental-default-type=module --check indexer/autonomous-scan.js
@@ -37,6 +45,15 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
           node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/venus-market-inspector.js
+          node --experimental-default-type=module --check indexer/venus-runtime-fingerprint.js
+          node --experimental-default-type=module --check indexer/live-verify-venus-runtime.mjs
+          node --experimental-default-type=module --check indexer/live-verify-venus-flashloan-markets.mjs
+          node --experimental-default-type=module --check indexer/venus-source-runtime-manifest.js
+          node --experimental-default-type=module --check indexer/venus-immutable-runtime.js
+          node --experimental-default-type=module --check indexer/live-verify-venus-liquidator-immutable-runtime.mjs
+          node --experimental-default-type=module --check indexer/live-verify-venus-b25b-delegate-runtime.mjs
+          node --experimental-default-type=module --check indexer/collect-venus-executor-evidence.mjs
+          node --experimental-default-type=module --check indexer/live-verify-venus-source-artifacts.mjs
           node --experimental-default-type=module --check indexer/venus-market-discovery.js
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
@@ -44,15 +61,29 @@ jobs:
           node --experimental-default-type=module --check indexer/discover-market-start-blocks.mjs
       - name: Unit tests
         run: node --experimental-default-type=module --test indexer/*.test.mjs
+      - name: Compare pinned Venus deployment artifacts with captured runtime fingerprints
+        run: node --experimental-default-type=module indexer/live-verify-venus-source-artifacts.mjs
       - name: Read-only BNB Core Unitroller verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus.mjs
       - name: Read-only BNB Core Liquidator verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-liquidator.mjs
       - name: Read-only BNB Core market and oracle verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-venus-markets.mjs
+      - name: Read-only BNB per-market flash-loan configuration audit
+        if: github.event_name != 'pull_request'
+        run: node --experimental-default-type=module indexer/live-verify-venus-flashloan-markets.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs
+      - name: Read-only BNB runtime fingerprint verification
+        if: github.event_name != 'pull_request'
+        run: node --experimental-default-type=module indexer/live-verify-venus-runtime.mjs
+      - name: Read-only BNB Liquidator immutable-linked runtime verification
+        if: github.event_name != 'pull_request'
+        run: node --experimental-default-type=module indexer/live-verify-venus-liquidator-immutable-runtime.mjs
+      - name: Read-only BNB vBep20Delegate 0xb25b official source and runtime verification
+        if: github.event_name != 'pull_request'
+        run: node --experimental-default-type=module indexer/live-verify-venus-b25b-delegate-runtime.mjs

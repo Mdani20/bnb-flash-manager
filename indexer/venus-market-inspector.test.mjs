@@ -4,6 +4,7 @@ import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, verifyExecutorCal
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
+const venusLiquidatorSelectorForTest=signature=>venusKeccak256Hex("0x"+Buffer.from(signature).toString("hex")).slice(0,10);
 const FACET="0x1111111111111111111111111111111111111111";
 const ORACLE="0x2222222222222222222222222222222222222222";
 const MARKET="0x3333333333333333333333333333333333333333";
@@ -12,6 +13,7 @@ const BLOCK="0xabc";
 const word=n=>BigInt(n).toString(16).padStart(64,"0");
 const addressWord=a=>a.slice(2).toLowerCase().padStart(64,"0");
 const words=(...values)=>"0x"+values.map(word).join("");
+const abiString=value=>{const bytes=Buffer.from(value,"utf8");const padded=bytes.toString("hex").padEnd(Math.ceil(bytes.length/32)*64,"0");return "0x"+word(32n)+word(BigInt(bytes.length))+padded;};
 const bool=n=>n?1n:0n;
 
 function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=true,paused=false,zeroPrice=false,forcedMarket=false,forcedUser=false,protocolPaused=false}={}) {
@@ -55,6 +57,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
     return words(routeMap.get(target)?BigInt(FACET):0n);
    }
    if(to===UNITROLLER && sel===S.liquidateBorrowAllowed) return words(8n);
+   if(to===MARKET && sel===venusLiquidatorSelectorForTest("symbol()")) return abiString("vUSDT");
    if(to===MARKET && sel===S.isFlashLoanEnabled) return words(1n);
    if(to===MARKET && sel===S.flashLoanFeeMantissa) return words(9n*10n**14n);
    if(to===MARKET && sel===S.flashLoanProtocolShareMantissa) return words(5n*10n**17n);
@@ -313,4 +316,32 @@ test("wrong chain is rejected before executor authorization reads", async () => 
  const wrongChainRpc = async (method, params) => method === "eth_chainId" ? "0x1" : rpc(method, params);
  await assert.rejects(verifyCoreFlashLoanExecutor({ rpc: wrongChainRpc, executor: EXTRA_EXECUTOR, blockTag: EXTRA_BLOCK }), /not BNB Chain 56/);
  assert.equal(calls.length, 0);
+});
+
+test("skips flash-loan getters for standalone vBNB excluded by VIP-567",async()=>{
+ const {rpc,calls}=makeRpc();
+ const vbnbRpc=async(method,params)=>{
+  if(method==="eth_call" && params[0].to===MARKET && params[0].data.slice(0,10)===venusLiquidatorSelectorForTest("symbol()")) {
+   return abiString("vBNB");
+  }
+  if(method==="eth_call" && params[0].to===MARKET && [
+   S.isFlashLoanEnabled,S.flashLoanFeeMantissa,S.flashLoanProtocolShareMantissa,S.getCash
+  ].includes(params[0].data.slice(0,10))) {
+   throw new Error("vBNB flash-loan getter must not be called");
+  }
+  return rpc(method,params);
+ };
+ const result=await inspectVenusCoreMarkets({rpc:vbnbRpc,marketAddresses:[MARKET],blockTag:BLOCK});
+ assert.deepEqual(result.flashLoanMarkets[MARKET],{status:"not_supported_by_vip567",symbol:"vBNB"});
+ assert.equal(calls.some(c=>c.method==="eth_call" && c.params[0]?.to===MARKET && c.params[0]?.data.slice(0,10)===S.flashLoanFeeMantissa),false);
+});
+
+test("blocks flash-loan configuration when market symbol cannot be decoded",async()=>{
+ const {rpc}=makeRpc();
+ const badSymbolRpc=async(method,params)=>{
+  if(method==="eth_call" && params[0].to===MARKET && params[0].data.slice(0,10)===venusLiquidatorSelectorForTest("symbol()")) return "0x";
+  return rpc(method,params);
+ };
+ const result=await inspectVenusCoreMarkets({rpc:badSymbolRpc,marketAddresses:[MARKET],blockTag:BLOCK});
+ assert.equal(result.flashLoanMarkets[MARKET].status,"blocked_symbol_unresolved");
 });

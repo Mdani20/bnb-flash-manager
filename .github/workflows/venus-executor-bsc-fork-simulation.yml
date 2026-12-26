@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - "feature/venus-bsc-fork-simulation"
+      - "feat/guarded-venus-executor-deploy-script"
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"

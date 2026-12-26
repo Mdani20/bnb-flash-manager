@@ -8,12 +8,14 @@ on:
     paths:
       - "contracts/**"
       - "test/**"
+      - "script/**"
       - "foundry.toml"
       - ".github/workflows/venus-executor-contract-tests.yml"
   pull_request:
     paths:
       - "contracts/**"
       - "test/**"
+      - "script/**"
       - "foundry.toml"
       - ".github/workflows/venus-executor-contract-tests.yml"
 
@@ -25,5 +27,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Compile and run mock-based executor tests
+      - name: Compile contracts and deployment scripts
+        run: forge build
+      - name: Run mock-based executor tests
         run: forge test --no-match-path test/VenusCoreFlashExecutorFork.t.sol -vvv

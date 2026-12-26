@@ -225,6 +225,24 @@ async function checkAccount(env, address, blockTag) {
   return decodeAccountLiquidity(result);
 }
 
+export { MonitoringCoordinator } from "./monitoring-coordinator.mjs";
+
+async function enqueueDeviceTask(env, task) {
+  if (!env.MONITORING_COORDINATOR) return { queued: false, reason: "coordinator_binding_missing" };
+  const token = String(env.WATCHER_CONTROL_TOKEN || "");
+  if (token.length < 32) return { queued: false, reason: "watcher_control_token_missing" };
+  const id = env.MONITORING_COORDINATOR.idFromName("bnb-readonly-monitoring-coordinator-v1");
+  const stub = env.MONITORING_COORDINATOR.get(id);
+  const response = await stub.fetch("https://monitoring-coordinator.internal/admin/tasks", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify(task)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("Node task enqueue HTTP " + response.status + ": " + String(result.error || "unknown error"));
+  return { queued: result.created === true, duplicate: result.created === false };
+}
+
 export async function runWatchCycle(env) {
   if (!env.WATCHER_STATE) throw new Error("WATCHER_STATE KV binding is missing");
   const chainId = await rpc(env, "eth_chainId", []);
@@ -233,6 +251,11 @@ export async function runWatchCycle(env) {
   if (!Number.isSafeInteger(latest) || latest < 20) throw new Error("Invalid BNB latest block");
   const safeBlock = latest - 15;
   const blockTag = "0x" + safeBlock.toString(16);
+  const pinnedBlock = await rpc(env, "eth_getBlockByNumber", [blockTag, false]);
+  const safeBlockHash = String(pinnedBlock?.hash || "").toLowerCase();
+  if (Number(BigInt(pinnedBlock?.number || "0x0")) !== safeBlock || !/^0x[a-f0-9]{64}$/.test(safeBlockHash)) {
+    throw new Error("Could not verify the canonical hash for the watcher's pinned safe block");
+  }
   const stored = await env.WATCHER_STATE.get(STATE_KEY, "json");
   const state = normalizeState(stored, safeBlock);
   const marketData = await rpc(env, "eth_call", [{ to: COMPTROLLER, data: GET_ALL_MARKETS_SELECTOR }, blockTag]);
@@ -381,6 +404,25 @@ export async function runWatchCycle(env) {
   state.lastError = rpcErrors ? "Some borrower health checks were deferred after RPC errors." : null;
   await env.WATCHER_STATE.put(STATE_KEY, JSON.stringify(state));
 
+  // Delegate only bounded same-safe-block verification tasks to enrolled desktop/laptop nodes.
+  // The canonical watcher remains authoritative and continues if the node queue is unavailable.
+  let nodeTasksQueued = 0;
+  let nodeTaskErrors = 0;
+  for (const candidate of rankedCandidates.slice(0, 2)) {
+    try {
+      const taskId = "borrower-health-" + safeBlock + "-" + candidate.address.slice(2, 10);
+      const result = await enqueueDeviceTask(env, {
+        taskId,
+        taskType: "borrower_health",
+        payload: { chainId: 56, account: candidate.address, blockNumber: safeBlock, blockHash: safeBlockHash }
+      });
+      if (result.queued) nodeTasksQueued++;
+    } catch (error) {
+      nodeTaskErrors++;
+      console.warn("VENUS_NODE_TASK_ENQUEUE_FAILED", String(error?.message || error).slice(0, 180));
+    }
+  }
+
   return {
     status: "ok",
     chainId: 56,
@@ -395,6 +437,8 @@ export async function runWatchCycle(env) {
     shortfallCandidates: state.candidates.length,
     shortfallChecks,
     deferredRpcErrors: rpcErrors,
+    nodeTasksQueued,
+    nodeTaskErrors,
     cursorBlock: state.cursorBlock,
     d1Reads: 0,
     d1Writes: 0,
@@ -433,6 +477,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: controlCors() });
+    if (url.pathname.startsWith("/nodes/")) {
+      if (!env.MONITORING_COORDINATOR) return jsonResponse({ ok: false, error: "Monitoring coordinator binding unavailable" }, 503);
+      const id = env.MONITORING_COORDINATOR.idFromName("bnb-readonly-monitoring-coordinator-v1");
+      const stub = env.MONITORING_COORDINATOR.get(id);
+      const coordinatorUrl = new URL(request.url);
+      coordinatorUrl.pathname = url.pathname.slice("/nodes".length);
+      return stub.fetch(new Request(coordinatorUrl, request));
+    }
     if (url.pathname === "/control") {
       if (!env.WATCHER_STATE) return jsonResponse({ ok: false, error: "KV binding unavailable" }, 503);
       if (request.method === "GET") {

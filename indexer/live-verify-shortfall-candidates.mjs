@@ -13,6 +13,7 @@ import {
 } from "./venus-market-inspector.js";
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
 import { amountToUsdWad } from "./usd-valuation.mjs";
+import { classifyRpcFailure } from "./rpc-provider-errors.mjs";
 
 const NATIVE_MARKETS = {
   [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
@@ -20,7 +21,7 @@ const NATIVE_MARKETS = {
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const WAD = 10n ** 18n;
 
-const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com")
+const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org")
   .split(",").map(value => value.trim()).filter(Boolean);
 if (!RPC_URLS.length) throw new Error("At least one public BNB RPC URL is required");
 const rawCandidates = process.env.VENUS_CANDIDATES_JSON;
@@ -33,8 +34,12 @@ if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 2
 }
 
 const rpcErrors = [];
+const rpcErrorCounts = {};
+let rpcFallbackSuccesses = 0;
+let rpcCallReverts = 0;
 async function rpc(method, params) {
-  for (const url of RPC_URLS) {
+  for (let endpointIndex = 0; endpointIndex < RPC_URLS.length; endpointIndex++) {
+    const url = RPC_URLS[endpointIndex];
     try {
       const result = await jsonRpc(url, method, params);
       if (method === "eth_call" && (typeof result !== "string" || result === "0x")) {
@@ -42,9 +47,21 @@ async function rpc(method, params) {
         const selector = String(params?.[0]?.data || "").slice(0, 10) || "unknown-selector";
         throw new Error("Malformed eth_call result for " + target + " selector " + selector);
       }
+      if (endpointIndex > 0) rpcFallbackSuccesses++;
       return result;
     } catch (error) {
-      rpcErrors.push({ endpoint: new URL(url).host, method, error: String(error?.message || error).slice(0, 180) });
+      const detail = String(error?.message || error).slice(0, 180);
+      const category = classifyRpcFailure(method, detail);
+      const endpoint = new URL(url).host;
+      const key = endpoint + "|" + method + "|" + category;
+      rpcErrorCounts[key] = (rpcErrorCounts[key] || 0) + 1;
+      if (category === "execution_revert") {
+        // An EVM revert is a call result, not evidence that the RPC transport is unhealthy.
+        // Retrying the same pinned eth_call on another provider only inflates fallback telemetry.
+        rpcCallReverts++;
+        throw error;
+      }
+      rpcErrors.push({ endpoint, method, category, error: detail });
     }
   }
   throw new Error("All public RPC endpoints failed for " + method + ": " +
@@ -96,7 +113,7 @@ const reconciled = report.results.map(item => {
   };
 });
 const deepCandidateScreens = [];
-const deepCandidateLimit = Math.max(1, Math.min(3, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 3)));
+const deepCandidateLimit = Math.max(1, Math.min(19, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 19)));
 const priority = reconciled
   .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
   .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
@@ -259,7 +276,12 @@ const summary = {
   evaluatedAtBlock: report.evaluatedAtBlock,
   confirmationOffset: confirmationOffset.toString(),
   rpcEndpoints: RPC_URLS.map(url => new URL(url).host),
-  rpcFallbackEvents: rpcErrors.length,
+  // Count successful use of a secondary endpoint, not every failed primary attempt.
+  rpcFallbackEvents: rpcFallbackSuccesses,
+  rpcFallbackSuccesses,
+  rpcEndpointErrors: rpcErrors.length,
+  rpcCallReverts,
+  rpcErrorCounts,
   inputCandidateCount: report.inputCandidateCount,
   uniqueCandidateCount: report.uniqueCandidateCount,
   scanned: report.scanned,

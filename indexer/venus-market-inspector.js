@@ -2,6 +2,7 @@
 // Every eth_call is pinned to the same explicit block. Market discovery is external;
 // this module independently verifies live Diamond routes and decodes on-chain state.
 import { venusLiquidatorSelector as selector, venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
+import { decodeAbiString } from "./venus-market-discovery.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -198,16 +199,29 @@ export async function inspectVenusCoreMarkets({
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
-    const readFlashField=async (signature,decode,label)=>{
-      try { return decode(await call(rpc,market,signature,blockTag)); }
-      catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
-    };
-    flashLoanMarkets[market]={
-      enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
-      feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
-      protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
-      cashRaw:await readFlashField(SIG.getCash,data=>decodeWords(data)[0].toString(),"getCash")
-    };
+    let marketSymbol;
+    try {
+      marketSymbol=decodeAbiString(await call(rpc,market,selector("symbol()"),blockTag));
+    } catch(error) {
+      flashLoanMarkets[market]={status:"blocked_symbol_unresolved",error:String(error).slice(0,180)};
+    }
+    // Venus VIP-567 did not upgrade standalone vBNB. Do not call flash-loan
+    // getters on it: malformed/empty responses are expected and must not be
+    // misclassified as zero-fee or unreadable upgraded-market configuration.
+    if(marketSymbol?.toLowerCase()==="vbnb") {
+      flashLoanMarkets[market]={status:"not_supported_by_vip567",symbol:marketSymbol};
+    } else if(marketSymbol) {
+      const readFlashField=async (signature,decode,label)=>{
+        try { return decode(await call(rpc,market,signature,blockTag)); }
+        catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
+      };
+      flashLoanMarkets[market]={
+        enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
+        feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
+        protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
+        cashRaw:await readFlashField(SIG.getCash,data=>decodeWords(data)[0].toString(),"getCash")
+      };
+    }
     try {
       const marketFlagSlot=mappingStorageSlot(encodeAddress(market),45n);
       const forced=await storageWord(unitroller,marketFlagSlot);

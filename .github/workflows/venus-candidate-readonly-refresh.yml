@@ -1,0 +1,172 @@
+name: Venus read-only candidate refresh
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/venus-candidate-readonly-refresh.yml"
+      - ".github/workflows/bstock-liquidator-compatibility.yml"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
+      - "indexer/venus-market-inspector.js"
+      - "indexer/venus-liquidator-verifier.js"
+      - "indexer/pinned-dex-gas-adapters.js"
+      - "indexer/discover-historical-candidates.mjs"
+      - "indexer/discover-historical-candidates.test.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venus-candidate-readonly-refresh-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VENUS_DEEP_CANDIDATE_COUNT: "19"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore latest completed historical backfill checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-candidate-discovery-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+
+      - name: Require and discover candidates from the restored historical checkpoint
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
+          if [ ! -s "$CHECKPOINT" ]; then
+            echo "::error::Historical checkpoint was not restored for this branch. Refusing to use a hard-coded candidate list or report a fallback scan as historical discovery."
+            exit 1
+          fi
+          node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+          if (report.chainId !== 56 || !Number.isSafeInteger(report.pinnedBlock) ||
+              !Number.isSafeInteger(report.completeChunkCount) || report.completeChunkCount < 1 ||
+              !Array.isArray(report.selectedCandidates) || report.selectedCandidates.length < 1 ||
+              report.selectedCandidates.length > 25 ||
+              report.selectedCandidates.some(address => !/^0x[a-f0-9]{40}$/.test(address))) {
+            throw new Error("Historical discovery produced no valid event-derived candidates; refusing fallback.");
+          }
+          writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
+          appendFileSync(process.env.GITHUB_ENV,
+            "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
+          const summary = [
+            "## Historical candidate discovery",
+            "",
+            "- Pinned block: " + report.pinnedBlock,
+            "- Complete chunks: " + report.completeChunkCount,
+            "- Markets with completed chunks: " + report.completeMarketCount,
+            "- Unique event-derived accounts: " + report.uniqueCandidateCount,
+            "- Accounts selected for live recheck: " + report.selectedCandidates.length,
+            "",
+            "Selection is based on event history only; current shortfall and profitability are evaluated separately."
+          ].join("\n") + "\n";
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          console.log(JSON.stringify({
+            pinnedBlock: report.pinnedBlock,
+            completeChunks: report.completeChunkCount,
+            completeMarkets: report.completeMarketCount,
+            uniqueEventDerivedAccounts: report.uniqueCandidateCount,
+            selectedForLiveRecheck: report.selectedCandidates.length
+          }));
+          NODE
+      - name: Run read-only BNB candidate refresh at a confirmed block
+        run: |
+          mkdir -p artifacts
+          node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs > artifacts/venus-candidate-refresh.json
+      - name: Validate report and publish bounded summary
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/venus-candidate-refresh.json", "utf8"));
+          if (report.chainId !== 56 || !report.evaluatedAtBlock || !Array.isArray(report.deepCandidateScreens)) {
+            throw new Error("Candidate refresh report is incomplete or not pinned to BNB Chain");
+          }
+          const lines = [
+            "## Venus read-only candidate refresh",
+            "",
+            "- Chain: BNB (56)",
+            "- Confirmed evaluation block: " + report.evaluatedAtBlock,
+            "- Input accounts: " + report.inputCandidateCount,
+            "- Unique accounts: " + report.uniqueCandidateCount,
+            "- Scanned: " + report.scanned,
+            "- Scan errors: " + report.errors,
+            "- Shortfall accounts at this block: " + report.shortfallAccounts,
+            "- Oracle-reconciled shortfalls: " + report.reconciledShortfallAccounts,
+            "- Deep screens: " + report.deepCandidateScreens.length,
+            "- RPC fallback events: " + report.rpcFallbackEvents,
+            "",
+            "This is read-only screening. It does not deploy, authorize, sign, broadcast, write to D1, or establish net profitability."
+          ];
+          const forcedPairs = report.deepCandidateScreens.flatMap(item =>
+            (item.pairChecks || []).filter(p => p.pair?.forcedLiquidationEnabled === true).map(p => ({ borrower: item.borrower, ...p }))
+          );
+          const forcedPositive = forcedPairs.filter(p =>
+            p.status === "pair_and_dex_quote_verified" &&
+            p.flashLoanLiquiditySufficient === true &&
+            p.afterIntrinsicGasFloorUsdWad != null &&
+            BigInt(p.afterIntrinsicGasFloorUsdWad) > 0n &&
+            p.maximumAffordableGasUnits != null &&
+            BigInt(p.maximumAffordableGasUnits) > 0n
+          );
+          const usd = value => {
+            if (value == null) return "unavailable";
+            const n = BigInt(value);
+            const sign = n < 0n ? "-" : "";
+            const abs = n < 0n ? -n : n;
+            return sign + (abs / 10n ** 18n).toString() + "." + (abs % 10n ** 18n).toString().padStart(18, "0").slice(0, 8);
+          };
+          lines.push("", "## Forced-liquidation candidates", "",
+            "- Forced-enabled pairs: " + forcedPairs.length,
+            "- Quote-verified, flash-liquid and positive after intrinsic gas floor: " + forcedPositive.length,
+            "- Exact Executor gas remains unavailable until an exact configured transaction can be simulated."
+          );
+          for (const p of forcedPositive) {
+            lines.push(
+              "",
+              "### " + p.borrower,
+              "- Debt market: " + (p.pair?.borrowedMarket || "unavailable"),
+              "- Collateral market: " + (p.pair?.collateralMarket || "unavailable"),
+              "- USD margin after intrinsic gas floor: $" + usd(p.afterIntrinsicGasFloorUsdWad),
+              "- Maximum affordable gas units: " + p.maximumAffordableGasUnits,
+              "- Pinned block: " + (p.pair?.blockTag || "unavailable"),
+              "- Full Executor simulation: required; this is not a net-profit verdict."
+            );
+          }
+          for (const item of report.deepCandidateScreens) {
+            lines.push("", "### " + (item.borrower || "Candidate screen"), "", "- Status: " + item.status);
+            if (item.reason) lines.push("- Reason: " + item.reason);
+            if (Array.isArray(item.pairChecks)) {
+              lines.push("- Pair checks: " + item.pairChecks.length);
+              lines.push("- Quote-verified pairs: " + item.pairChecks.filter(p => p.status === "pair_and_dex_quote_verified").length);
+              lines.push("- Pairs with positive pre-gas margin: " + item.pairChecks.filter(p => p.preGasAfterFlashFeeRaw && BigInt(p.preGasAfterFlashFeeRaw) > 0n).length);
+              lines.push("- Forced-liquidation-enabled pairs: " + item.pairChecks.filter(p => p.pair?.forcedLiquidationEnabled === true).length);
+              lines.push("- Exact Executor gas: unavailable without a deployed/configured project Executor.");
+            }
+          }
+          process.stdout.write(lines.join("\n") + "\n");
+          NODE
+      - name: Upload read-only candidate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-readonly-candidate-refresh
+          path: artifacts/*.json
+          if-no-files-found: warn
+          retention-days: 14

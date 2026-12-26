@@ -1,0 +1,146 @@
+# Venus read-only candidate refresh — 2026-12-25
+
+## Initial scan
+
+- Workflow: [run 51755122721](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51755122721)
+- Artifact: [venus-readonly-candidate-refresh](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51755122721/artifacts/17836507358)
+- Chain: BNB Chain (56)
+- Initial evaluation block: **141376345** (15-block confirmation offset)
+- Input / unique candidates: 23 / 23
+- Scanned: 23; scan errors: 0
+- Reported shortfalls: 23
+- Oracle/position reconciled: **19**
+- Rejected as unreconciled: **4**
+- RPC fallback events: 2,603
+
+## Critical correction from the pinned fork trace
+
+The initial pair-screen logic treated a true Venus forced-liquidation storage flag as permission to bypass the close-factor cap. That assumption was **not valid** for this borrower/market pair.
+
+A disposable BNB fork at block **141376345** confirmed:
+
+- Borrower: `0xF37A8fad82771Ee2C27b698163646cB99E228cA9`
+- Debt market: vUSDT `0xfD5840Cd36d94D7229439859C0112a4185BC0255`
+- Collateral market: vBUSD `0x95c78222B3D6e262426483D42CfA53685A67Ab9D`
+- Accrued USDT debt: **229,768,078,221,989,513 raw units** (0.229768078221989513 USDT)
+- Close factor: **50%**
+- Forced-liquidation market flag: true
+- Borrower-specific forced-liquidation flag: false
+- Liquidator restriction: false
+- Liquidation, seize and redeem pause checks: false
+- Borrower vBUSD collateral balance: 1,498,372,125 vBUSD units.
+- Borrower-aware seize quote for full debt succeeded, but the actual Liquidator -> VToken -> Comptroller policy rejected the full repay with VToken error 3 / Comptroller policy error **17 (TOO_MUCH_REPAY)**.
+- The close-factor-capped repay was accepted by the Comptroller policy preflight (error 0).
+
+**Therefore the valid conservative repay cap is 114,884,039,110,994,756 raw USDT (50% of accrued debt), not the full 0.229768 USDT.** The forced-liquidation flag is an eligibility/configuration signal; it must not be interpreted as proof that the live liquidation policy waives the close factor.
+
+The original 0.008831932357167709 USD preliminary margin and 0.008339718061167709 USD after-intrinsic-floor estimate were based on the rejected full-debt repay and are withdrawn. They are not valid opportunity economics.
+
+## Full pinned-fork simulation — completed
+
+The complete Executor path succeeded on a disposable fork at block **141376345**, using the close-factor-capped repay. The run is [#51761964153](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761964153).
+
+- Full-debt policy check: error **17 (TOO_MUCH_REPAY)**.
+- Close-factor-capped policy check: error **0**.
+- Accrued debt: 0.229768078221989513 USDT.
+- Repay executed in the fork: **0.114884039110994756 USDT**.
+- Forced-liquidation market flag: true; borrower-specific forced flag: false.
+- Liquidator borrower restriction: false.
+- Liquidation, seize and redeem pause checks: false.
+- Flash-loan premium observed: 0.
+- vBUSD seized: **540,482,129 vToken units**.
+- BUSD underlying redeemed: **0.120556649311304263 BUSD**.
+- PancakeSwap output: **0.120507715285797372 USDT**.
+- Actual incremental token profit before gas: **0.005623676174802616 USDT**.
+- Gas used upper bound, including calldata intrinsic gas: **2,339,420**.
+- Assumed gas price: **50,000,000 wei** (0.05 gwei).
+- Same-block WBNB → USDT quote: **466.791253908558392221 USDT per BNB**.
+- Estimated gas cost: **0.054601039760937984 USDT**.
+- 20% gas reserve: **0.065521247713125581 USDT**.
+- Net profit after reserve: **0 USDT** (loss exceeds available token profit).
+- Break-even gas price: approximately **5,149,788 wei** (0.00515 gwei).
+
+Gas cost was approximately **9.71×** the pre-gas token profit. The transaction path works in this historical fork scenario, but the economics fail decisively at the tested gas-price scenario. This is **not an actionable liquidation**.
+
+The fork test overrides the Unitroller `authorizedFlashLoan` mapping only in disposable local fork storage so that the custom test Executor can reach the callback. That override is not evidence of mainnet authorization for any deployed project address. No live project Executor exists.
+
+## Code correction and validation
+
+- Updated `calculateCoreLiquidationPair` to always apply the configured close-factor cap as a conservative bound, even when the forced-liquidation flag is true.
+- Updated its unit test to ensure the forced-liquidation flag does not bypass the close-factor cap absent explicit same-block policy evidence.
+- Added the pinned-fork test covering full-debt rejection, capped-repay acceptance, treasury-adjusted seized collateral, same-block PancakeSwap quote, complete Executor callback, repayment and gas valuation.
+- Indexer unit tests passed after the correction; the latest contract build and mock-based tests also passed.
+- Overall deployment/execution gate remains **NO-GO** because the project Executor is undeployed, its live Venus authorization is unverified, and this candidate's net economics are negative.
+
+## Subsequent read-only refresh after the close-factor correction
+
+The corrected scanner completed another live read-only run at block **141383486** ([run #51761979604](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761979604), [artifact](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51761979604/artifacts/17838718977)):
+
+- 23/23 accounts scanned, zero scan errors.
+- 19 accounts reconciled; 4 failed reconciliation and remain rejected.
+- 1,228 RPC fallback events.
+- For `0xf37a...`, the capped USDT/BUSD screen now reports repay **0.114884527930430438 USDT**, preliminary margin after flash fee **0.004424267413258011 USD**, after the intrinsic-gas floor **0.003931160108841525 USD**, and maximum affordable gas **188,416 units**.
+- Flash-loan cash was sufficient at that pinned block.
+- The previous exact full-fork simulation measured **2,339,420 gas units** for the same Executor route at a nearby historical block. This is over 12× the screen's maximum affordable gas ceiling, so the refreshed screen remains economically non-actionable.
+- Other top-three candidates also have very small or negative margins; none is promoted as executable.
+
+A follow-up read-only workflow is expanding the deep-screen limit from 3 to **8 reconciled candidates** to look for better economics. This does not change any deployment or execution permission.
+
+## Safety and scope
+
+This work uses only public read-only BNB state plus local disposable-fork state overrides for protocol simulation. No mainnet state is changed. No D1 writes, deployment, authorization, signing, transaction broadcast, Production Worker/D1 mutation, or PR merge occurred.
+
+PR #181 remains Draft and unmerged. A passing fork test would prove only the tested historical state and disposable-fork path, not current live authorization or future profitability.
+
+
+## 2026-12-26 checkpoint-backed refresh and access verification
+
+Two independent read-only workflows completed successfully on PR head `badf52cda1b0c6484805305f20ecef3059fc383f`:
+
+- Candidate refresh [run #51899002489](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51899002489), artifact `17893605408`.
+- Preview-D1 access verification [run #51899002417](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51899002417), artifact `17892992883`.
+
+Both restored the existing historical checkpoint and preferred candidates discovered from completed chunks. They are separate candidate populations and must not be added together:
+
+- Historical-checkpoint refresh at block **141539368**: 23/23 scanned, zero scan errors, 23 reported shortfalls, **19 reconciled** and 4 rejected as unreconciled; 19 reconciled candidates received deep pair/DEX screening.
+- Preview-D1 recheck at block **141539370**: 20/20 scanned, zero scan errors, 20 reported shortfalls, **16 reconciled** and 4 rejected as unreconciled. All 20 addresses overlap the checkpoint refresh population; the checkpoint refresh adds three further candidates.
+- The Preview-D1 run recorded 4,751 successful RPC fallback events, 4,761 endpoint errors and 10 call reverts. These were handled without scan errors; they do not establish endpoint health or eliminate the need for provider monitoring.
+- The read-only BStockLiquidator check again matched its documented implementation address and bytecode fingerprint. This is Venus's own bStock-specific, owner/operator-gated backstop, not project Executor authorization.
+
+### Deep-screen economic gate
+
+The 19 checkpoint-backed deep screens evaluated **74 debt/collateral pairs**: 69 pair-and-DEX quote checks completed, 4 pairs were blocked, and 1 pair check failed. Thirteen pairs had the forced-liquidation market flag; 46 had flash-loan markets enabled.
+
+Thirteen pair estimates were positive after subtracting only the **21,000-gas intrinsic floor**. The best forced-liquidation-flagged pair was:
+
+- Borrower: `0xf37a8fad82771ee2c27b698163646cb99e228ca9`
+- Debt market: vUSDT `0xfd5840cd36d94d7229439859c0112a4185bc0255`
+- Collateral market: vBUSD `0x95c78222b3d6e262426483d42cfa53685a67ab9d`
+- Preliminary margin after flash fee: approximately **$0.004419**
+- Margin after the intrinsic gas floor: approximately **$0.003936**
+- Maximum gas affordable at the screening assumptions: **192,025 units**
+
+This remains **not actionable**. The exact Executor address is not configured, its Venus authorization is not verified, and exact transaction gas/fork execution has not been measured for this candidate. The affordable-gas ceiling is a screening bound, not an actual gas estimate. The two positive after-floor pairs previously found for `0x5d11...` remain materially smaller (approximately $0.000490 and $0.000147).
+
+The Preview-D1 report also contains many reconciled accounts with extremely small oracle-valued positions. Reconciliation means the aggregate shortfall is consistent with the positions; it does not imply economically meaningful repay size or profitable liquidation.
+
+## 2026-12-26 historical backfill checkpoint evidence
+
+The latest inspected historical backfill artifact is [run #51848672617](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51848672617), artifact `17873210906`:
+
+- Pinned BNB block: **141436007**; verified Core market manifest: **55/55**.
+- Existing checkpoint: **5,810 complete chunks**, **53,092 logs**, **18,821 candidate occurrences**, and **6,592 unique candidate accounts**.
+- The run completed 376 additional chunks using 500 total RPC requests (14 preflight, 486 backfill).
+- Measured provider diagnostic selected a **50,000-block** range at the first market deployment boundary. A separate NodeReal probe [#51841936413](https://github.com/Mdani20/bnb-flash-manager/actions/runs/51841936413) had independently succeeded for historical code and log spans up to 2,000 blocks.
+- Coverage remains **incomplete**: 21,092,275 market-blocks covered out of 5,765,595,106 possible (about **0.3658%**); **0/55 markets are historically complete**.
+- Stop reason: `rpc_request_budget`. The checkpoint and pinned manifest are retained; no reset was performed.
+
+A successful bounded provider probe and a growing checkpoint are not proof of complete historical event coverage. Continue from this checkpoint, measure real throughput and provider limits, and retain all integrity checks.
+
+## Artifact-source 503 resilience
+
+The pull-request indexer check initially failed after 253/253 unit tests passed because raw GitHub returned HTTP 503 for the pinned Liquidator artifact. Re-running only the failed GitHub Actions job succeeded, including the official artifact comparison. A further bounded fallback was added on the PR branch: after retries against the raw URL, the loader retrieves the same full pinned commit/path through the GitHub Contents API and decodes the returned base64 content. It does not change the pinned source revision or weaken runtime/hash checks; failure of both sources remains fail-closed. Dedicated unit tests cover raw success, transient-503 fallback, invalid pins/paths, unavailable sources and malformed API payloads.
+
+## Safety and scope — 2026-12-26
+
+No liquidation is currently classified as profitable or executable. No project Executor address or live Venus authorization is configured. No transaction was built, signed or broadcast. PR #181 remains Draft and unmerged; no Production Worker/D1 mutation or contract deployment occurred.

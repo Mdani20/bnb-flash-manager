@@ -1,0 +1,175 @@
+name: BNB archive RPC 55-market probe (read-only)
+
+on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/bnb-archive-rpc-55-market-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bnb-archive-rpc-55-market-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore existing pinned Venus manifest (read-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+
+      - name: Verify manifest and probe every market at its deployment boundary
+        env:
+          NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
+        run: |
+          set -euo pipefail
+          test -s .cache/venus-historical-backfill/manifest.json
+          if [ -z "${NODEREAL_BSC_ARCHIVE_RPC_URL:-}" ]; then
+            echo "::error::Missing NODEREAL_BSC_ARCHIVE_RPC_URL Actions secret."
+            exit 1
+          fi
+          echo "::add-mask::$NODEREAL_BSC_ARCHIVE_RPC_URL"
+          node --input-type=module <<'NODE'
+          import { readFile, mkdir, writeFile } from "node:fs/promises";
+          import { EVENT_TOPICS } from "./indexer/vtoken-events.js";
+
+          const endpoint = process.env.NODEREAL_BSC_ARCHIVE_RPC_URL;
+          const dir = ".cache/venus-historical-backfill";
+          const manifest = JSON.parse(await readFile(dir + "/manifest.json", "utf8"));
+          if (manifest.status !== "verified" || manifest.chainId !== 56 ||
+              !Number.isSafeInteger(manifest.pinnedBlock) ||
+              !Array.isArray(manifest.markets) || manifest.markets.length !== 55) {
+            throw new Error("Expected the existing verified 55-market BNB manifest; refusing to regenerate or reset it.");
+          }
+
+          let requestId = 0;
+          const rpc = async (method, params) => {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+              signal: AbortSignal.timeout(20000)
+            });
+            const body = await response.text();
+            let payload;
+            try { payload = JSON.parse(body); }
+            catch { throw new Error(method + " returned non-JSON HTTP " + response.status); }
+            if (!response.ok || payload.error || !("result" in payload)) {
+              throw new Error(method + " failed: HTTP " + response.status + " " +
+                String(payload.error?.code ?? "") + " " +
+                String(payload.error?.message ?? body).slice(0, 180));
+            }
+            return payload.result;
+          };
+          const hex = n => "0x" + BigInt(n).toString(16);
+          const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+          const report = {
+            provider: "NodeReal private BNB Mainnet endpoint",
+            mode: "read-only-55-market-deployment-boundary-probe",
+            chainId: null,
+            pinnedBlock: manifest.pinnedBlock,
+            expectedMarkets: 55,
+            testedMarkets: 0,
+            passedMarkets: 0,
+            failedMarkets: 0,
+            completeHistoricalCoverage: false,
+            markets: []
+          };
+
+          report.chainId = Number(BigInt(await rpc("eth_chainId", [])));
+          if (report.chainId !== 56) throw new Error("Wrong chain ID: " + report.chainId);
+
+          for (const [index, market] of manifest.markets.entries()) {
+            const item = {
+              index: index + 1,
+              symbol: String(market.symbol ?? "UNKNOWN"),
+              address: String(market.address ?? ""),
+              deploymentBlock: Number(market.deploymentBlock),
+              code: "not_tested",
+              logs2000: "not_tested"
+            };
+            try {
+              if (!/^0x[0-9a-fA-F]{40}$/.test(item.address) ||
+                  !Number.isSafeInteger(item.deploymentBlock) ||
+                  item.deploymentBlock < 0 ||
+                  item.deploymentBlock + 1999 > manifest.pinnedBlock) {
+                throw new Error("Invalid market address/deployment block or 2,000-block probe exceeds pinned block");
+              }
+              const code = await rpc("eth_getCode", [item.address, hex(item.deploymentBlock)]);
+              if (typeof code !== "string" || code === "0x") {
+                throw new Error("No contract bytecode at recorded deployment block");
+              }
+              item.code = "success";
+              item.codeBytes = (code.length - 2) / 2;
+              await sleep(100);
+
+              const logs = await rpc("eth_getLogs", [{
+                address: item.address,
+                fromBlock: hex(item.deploymentBlock),
+                toBlock: hex(item.deploymentBlock + 1999),
+                topics: [Object.values(EVENT_TOPICS)]
+              }]);
+              if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
+              item.logs2000 = "success";
+              item.logCount = logs.length;
+              item.passed = true;
+            } catch (error) {
+              item.passed = false;
+              item.error = String(error?.message || error).slice(0, 240);
+            }
+            report.markets.push(item);
+            report.testedMarkets++;
+            if (item.passed) report.passedMarkets++;
+            else report.failedMarkets++;
+            console.log(JSON.stringify({
+              market: item.symbol,
+              index: item.index,
+              passed: item.passed,
+              code: item.code,
+              logs2000: item.logs2000,
+              error: item.error ?? null
+            }));
+            await sleep(100);
+          }
+
+          report.completeHistoricalCoverage = false;
+          report.note = "This checks one 2,000-block window at each market's recorded deployment boundary. It is a provider-capability diagnostic only; it does not backfill all events or prove complete historical coverage.";
+          await mkdir(dir, { recursive: true });
+          await writeFile(dir + "/nodereal-55-market-probe.json", JSON.stringify(report, null, 2) + "\n");
+          console.log("SUMMARY " + JSON.stringify({
+            chainId: report.chainId,
+            testedMarkets: report.testedMarkets,
+            passedMarkets: report.passedMarkets,
+            failedMarkets: report.failedMarkets,
+            completeHistoricalCoverage: false
+          }));
+          if (report.testedMarkets !== 55 || report.passedMarkets !== 55) {
+            throw new Error("55-market NodeReal probe did not pass for every market; evidence retained.");
+          }
+          NODE
+
+      - name: Upload 55-market probe evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bnb-archive-55-market-probe-${{ github.run_id }}
+          path: .cache/venus-historical-backfill/nodereal-55-market-probe.json
+          if-no-files-found: warn
+          retention-days: 14
