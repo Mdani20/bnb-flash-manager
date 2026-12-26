@@ -136,11 +136,11 @@ test("revoked node credentials are rejected", async () => {
 test("duplicate task IDs cannot silently change payload", async () => {
   const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
   const first = await coordinator.fetch(request("/admin/tasks", {
-    taskId: "rpc-health-dup-01", taskType: "rpc_health", payload: { chainId: 56, probe: "chain_identity" }
+    taskId: "borrower-health-dup", taskType: "borrower_health", payload: { chainId: 56, account: "0x" + "1".repeat(40), blockNumber: 123 }
   }));
   assert.equal(first.status, 201);
   const second = await coordinator.fetch(request("/admin/tasks", {
-    taskId: "rpc-health-dup-01", taskType: "rpc_health", payload: { chainId: 56, probe: "different" }
+    taskId: "borrower-health-dup", taskType: "borrower_health", payload: { chainId: 56, account: "0x" + "2".repeat(40), blockNumber: 123 }
   }));
   assert.equal(second.status, 400);
 });
