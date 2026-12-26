@@ -163,8 +163,8 @@ export class MonitoringCoordinator {
             const pending = [...retained.values()].filter(item => item.status === "queued" || item.status === "leased").length;
             if (pending >= MAX_PENDING_TASKS) throw new Error("Pending task queue is full; refusing unbounded work");
             if (retained.size >= MAX_RETAINED_TASKS) {
-              const completed = [...retained.entries()].filter(([, item]) => item.status === "completed")
-                .sort((a, b) => String(a[1].completedAt || "").localeCompare(String(b[1].completedAt || "")));
+              const completed = [...retained.entries()].filter(([, item]) => ["completed", "expired"].includes(item.status))
+                .sort((a, b) => String(a[1].completedAt || a[1].expiredAt || "").localeCompare(String(b[1].completedAt || b[1].expiredAt || "")));
               while (retained.size >= MAX_RETAINED_TASKS && completed.length) {
                 const [key] = completed.shift();
                 await tx.delete(key);
