@@ -136,7 +136,7 @@ export class MonitoringCoordinator {
           return json({ ok: true, tasks: [...tasks.values()].map(task => ({
             taskId: task.taskId, taskType: task.taskType, status: task.status,
             createdAt: task.createdAt, completedAt: task.completedAt || null,
-            resultNodeId: task.resultNodeId || null, result: task.result || null
+            resultNodeId: task.resultNodeId || null, resultHash: task.resultHash || null, result: task.result || null
           })) });
         }
         if (path === "/admin/tasks") {
@@ -245,14 +245,16 @@ export class MonitoringCoordinator {
           return json({ ok: false, error: "Result must be <=12 KB and include chainId 56 and a positive pinned blockNumber" }, 400);
         }
         const tokenHash = await sha256(leaseToken);
+        const resultHash = await sha256(JSON.stringify(body.result));
         const accepted = await this.state.storage.transaction(async tx => {
           const key = "task:" + taskId;
           const task = await tx.get(key);
           if (!task || task.status !== "leased" || !task.lease || task.lease.expiresAt <= now ||
               task.lease.nodeId !== principal.nodeId || task.lease.fencingToken !== fencingToken ||
-              task.lease.tokenHash !== tokenHash) return false;
+              task.lease.tokenHash !== tokenHash ||
+              (task.taskType !== "rpc_health" && body.result.blockNumber !== task.payload.blockNumber)) return false;
           await tx.put(key, { ...task, status: "completed", completedAt: new Date(now).toISOString(),
-            result: body.result, resultNodeId: principal.nodeId, lease: null });
+            result: body.result, resultHash, resultNodeId: principal.nodeId, lease: null });
           return true;
         });
         return accepted ? json({ ok: true, accepted: true }) :
