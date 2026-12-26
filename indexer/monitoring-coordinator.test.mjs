@@ -72,7 +72,7 @@ test("task validation rejects broad block ranges and non-BNB tasks", async () =>
   const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
   const tooWide = await coordinator.fetch(request("/admin/tasks", {
     taskId: "borrower-health-01", taskType: "borrower_health",
-    payload: { chainId: 56, account: "0x" + "1".repeat(40), fromBlock: 100, toBlock: 300 }
+    payload: { chainId: 56, account: "0x" + "1".repeat(40), blockNumber: 200, blockHash: TEST_BLOCK_HASH, fromBlock: 100, toBlock: 300 }
   }));
   assert.equal(tooWide.status, 400);
   const wrongChain = await coordinator.fetch(request("/admin/tasks", {
