@@ -33,7 +33,7 @@ on:
         description: "Maximum completed chunks per run"
         required: false
         type: number
-        default: 550
+        default: 600
 
 permissions:
   contents: read
@@ -149,7 +149,7 @@ jobs:
           # The safe 5-block fallback is used only if the diagnostic cannot set a selection.
           if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-750}"
-          MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-550}"
+          MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-600}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
           node indexer/historical-backfill.mjs \
             --manifest .cache/venus-historical-backfill/manifest.json \
