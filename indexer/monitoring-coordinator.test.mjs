@@ -163,3 +163,27 @@ test("borrower task cooldown prevents every watcher tick from duplicating node w
   assert.equal(second.status, 200);
   assert.equal((await second.json()).throttled, true);
 });
+
+
+test("unclaimed borrower tasks expire instead of creating a stale backlog", async () => {
+  const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+  const token = await enroll(coordinator, "desktop-node-05");
+  const originalNow = Date.now;
+  let clock = 1_800_000_000_000;
+  Date.now = () => clock;
+  try {
+    await coordinator.fetch(request("/admin/tasks", {
+      taskId: "borrower-health-expire-01", taskType: "borrower_health",
+      payload: { chainId: 56, account: "0x" + "4".repeat(40), blockNumber: 123 }
+    }));
+    clock += 11 * 60 * 1000;
+    const next = await coordinator.fetch(request("/node/next", {}, "Device " + token));
+    assert.equal((await next.json()).task, null);
+    const tasks = await coordinator.fetch(new Request("https://unit.test/admin/tasks", {
+      method: "GET", headers: { authorization: "Bearer " + "a".repeat(40) }
+    }));
+    assert.equal((await tasks.json()).tasks[0].status, "expired");
+  } finally {
+    Date.now = originalNow;
+  }
+});
