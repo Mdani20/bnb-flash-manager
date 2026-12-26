@@ -20,10 +20,10 @@ on:
         type: boolean
         default: false
       chunk_blocks:
-        description: "Initial block span per log request; keep aligned with the verified RPC range limit"
+        description: "Initial block span per log request; 50,000 was measured successfully at the pinned market boundary and adaptive splitting handles provider limits"
         required: false
         type: number
-        default: 5
+        default: 50000
       max_rpc_requests:
         description: "Total RPC request budget per run, including preflight"
         required: false
