@@ -1024,8 +1024,6 @@ contract VenusCoreFlashExecutorForkTest {
         require(denominator != 0, "division by zero");
         return numerator == 0 ? 0 : (numerator - 1) / denominator + 1;
     }
-}
-
 
     /// @notice Re-simulates the strongest Dec 27 live-screen USDT/BUSD candidate at its exact scan block.
     /// @dev All protocol authorization changes are confined to this disposable local fork.
@@ -1186,3 +1184,4 @@ contract VenusCoreFlashExecutorForkTest {
         );
         // Measurement only: a passing test does not promote this candidate to live execution.
     }
+}
