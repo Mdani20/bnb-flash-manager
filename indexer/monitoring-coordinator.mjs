@@ -34,8 +34,9 @@ function validateTask(task) {
   const p = task.payload;
   if (p.chainId !== 56) throw new Error("Only BNB Chain ID 56 tasks are accepted");
   if (task.taskType === "borrower_health" && !isAddress(p.account)) throw new Error("borrower_health requires a valid account");
-  if (task.taskType === "dex_quote_check" && (!isAddress(p.tokenIn) || !isAddress(p.tokenOut))) {
-    throw new Error("dex_quote_check requires valid tokenIn and tokenOut addresses");
+  if (task.taskType === "dex_quote_check" &&
+      (!isAddress(p.router) || typeof p.calldata !== "string" || !/^0x[0-9a-f]{8,8192}$/i.test(p.calldata))) {
+    throw new Error("dex_quote_check requires a router address and bounded calldata for eth_call");
   }
   if (task.taskType === "rpc_health" && p.probe !== "chain_identity") throw new Error("rpc_health only supports chain_identity probe");
   if (p.blockNumber !== undefined && (!Number.isSafeInteger(p.blockNumber) || p.blockNumber < 1)) {
