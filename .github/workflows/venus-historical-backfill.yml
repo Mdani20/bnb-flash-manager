@@ -179,3 +179,4 @@ jobs:
 # Checkpoint resume trigger: bounded read-only continuation; manifest refresh remains disabled.
 # Run 44 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
 # Run 45 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
+# Run 46 checkpoint resume: automated bounded continuation; preserve pinned manifest and checkpoint.
