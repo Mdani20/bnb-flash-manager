@@ -7,11 +7,19 @@ on:
     paths:
       - "scripts/venus-fork-candidate-manifest.mjs"
       - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - "scripts/venus-fork-candidate-support.mjs"
+      - "scripts/venus-fork-candidate-support.test.mjs"
+      - "test/VenusCoreFlashExecutorGenericFork.t.sol"
+      - "contracts/VenusCoreFlashExecutor.sol"
       - ".github/workflows/venus-generic-fork-input-tests.yml"
   pull_request:
     paths:
       - "scripts/venus-fork-candidate-manifest.mjs"
       - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - "scripts/venus-fork-candidate-support.mjs"
+      - "scripts/venus-fork-candidate-support.test.mjs"
+      - "test/VenusCoreFlashExecutorGenericFork.t.sol"
+      - "contracts/VenusCoreFlashExecutor.sol"
       - ".github/workflows/venus-generic-fork-input-tests.yml"
 
 permissions:
@@ -35,5 +43,8 @@ jobs:
           version: stable
       - name: Compile the manifest-driven generic fork harness without contacting an RPC
         run: forge build
-      - name: Run generic pinned-manifest validation tests
-        run: node --test scripts/venus-fork-candidate-manifest.test.mjs
+      - name: Run generic pinned-manifest and compatibility validation tests
+        run: |
+          node --test \
+            scripts/venus-fork-candidate-manifest.test.mjs \
+            scripts/venus-fork-candidate-support.test.mjs
