@@ -9,11 +9,15 @@ const OWNER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 const GAS_PRICE_WEI = 50_000_000n; // Controlled comparison scenario only; not a claimed market quote.
 const WAD = 10n ** 18n;
 const candidate = process.env.VENUS_GAS_CANDIDATE ?? "busd";
-if (candidate !== "busd" && candidate !== "xvs") {
-  throw new Error("VENUS_GAS_CANDIDATE must be busd or xvs");
+if (!["busd", "xvs", "live-busd"].includes(candidate)) {
+  throw new Error("VENUS_GAS_CANDIDATE must be busd, xvs, or live-busd");
 }
 const useXvs = candidate === "xvs";
-const forkBlockNumber = useXvs ? 141743424n : 141740926n;
+const useLiveManifest = candidate === "live-busd";
+let forkBlockNumber = useXvs ? 141743424n : 141740926n;
+let liveCandidate = null;
+let repayAmountOverride = 0n;
+let expectedMinOutput = 0n;
 const ARTIFACT_PATH = `artifacts/venus-executor-estimate-gas-${candidate}.json`;
 
 function fail(message) { throw new Error(message); }
@@ -52,7 +56,12 @@ function runForgeScript() {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 180_000,
-    env: { ...process.env, VENUS_GAS_XVS: useXvs ? "true" : "false" },
+    env: {
+      ...process.env,
+      VENUS_GAS_XVS: useXvs ? "true" : "false",
+      VENUS_GAS_REPAY_AMOUNT: repayAmountOverride.toString(),
+      VENUS_GAS_EXPECTED_MIN_OUTPUT: expectedMinOutput.toString(),
+    },
   });
   if (result.status !== 0) {
     process.stderr.write(result.stdout);
@@ -64,6 +73,46 @@ function runForgeScript() {
 
 async function main() {
   if (!process.env.BSC_ARCHIVE_RPC_URL) fail("BSC_ARCHIVE_RPC_URL is required");
+  if (useLiveManifest) {
+    const manifestPath = process.env.VENUS_GAS_MANIFEST_PATH ?? "artifacts/live-venus-fork-candidates.json";
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    if (manifest.chainId !== 56 || manifest.actionReady !== false ||
+        !["live_fork_inputs_prepared_not_actionable", "partial_live_fork_inputs_prepared_not_actionable"].includes(manifest.status)) {
+      fail("Live fork manifest is unsupported or does not remain explicitly non-actionable");
+    }
+    const supported = (manifest.candidates ?? []).find((item) =>
+      item.forcedLiquidationEnabled === true &&
+      item.borrower?.toLowerCase() === "0xf37a8fad82771ee2c27b698163646cb99e228ca9" &&
+      item.debtMarket?.toLowerCase() === "0xfd5840cd36d94d7229439859c0112a4185bc0255" &&
+      item.debtUnderlying?.toLowerCase() === "0x55d398326f99059ff775485246999027b3197955" &&
+      item.collateralMarket?.toLowerCase() === "0x95c78222b3d6e262426483d42cfa53685a67ab9d" &&
+      item.collateralUnderlying?.toLowerCase() === "0xe9e7cea3dedca5984780bafc599bd69add087d56" &&
+      Array.isArray(item.swapPath) && item.swapPath.length === 2 &&
+      item.swapPath[0]?.toLowerCase() === "0xe9e7cea3dedca5984780bafc599bd69add087d56" &&
+      item.swapPath[1]?.toLowerCase() === "0x55d398326f99059ff775485246999027b3197955"
+    );
+    if (!supported) {
+      await mkdir("artifacts", { recursive: true });
+      const report = {
+        status: "no_supported_live_candidate",
+        sourceScanBlock: manifest.evaluatedAtBlock ?? null,
+        sourceCandidateCount: manifest.candidateCount ?? 0,
+        supportedScope: "forced-enabled USDT debt / BUSD collateral / pinned borrower only",
+        actionReady: false,
+        localOnly: true,
+      };
+      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\\n");
+      process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+      return;
+    }
+    liveCandidate = supported;
+    forkBlockNumber = BigInt(supported.evaluatedAtBlock);
+    repayAmountOverride = BigInt(supported.repayAmountRaw);
+    expectedMinOutput = BigInt(supported.amountOutMinRaw);
+    if (repayAmountOverride <= 0n || expectedMinOutput <= 0n) {
+      fail("Live manifest repay amount or minimum output is invalid");
+    }
+  }
   process.stdout.write("Starting disposable Anvil fork at the pinned BNB block...\\n");
   const anvil = spawn("anvil", [
     "--fork-url", process.env.BSC_ARCHIVE_RPC_URL,
@@ -151,7 +200,10 @@ async function main() {
         forkBaseBlock: forkBlockNumber.toString(),
         forkBaseBlockHash: forkBlock.hash,
         setupPreparedAtBlock: preparedAtBlock.toString(),
-        borrower: "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
+        borrower: liveCandidate?.borrower ?? "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
+        sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? null,
+        sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? null,
+        sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? null,
         debtAsset: "USDT",
         collateralAsset: useXvs ? "XVS" : "BUSD",
         repayAmountUsdtRaw: repayAmount.toString(),
@@ -227,6 +279,10 @@ async function main() {
       status: "local_fork_measurement_complete",
       network: "BNB Chain fork, chainId 56",
       candidate,
+      borrower: liveCandidate?.borrower ?? "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
+      sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? null,
+      sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? null,
+      sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? null,
       forkBaseBlock: forkBlockNumber.toString(),
       forkBaseBlockHash: forkBlock.hash,
       setupPreparedAtBlock: preparedAtBlock.toString(),
