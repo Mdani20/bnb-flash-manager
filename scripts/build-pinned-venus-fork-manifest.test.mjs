@@ -111,3 +111,9 @@ test("rejects native BNB, unsupported router, missing flash cash and missing sli
     assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
   }
 });
+
+test("accepts the string latestBlock representation emitted by the live scanner", () => {
+  const report = fixture();
+  report.latestBlock = String(report.latestBlock);
+  assert.equal(buildPinnedForkManifest(report).candidateCount, 1);
+});
