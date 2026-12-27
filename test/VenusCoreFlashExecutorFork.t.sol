@@ -1183,15 +1183,24 @@ contract VenusCoreFlashExecutorForkTest {
         uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
         require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT gas conversion unavailable");
 
+        // Exact calldata, explicit operator/from address, and local-fork-only operator authorization.
+        executor.setOperator(ESTIMATE_FROM, true);
         bytes memory transactionCalldata =
             abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
         vm.txGasPrice(gasPriceScenarioWei);
-        uint256 gasBefore = gasleft();
+        vm.prank(ESTIMATE_FROM);
         (bool executionOk, bytes memory executionResult) = address(executor).call(transactionCalldata);
         if (!executionOk) {
             assembly { revert(add(executionResult, 32), mload(executionResult)) }
         }
-        uint256 gasUsedUpperBound = gasBefore - gasleft() + _calldataIntrinsicGas(transactionCalldata);
+        VmFork.Gas memory measuredCall = vm.lastCallGas();
+        uint256 intrinsicGas = _calldataIntrinsicGas(transactionCalldata);
+        uint256 gasUsedUpperBound = uint256(measuredCall.gasTotalUsed) + intrinsicGas;
+        require(measuredCall.gasTotalUsed > 0, "top-level executor call gas measurement unavailable");
+        emit TopLevelGasEstimate(
+            block.number, ESTIMATE_FROM, address(executor), keccak256(transactionCalldata),
+            measuredCall.gasTotalUsed, intrinsicGas, gasUsedUpperBound, tx.gasprice
+        );
 
         uint256 realizedProfit = IERC20Fork(usdt).balanceOf(recipient) - recipientBefore;
         require(realizedProfit > 0, "fork liquidation produced no positive USDT proceeds");
