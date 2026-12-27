@@ -122,3 +122,26 @@ test("manifest keeps a verified WBNB fallback route despite failed direct-route 
   assert.deepEqual(result.candidates[0].quoteAttemptErrors, check.quoteErrors);
   assert.equal(result.actionReady, false);
 });
+
+test("manifest rejects routes longer than the Executor five-token limit", () => {
+  const report = validReport();
+  const check = report.deepCandidateScreens[0].pairChecks[0];
+  const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+  const hopA = "0x1111111111111111111111111111111111111111";
+  const hopB = "0x2222222222222222222222222222222222222222";
+  check.quote.path = [collateralToken, wbnb, hopA, hopB, debtToken, debtToken];
+  const result = buildLiveVenusForkCandidateManifest(report);
+  assert.equal(result.candidateCount, 0);
+  assert.ok(result.rejected[0].reasons.includes("invalid_swap_path"));
+});
+
+test("manifest requires path endpoints and sufficient flash-loan cash for the repay", () => {
+  const report = validReport();
+  const check = report.deepCandidateScreens[0].pairChecks[0];
+  check.quote.path[0] = debtToken;
+  check.flashLoanCashRaw = "1";
+  const result = buildLiveVenusForkCandidateManifest(report);
+  assert.equal(result.candidateCount, 0);
+  assert.ok(result.rejected[0].reasons.includes("swap_path_input_token_mismatch"));
+  assert.ok(result.rejected[0].reasons.includes("flash_loan_cash_below_repay"));
+});
