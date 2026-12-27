@@ -76,7 +76,16 @@ export function buildLiveVenusForkCandidateManifest(report) {
       if (!check?.flashLoanMarketEnabled || !check?.flashLoanLiquiditySufficient) reasons.push("flash_loan_not_available");
       if (quote?.status !== "verified") reasons.push("dex_quote_not_verified");
       if (quote?.chainId !== 56 || blockTagToNumber(quote?.blockTag) !== evaluatedAtBlock) reasons.push("quote_block_or_chain_mismatch");
-      if (!Array.isArray(quote?.path) || quote.path.length < 2 || quote.path.some((address) => !isAddress(address))) reasons.push("invalid_swap_path");
+      if (!Array.isArray(quote?.path) || quote.path.length < 2 || quote.path.length > 5 ||
+          quote.path.some((address) => !isAddress(address))) reasons.push("invalid_swap_path");
+      if (Array.isArray(quote?.path) && quote.path.length >= 2 &&
+          quote.path[0]?.toLowerCase() !== check?.collateralUnderlying?.toLowerCase()) {
+        reasons.push("swap_path_input_token_mismatch");
+      }
+      if (Array.isArray(quote?.path) && quote.path.length >= 2 &&
+          quote.path[quote.path.length - 1]?.toLowerCase() !== check?.debtUnderlying?.toLowerCase()) {
+        reasons.push("swap_path_output_token_mismatch");
+      }
       if (quote?.tokenIn?.toLowerCase() !== check?.collateralUnderlying?.toLowerCase()) reasons.push("quote_input_token_mismatch");
       if (quote?.tokenOut?.toLowerCase() !== check?.debtUnderlying?.toLowerCase()) reasons.push("quote_output_token_mismatch");
       const quoteInput = maybeBigInt(quote?.amountInRaw);
@@ -86,6 +95,11 @@ export function buildLiveVenusForkCandidateManifest(report) {
       if (quotedOutput === null || quotedOutput <= 0n) reasons.push("quote_output_not_positive");
       const minOutput = maybeBigInt(quote?.amountOutMinRaw);
       if (minOutput === null || minOutput <= 0n) reasons.push("minimum_output_not_positive");
+      else if (quotedOutput !== null && minOutput > quotedOutput) reasons.push("minimum_output_exceeds_quote");
+      const flashCash = maybeBigInt(check?.flashLoanCashRaw);
+      const flashFee = maybeBigInt(check?.flashLoanFeeMantissa);
+      if (flashCash === null || (repayAmount !== null && flashCash < repayAmount)) reasons.push("flash_loan_cash_below_repay");
+      if (flashFee === null) reasons.push("invalid_flash_loan_fee");
       const preGasMargin = maybeBigInt(check?.preGasAfterFlashFeeUsdWad);
       if (preGasMargin === null || preGasMargin <= 0n) reasons.push("no_positive_pre_gas_margin");
       if (reasons.length) {
