@@ -57,9 +57,20 @@ function validReport() {
   };
 }
 
-test("manifest rejects incomplete reports and non-BNB chains", () => {
-  assert.throws(() => buildLiveVenusForkCandidateManifest({ status: "running" }), /incomplete/);
+test("manifest rejects unsupported reports and non-BNB chains", () => {
+  assert.throws(() => buildLiveVenusForkCandidateManifest({ status: "running" }), /unsupported status/);
   assert.throws(() => buildLiveVenusForkCandidateManifest({ ...validReport(), chainId: 1 }), /BNB Chain/);
+});
+
+test("manifest preserves partial-scan status and error count without marking inputs actionable", () => {
+  const report = validReport();
+  report.status = "live_scan_partial";
+  report.errors = 3;
+  const result = buildLiveVenusForkCandidateManifest(report);
+  assert.equal(result.sourceScanStatus, "live_scan_partial");
+  assert.equal(result.sourceScanErrors, 3);
+  assert.equal(result.status, "partial_live_fork_inputs_prepared_not_actionable");
+  assert.equal(result.actionReady, false);
 });
 
 test("manifest preserves a candidate for fork-time liquidator-specific restriction checks", () => {
