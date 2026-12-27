@@ -171,10 +171,15 @@ async function main() {
     const profitRaw = castBigInt(setupAddress, "profitDelta()(uint256)");
     const localReceiptGasCostWei = actualGasUsed * effectiveGasPrice;
     const localReceiptGasCostUsdtRaw = (localReceiptGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
+    const medianGasCostWei = estimate * blockMedianGasPrice;
+    const medianGasCostUsdtRaw = (medianGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
+    const medianReserveUsdtRaw = (medianGasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
+    const medianNetSignedRaw = profitRaw - medianReserveUsdtRaw;
     const conservativeGasCostWei = estimate * blockP90GasPrice;
     const gasCostUsdtRaw = (conservativeGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
     const reserveUsdtRaw = (gasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
     const netAfterReserveRaw = profitRaw > reserveUsdtRaw ? profitRaw - reserveUsdtRaw : 0n;
+    const netAfterReserveSignedRaw = profitRaw - reserveUsdtRaw;
     const breakEvenGasPriceWei = profitRaw * WAD / (estimate * bnbToUsdtQuote);
     const receiptBlock = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
 
@@ -198,6 +203,9 @@ async function main() {
       blockTransactionCount: blockTransactions.length,
       blockGasPriceTransactionCount: blockGasPrices.length,
       blockMedianGasPriceWei: blockMedianGasPrice.toString(),
+      medianGasCostUsdtRaw: medianGasCostUsdtRaw.toString(),
+      medianGasReserve20PercentUsdtRaw: medianReserveUsdtRaw.toString(),
+      medianNetAfterReserveSignedUsdtRaw: medianNetSignedRaw.toString(),
       blockP90GasPriceWei: blockP90GasPrice.toString(),
       bnbToUsdtRawPerBnb: bnbToUsdtQuote.toString(),
       bnbToUsdtQuoteBlock: preparedAtBlock.toString(),
@@ -209,8 +217,9 @@ async function main() {
       localReceiptGasCostUsdtRaw: localReceiptGasCostUsdtRaw.toString(),
       gasReserve20PercentUsdtRaw: reserveUsdtRaw.toString(),
       netAfterReserveUsdtRaw: netAfterReserveRaw.toString(),
+      netAfterReserveSignedUsdtRaw: netAfterReserveSignedRaw.toString(),
       actionReady: false,
-      actionReadyReason: "Gas price is a controlled scenario, not a verified live market quote; this local impersonated fork run does not establish mainnet authorization.",
+      actionReadyReason: "Historical pinned-block candidate only. Local impersonation does not establish mainnet authorization or current-block eligibility; live execution remains blocked.",
       transactionHash: txHash,
       localOnly: true,
     };
