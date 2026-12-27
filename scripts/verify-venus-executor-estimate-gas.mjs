@@ -208,9 +208,17 @@ async function main() {
         forkBaseBlockHash: forkBlock.hash,
         setupPreparedAtBlock: preparedAtBlock.toString(),
         borrower: liveCandidate?.borrower ?? "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
-        sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? null,
-        sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? null,
-        sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? null,
+        sourceCandidateKind: liveCandidate ? "live_scan_manifest_candidate" : "fixed_historical_harness_scenario",
+        sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? forkBlockNumber.toString(),
+        sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? repayAmount.toString(),
+        sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? amountOutMin.toString(),
+        sourceDebtMarket: "0xfD5840Cd36d94D7229439859C0112a4185BC0255",
+        sourceCollateralMarket: useXvs
+          ? "0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D"
+          : "0x95c78222B3D6e262426483D42CfA53685A67Ab9D",
+        sourceSwapPath: useXvs
+          ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"]
+          : ["0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56", "0x55d398326f99059fF775485246999027B3197955"],
         debtAsset: "USDT",
         collateralAsset: useXvs ? "XVS" : "BUSD",
         repayAmountUsdtRaw: repayAmount.toString(),
@@ -287,9 +295,17 @@ async function main() {
       network: "BNB Chain fork, chainId 56",
       candidate,
       borrower: liveCandidate?.borrower ?? "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
-      sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? null,
-      sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? null,
-      sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? null,
+      sourceCandidateKind: liveCandidate ? "live_scan_manifest_candidate" : "fixed_historical_harness_scenario",
+      sourceCandidateBlock: liveCandidate?.evaluatedAtBlock?.toString() ?? forkBlockNumber.toString(),
+      sourceRepayAmountRaw: liveCandidate?.repayAmountRaw ?? repayAmount.toString(),
+      sourceAmountOutMinRaw: liveCandidate?.amountOutMinRaw ?? amountOutMin.toString(),
+      sourceDebtMarket: "0xfD5840Cd36d94D7229439859C0112a4185BC0255",
+      sourceCollateralMarket: useXvs
+        ? "0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D"
+        : "0x95c78222B3D6e262426483D42CfA53685A67Ab9D",
+      sourceSwapPath: useXvs
+        ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"]
+        : ["0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56", "0x55d398326f99059fF775485246999027B3197955"],
       forkBaseBlock: forkBlockNumber.toString(),
       forkBaseBlockHash: forkBlock.hash,
       setupPreparedAtBlock: preparedAtBlock.toString(),
