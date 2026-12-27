@@ -120,7 +120,8 @@ contract VenusCoreFlashExecutorGenericForkTest {
         require(seizeTokens <= borrowerCollateral, "seize exceeds borrower collateral");
 
         bool restricted = liquidator.liquidationRestricted(borrower);
-        bool executorAllowlisted = liquidator.allowedLiquidatorsByAccount(borrower, address(this));
+        VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
+        bool executorAllowlisted = liquidator.allowedLiquidatorsByAccount(borrower, address(executor));
         emit GenericForkPreflight(
             block.number, borrower, address(debtMarket), address(collateralMarket),
             repayAmount, seizeTokens, borrowerCollateral, policyError, restricted, executorAllowlisted
@@ -134,7 +135,6 @@ contract VenusCoreFlashExecutorGenericForkTest {
         uint256 pauseWord = uint256(vm.load(UNITROLLER, bytes32(uint256(57))));
         require((pauseWord & 0xff) == 0, "Venus flash loans paused");
 
-        VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
         executor.setProfitRecipient(PROFIT_RECIPIENT);
         bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
         vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
