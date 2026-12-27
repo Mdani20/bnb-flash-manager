@@ -30,7 +30,7 @@ contract VenusForkGasEstimateSetup {
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
     address private constant OPERATOR = 0x000000000000000000000000000000000000b0b0;
-    address private constant PROFIT_RECIPIENT = 0x000000000000000000000000000000000000bEEF;
+    address private constant PROFIT_RECIPIENT = address(uint160(0xBEEF));
     uint256 private constant WAD = 1e18;
     uint256 private constant FLASH_AUTH_MAPPING_SLOT = 56;
 
