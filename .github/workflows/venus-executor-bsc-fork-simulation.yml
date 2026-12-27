@@ -6,6 +6,8 @@ on:
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
+      - "script/PrepareVenusForkGasEstimate.s.sol"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
   push:
     branches:
@@ -44,3 +46,13 @@ jobs:
             --gas-price 100000000 \
             --gas-report \
             -vvvv
+      - name: Estimate exact Executor transaction through local Anvil JSON-RPC
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload local gas-estimate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-executor-estimate-gas
+          path: artifacts/venus-executor-estimate-gas.json
+          if-no-files-found: ignore
+          retention-days: 14
