@@ -197,3 +197,5 @@ jobs:
 # 2026-12-27 continuation trigger: resume artifact 17988294989 checkpoint only; no manifest refresh or reset.
 
 # Continue the existing bounded checkpoint after the prior artifact was inspected.
+
+# Continue the bounded historical scan from the latest verified checkpoint.
