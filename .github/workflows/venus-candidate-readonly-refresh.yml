@@ -17,6 +17,8 @@ on:
       - "indexer/discover-historical-candidates.mjs"
       - "indexer/discover-historical-candidates.test.mjs"
       - "indexer/live-venus-fork-candidate-manifest.mjs"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
+      - "script/PrepareVenusForkGasEstimate.s.sol"
 
 permissions:
   contents: read
@@ -177,5 +179,43 @@ jobs:
         with:
           name: venus-readonly-candidate-refresh
           path: artifacts/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  fork-current-live-candidate:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      VENUS_GAS_CANDIDATE: live-busd
+      VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the manifest from this exact read-only refresh run
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-readonly-candidate-refresh
+          path: artifacts
+      - name: Run exact candidate checks on a disposable pinned BNB fork
+        run: |
+          set -euo pipefail
+          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
+            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing; no fork simulation can run."
+            exit 1
+          fi
+          node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload current-candidate fork measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-current-live-candidate-fork
+          path: artifacts/venus-executor-estimate-gas-live-busd.json
           if-no-files-found: warn
           retention-days: 14
