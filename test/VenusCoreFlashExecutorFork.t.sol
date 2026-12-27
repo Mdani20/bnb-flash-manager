@@ -1223,9 +1223,9 @@ contract VenusCoreFlashExecutorForkTest {
         uint256 candidateBlock = 141743424;
         address borrower = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
         address vUsdt = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
-        address vXvs = 0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d;
+        address vXvs = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
         address usdt = 0x55d398326f99059fF775485246999027B3197955;
-        address xvsToken = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
+        address xvsToken = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
         uint256 gasPriceScenarioWei = 50_000_000;
 
         vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
