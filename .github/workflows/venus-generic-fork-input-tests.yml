@@ -9,6 +9,7 @@ on:
       - "scripts/venus-fork-candidate-manifest.test.mjs"
       - "scripts/venus-fork-candidate-support.mjs"
       - "scripts/venus-fork-candidate-support.test.mjs"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
       - "test/VenusCoreFlashExecutorGenericFork.t.sol"
       - "contracts/VenusCoreFlashExecutor.sol"
       - ".github/workflows/venus-generic-fork-input-tests.yml"
