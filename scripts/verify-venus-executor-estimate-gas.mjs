@@ -80,7 +80,6 @@ async function main() {
       fail("Live fork manifest is unsupported or does not remain explicitly non-actionable");
     }
     const supported = (manifest.candidates ?? []).find((item) =>
-      item.forcedLiquidationEnabled === true &&
       item.borrower?.toLowerCase() === "0xf37a8fad82771ee2c27b698163646cb99e228ca9" &&
       item.debtMarket?.toLowerCase() === "0xfd5840cd36d94d7229439859c0112a4185bc0255" &&
       item.debtUnderlying?.toLowerCase() === "0x55d398326f99059ff775485246999027b3197955" &&
@@ -96,12 +95,12 @@ async function main() {
         status: "no_supported_live_candidate",
         sourceScanBlock: manifest.evaluatedAtBlock ?? null,
         sourceCandidateCount: manifest.candidateCount ?? 0,
-        supportedScope: "forced-enabled USDT debt / BUSD collateral / pinned borrower only",
+        supportedScope: "USDT debt / BUSD collateral / pinned borrower only; Venus policy is checked directly on the fork",
         actionReady: false,
         localOnly: true,
       };
-      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\\n");
-      process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\n");
+      process.stdout.write(JSON.stringify(report, null, 2) + "\n");
       return;
     }
     liveCandidate = supported;
@@ -217,8 +216,8 @@ async function main() {
         localOnly: true
       };
       await mkdir("artifacts", { recursive: true });
-      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\\n");
-      process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\n");
+      process.stdout.write(JSON.stringify(report, null, 2) + "\n");
       return;
     }
 
