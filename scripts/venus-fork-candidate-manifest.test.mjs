@@ -71,7 +71,7 @@ test("rejects zero or malformed repayment and minimum output", () => {
 
 test("rejects routes with incorrect endpoints or duplicate tokens", () => {
   assert.throws(() => normalizeVenusForkCandidate(manifest({}, { swapPath: [C, E] })), /endpoints/);
-  assert.throws(() => normalizeVenusForkCandidate(manifest({}, { swapPath: [E, A, E] })), /repeated tokens/);
+  assert.throws(() => normalizeVenusForkCandidate(manifest({}, { swapPath: [E, A, E, C] })), /repeated tokens/);
 });
 
 test("rejects invalid block pins and out-of-range selectors", () => {
