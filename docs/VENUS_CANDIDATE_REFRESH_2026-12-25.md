@@ -92,7 +92,6 @@ This work uses only public read-only BNB state plus local disposable-fork state 
 
 PR #181 remains Draft and unmerged. A passing fork test would prove only the tested historical state and disposable-fork path, not current live authorization or future profitability.
 
-
 ## 2026-12-26 checkpoint-backed refresh and access verification
 
 Two independent read-only workflows completed successfully on PR head `badf52cda1b0c6484805305f20ecef3059fc383f`:
@@ -145,7 +144,6 @@ The pull-request indexer check initially failed after 253/253 unit tests passed 
 
 No liquidation is currently classified as profitable or executable. No project Executor address or live Venus authorization is configured. No transaction was built, signed or broadcast. PR #181 remains Draft and unmerged; no Production Worker/D1 mutation or contract deployment occurred.
 
-
 ## 2026-12-27 fork-job gating diagnosis and current release gate
 
 The PR-triggered run for head `1e34d3348a64d0beca722752061fb4ef3ef4a719` completed the read-only verification jobs successfully. Its `fork-best-pinned-candidate` job was **skipped by design**, not because a fork test failed:
@@ -167,7 +165,6 @@ The report also shows why the positive-looking screening margin is not a profit 
 4. Keep execution blocked until the project Executor address, exact Venus caller authorization, full fork receipt/gas and strictly positive conservative net profit are all evidenced.
 
 No code path was weakened. No PR merge, deployment, authorization change, transaction signing/broadcast, Production Worker/D1 mutation, Preview mutation or checkpoint reset occurred. PR #181 remains Draft and unmerged.
-
 
 ## 2026-12-27 authoritative historical Backfill artifact reconciliation
 
@@ -194,7 +191,6 @@ The later artifact's checkpoint was independently counted: 55 market entries, 25
 - Do not launch a second Backfill concurrently. The connected GitHub toolset in this session exposes no workflow-dispatch action; therefore no dispatch was attempted and no new Backfill run is claimed.
 - This is a documentation-only reconciliation. No workflow configuration, checkpoint, D1, Worker, Production, Preview or on-chain state was changed.
 
-
 ## 2026-12-27 latest checkpoint continuation and live candidate evidence
 
 ### Historical Backfill — run `52128701616`
@@ -215,7 +211,7 @@ The live scan completed at latest block `141814292`, evaluated at confirmed bloc
 - 20 unique accounts scanned; 19 with debt; 20 reported shortfall; 16 reconciled for deep screening; 0 scan errors.
 - RPC fallback succeeded 4,453 times; 4,460 endpoint errors were recorded across providers and 10 call reverts. The successful report is not evidence that every provider was healthy.
 - 69 debt/collateral pair checks: 65 verified DEX quotes; 35 official Venus permission checks allowed and 33 denied; 43 pairs had flash-loan market enabled with sufficient cash.
-- 14 pairs remained positive after only the 21,000-gas intrinsic floor. Only 3 also had official Venus permission, verified quote and sufficient flash-loan liquidity. Their residual screening margins were approximately $0.0038873, $0.0032976 and $0.0005168; their maximum affordable gas was only 186,841, 161,684 and 43,046 units respectively.
+- 14 pairs remained positive after only the 21,000-gas intrinsic floor. Only 3 also had official Venus permission, verified quote and sufficient flash-loan liquidity. Their residual screening margins were approximately $0.0038873, $0.0032976 and $0.0005168; their maximum affordable gas was 186,841, 161,684 and 43,046 units respectively.
 - These are **not net-profit results**: all three still have `EXECUTOR_ADDRESS` unset, project-Executor authorization unverified, and exact transaction gas unavailable. The 21,000-unit intrinsic floor is not the Executor's actual gas. Therefore none is actionable and no full fork was launched; the fork job was skipped on the PR event by the documented push-only condition, not reported as a passing fork test.
 - The read-only BStockLiquidator inspection verified the Venus contract's implementation and that its own flash-loan path was enabled, but the inspected project operator address was neither owner nor allowlisted (`allowed=false`). This does not grant the project access to Venus's BStock backstop and must not be counted as project authorization.
 
@@ -224,7 +220,6 @@ The live scan completed at latest block `141814292`, evaluated at confirmed bloc
 Keep live execution blocked. The best current pair's maximum affordable gas (186,841 units) is far below the approximately 2.3M gas measured in an earlier full-Executor fork test; that older measurement is a warning, not a substitute for exact current gas. Do not spend another RPC-heavy fork run on these candidates unless a new screen materially improves the conservative margin or an exact low-gas route is independently demonstrated. Continue the independent live scan and checkpointed Backfill. The latest Backfill run is complete and its checkpoint is saved; a further run must be a single bounded continuation from this artifact.
 
 No merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred.
-
 
 ## 2026-12-27 latest checkpoint continuation and live candidate evidence — run 52139842923 / 52139849712
 
@@ -267,8 +262,6 @@ On head `dd244fda9cac92ee3f4d3301e629f261eeffca48`:
 
 **Decision remains NO-GO.** No strictly positive conservative net profit has been proven after actual transaction gas and all costs. Keep PR #181 Open + Draft + Unmerged. No merge, deployment, authorization change, transaction signing/broadcast, Production Worker/D1 mutation, Preview mutation or on-chain state change occurred.
 
-
-
 ## 2026-12-27 latest checkpoint continuation — run 52143088772
 
 The bounded checkpoint-resume Backfill completed successfully. Artifact `17990285100` was downloaded and inspected in full, including `latest-report.json`, `manifest.json`, `checkpoint.json`, and `rpc-range-diagnostic.json`.
@@ -278,13 +271,11 @@ The bounded checkpoint-resume Backfill completed successfully. Artifact `1799028
 - Latest checkpoint: **30,650 completed chunks**, **8,460,370 indexed logs**, and **148,044 distinct candidate addresses** after deduplication (2,068,417 candidate occurrences across scanned chunks).
 - Weighted indexed market-block coverage: **1,263,092,275 / 5,765,595,106 = 21.9074050775%**. The report remains `coverageComplete=false`; **0/55 markets are complete**. The next-market index is 12.
 - Provider index 0 passed the bounded 50,000-block range probe. This demonstrates acceptance of that tested range only, not complete archive coverage. The other probed providers did not produce a usable log range in this diagnostic.
-- No live candidate profitability conclusion is implied by historical indexing. The latest independently inspected live scan still has no actionable candidate: project Executor address/authorization and exact full-transaction gas are unavailable, and prior positive-looking margins were only screening values after an intrinsic-gas floor.
+- No live candidate profitability conclusion is implied by historical event indexing. The latest independently inspected live scan still has no actionable candidate: project Executor address/authorization and exact full-transaction gas are unavailable, and prior positive-looking margins were only screening values after an intrinsic-gas floor.
 
 This supersedes the prior 20.3464213743% checkpoint snapshot. Continue only from this exact saved checkpoint and pinned manifest, with `refresh_manifest=false`; do not launch overlapping Backfill runs.
 
 No PR merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred. PR #181 remains Open + Draft + Unmerged.
-
-
 
 ## 2026-12-27 checkpoint continuation — run 52144502294 (run #57)
 
@@ -299,3 +290,20 @@ Artifact `17989244534` was downloaded and inspected in full. This is the authori
 - No current liquidation or profitability conclusion follows from historical event indexing. The latest independently inspected live scan still has no actionable candidate; exact project Executor authorization and exact full-transaction gas remain unavailable, and prior apparent margins fail the gas-feasibility screen.
 
 Continue from this exact checkpoint and pinned manifest with `refresh_manifest=false`. Do not overlap Backfill jobs or claim the remaining 52 markets complete. No PR merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, signing or broadcast occurred.
+
+## 2026-12-27 checkpoint continuation — run 52148468386 (run #58)
+
+Artifact `17991793964` (SHA-256 `c32813bbdea45c01e6ebdbd921d7c7a65b33455fd9b34135a53b5a5abedb3083`) was downloaded and inspected in full: `latest-report.json`, `manifest.json`, `checkpoint.json`, and `rpc-range-diagnostic.json`.
+
+- Workflow run #58 completed successfully; all 11 main job steps succeeded, including bounded historical scanning, checkpoint save, and evidence upload.
+- Chain ID 56; pinned/safe block remains `141436007`; verified manifest still contains **55/55 markets**. The previous checkpoint was restored; the pinned manifest and fingerprint were retained; no refresh or reset occurred.
+- This run completed **1,800 additional chunks**, used **1,926 RPC requests** (16 preflight + 1,910 backfill), and stopped normally at the configured `chunk_budget`.
+- The cumulative checkpoint now contains **34,250 complete chunks**, **8,833,553 indexed logs**, and **410,619 candidate counts reported across scanned chunks**. Deduplicating the candidate addresses stored in the chunk records yields **155,083 distinct historical event-derived addresses**. These are not a count of current borrowers or liquidation-eligible accounts.
+- Recomputed inclusive weighted coverage from each market's verified deployment boundary through its `indexedThrough` block is **1,443,002,466 / 5,765,595,106 = 25.0278148131%**. The report explicitly remains `coverageComplete=false`.
+- **3/55 markets remain complete**: vvhUSDT (`0xc0768948e668b7bacff8b4bd1babe0ed2b512d3c`), vvhUSDC (`0xb1ab0399766997c5d66a30b2f2055277b7fa5d6c`), and vvhU (`0x80a5694441810d2b871beed644b6d16d113ce06e`). The remaining 52 markets are incomplete. The next-market index is 34.
+- Provider index 0 passed the bounded 50,000-block `eth_getLogs` probe; providers 1 and 2 remained unusable for the tested historical boundary (archive authorization required / keyless historical-range restriction). The diagnostic explicitly states that this probe does not establish complete historical coverage.
+- Chunk records show zero malformed logs and zero transient failures. This is a statement about recorded chunk results, not proof that all historical RPC data is available or complete.
+
+This supersedes the run-57 checkpoint metrics above. Continue only from this exact saved checkpoint and same pinned manifest, with `refresh_manifest=false`; do not reset or overlap Backfill runs. The independent live scan and open-source research remain separate workstreams. The latest inspected live candidate report still does not establish a conservative positive net-profit opportunity: project Executor authorization and exact full-transaction gas remain unverified, so no candidate is actionable.
+
+PR #181 remains Open + Draft + Unmerged. No merge, Production or Preview deployment, Worker/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred.
