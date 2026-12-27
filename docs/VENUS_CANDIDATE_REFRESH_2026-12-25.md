@@ -167,3 +167,29 @@ The report also shows why the positive-looking screening margin is not a profit 
 4. Keep execution blocked until the project Executor address, exact Venus caller authorization, full fork receipt/gas and strictly positive conservative net profit are all evidenced.
 
 No code path was weakened. No PR merge, deployment, authorization change, transaction signing/broadcast, Production Worker/D1 mutation, Preview mutation or checkpoint reset occurred. PR #181 remains Draft and unmerged.
+
+
+## 2026-12-27 authoritative historical Backfill artifact reconciliation
+
+The previously noted coverage discrepancy is resolved by inspecting the full ZIP artifacts from runs `51848672617` and `52083270483`, including each run's `latest-report.json` and `checkpoint.json`. Both artifacts use the exact same chain ID (56), pinned/safe block (`141436007`), and manifest fingerprint. Run `52083270483` is the later checkpoint continuation and supersedes the earlier snapshot; the two percentages are not competing measurements of the same checkpoint state.
+
+| Evidence | Run 51848672617 (earlier) | Run 52083270483 (later) |
+|---|---:|---:|
+| Complete chunks in checkpoint | 5,810 | 25,250 |
+| Indexed market-blocks | 21,092,275 | 993,092,275 |
+| Total market-blocks (55 markets) | 5,765,595,106 | 5,765,595,106 |
+| Weighted coverage | 0.3658299727% | **17.2244539678%** |
+| Logs indexed | 53,092 | 8,082,216 |
+| Unique candidate accounts (checkpoint dedup) | 6,592 (earlier report) | 137,207 |
+| Stop reason | rpc_request_budget | chunk_budget |
+
+The later run completed 1,800 additional chunks in that execution, used 1,926 total RPC requests (16 preflight + 1,910 backfill), and stopped at its configured 1,800-chunk budget. Its checkpoint contains 25,250 completed chunks across the same 55-market manifest. Coverage remains incomplete (`coverageComplete=false`); no market is certified fully backfilled. The 17.2244539678% value is the authoritative latest inspected coverage, not completion.
+
+The later artifact's checkpoint was independently counted: 55 market entries, 25,250 completed chunks, 8,082,216 logs and 137,207 distinct candidate addresses after deduplication. No checkpoint reset or manifest refresh occurred. The earlier 0.3658299727% figure remains valid only for the earlier run-51848672617 checkpoint and must not be presented as the latest coverage.
+
+### Continuation constraints
+
+- Resume only from the latest same-fingerprint checkpoint; retain pinned block `141436007` until a deliberate, separately reviewed new coverage epoch is justified.
+- Keep `refresh_manifest=false`, bounded RPC/chunk budgets and the existing concurrency guard.
+- Do not launch a second Backfill concurrently. The connected GitHub toolset in this session exposes no workflow-dispatch action; therefore no dispatch was attempted and no new Backfill run is claimed.
+- This is a documentation-only reconciliation. No workflow configuration, checkpoint, D1, Worker, Production, Preview or on-chain state was changed.
