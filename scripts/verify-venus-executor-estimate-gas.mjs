@@ -34,6 +34,11 @@ function castCall(address, signature) {
   return result.stdout.trim();
 }
 
+function castBigInt(address, signature) {
+  const value = castCall(address, signature).split(/\\s+/)[0];
+  return BigInt(value);
+}
+
 function runForgeScript() {
   const result = spawnSync("forge", [
     "script", "script/PrepareVenusForkGasEstimate.s.sol:PrepareVenusForkGasEstimateScript",
@@ -106,8 +111,8 @@ async function main() {
     const executor = castCall(setupAddress, "executorAddress()(address)");
     const calldata = castCall(setupAddress, "transactionCalldata()(bytes)");
     const authSlot = castCall(setupAddress, "authorizationSlot()(bytes32)");
-    const preparedAtBlock = BigInt(castCall(setupAddress, "preparedAtBlock()(uint256)"));
-    const bnbToUsdtQuote = BigInt(castCall(setupAddress, "bnbToUsdtQuote()(uint256)"));
+    const preparedAtBlock = castBigInt(setupAddress, "preparedAtBlock()(uint256)");
+    const bnbToUsdtQuote = castBigInt(setupAddress, "bnbToUsdtQuote()(uint256)");
     if (!/^0x[0-9a-fA-F]{40}$/.test(executor)) fail("Invalid Executor address from local setup");
     if (!/^0x[0-9a-fA-F]+$/.test(calldata) || calldata.length < 10) fail("Invalid exact Executor calldata");
     if (!/^0x[0-9a-fA-F]{64}$/.test(authSlot)) fail("Invalid Venus authorization storage slot");
@@ -151,7 +156,7 @@ async function main() {
     const effectiveGasPrice = BigInt(receipt.effectiveGasPrice ?? transaction.gasPrice);
     if (estimate < actualGasUsed) fail("eth_estimateGas was lower than the actual local receipt gasUsed");
 
-    const profitRaw = BigInt(castCall(setupAddress, "profitDelta()(uint256)"));
+    const profitRaw = castBigInt(setupAddress, "profitDelta()(uint256)");
     const gasCostWei = actualGasUsed * effectiveGasPrice;
     const gasCostUsdtRaw = (gasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
     const reserveUsdtRaw = (gasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
