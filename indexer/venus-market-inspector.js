@@ -351,6 +351,58 @@ export const VENUS_CORE_MARKET_SELECTORS=SIG;
 
 
 /**
+ * Evaluate Venus Core's exact liquidateBorrowAllowed policy at one pinned block.
+ * A zero error code is a positive policy result for the explicitly supplied
+ * liquidator address; it does not prove flash-loan authorization or profitability.
+ */
+export async function verifyCoreLiquidationPermission({
+  rpc, borrower, borrowedMarket, collateralMarket, liquidator, repayAmountRaw,
+  blockTag, unitroller=UNITROLLER
+}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  for(const [label,value] of Object.entries({borrower,borrowedMarket,collateralMarket,liquidator,unitroller})) {
+    addr(value);
+  }
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const repay=BigInt(repayAmountRaw);
+  if(repay<=0n) throw new Error("Repay amount must be positive");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  const facet=await route(rpc,unitroller,SIG.liquidateBorrowAllowed,blockTag);
+  if(!facet) {
+    return {
+      status:"selector_unavailable",
+      allowed:null,
+      borrower:addr(borrower),
+      borrowedMarket:addr(borrowedMarket),
+      collateralMarket:addr(collateralMarket),
+      liquidator:addr(liquidator),
+      repayAmountRaw:repay.toString(),
+      blockTag
+    };
+  }
+  const data=SIG.liquidateBorrowAllowed+
+    encodeAddress(borrowedMarket)+encodeAddress(collateralMarket)+
+    encodeAddress(liquidator)+encodeAddress(borrower)+encodeUint(repay);
+  const words=decodeWords(await call(rpc,unitroller,data,blockTag));
+  const errorCode=words[0];
+  return {
+    status:"verified",
+    allowed:errorCode===0n,
+    errorCode:errorCode.toString(),
+    borrower:addr(borrower),
+    borrowedMarket:addr(borrowedMarket),
+    collateralMarket:addr(collateralMarket),
+    liquidator:addr(liquidator),
+    repayAmountRaw:repay.toString(),
+    blockTag,
+    facet
+  };
+}
+
+/**
  * Verify the custom executor's authorizedFlashLoan mapping entry at one fixed block.
  * This is separate from the Liquidator proxy's authorization; the executor that
  * calls executeFlashLoan must itself be allowlisted.
