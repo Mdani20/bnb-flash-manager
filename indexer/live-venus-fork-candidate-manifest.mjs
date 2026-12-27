@@ -127,6 +127,12 @@ export function buildLiveVenusForkCandidateManifest(report) {
         preGasAfterFlashFeeUsdWad: String(check.preGasAfterFlashFeeUsdWad),
         sourceBlockTag: quote.blockTag,
         liquidatorRestrictionVerifiedInSourceScan: check.borrowerRestriction?.liquidator != null,
+        liquidationPermission: check.liquidationPermission ?? {
+          status: "not_checked",
+          allowed: null,
+          reason: "Exact caller-specific liquidateBorrowAllowed result was not supplied."
+        },
+        forcedLiquidationNote: "Forced-liquidation flags are separate protocol configuration signals and are not a substitute for the exact liquidateBorrowAllowed policy result.",
         requiredForkChecks: [
           "Recheck liquidator-specific borrower restriction using the local fork operator.",
           "Re-run Venus liquidateBorrowAllowed for the exact repay amount and markets at the pinned block.",
