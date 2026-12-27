@@ -1,0 +1,34 @@
+name: Venus generic fork input validation
+
+on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - "scripts/venus-fork-candidate-manifest.mjs"
+      - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - ".github/workflows/venus-generic-fork-input-tests.yml"
+  pull_request:
+    paths:
+      - "scripts/venus-fork-candidate-manifest.mjs"
+      - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - ".github/workflows/venus-generic-fork-input-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venus-generic-fork-input-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run generic pinned-manifest validation tests
+        run: node --test scripts/venus-fork-candidate-manifest.test.mjs
