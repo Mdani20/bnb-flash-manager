@@ -191,3 +191,5 @@ jobs:
 # Run 48 checkpoint resume: bounded read-only continuation; preserve pinned manifest and checkpoint.
 
 # 2026-12-27 resume trigger: use the saved pinned manifest/checkpoint; refresh_manifest remains false.
+
+# 2026-12-27 next bounded continuation: restore the newest saved checkpoint; never refresh the pinned manifest.
