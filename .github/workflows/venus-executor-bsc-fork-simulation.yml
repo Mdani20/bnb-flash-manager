@@ -48,13 +48,19 @@ jobs:
             --gas-price 100000000 \
             --gas-report \
             -vvvv
-      - name: Estimate exact Executor transaction through local Anvil JSON-RPC
+      - name: Estimate exact BUSD Executor transaction through local Anvil JSON-RPC
+        env:
+          VENUS_GAS_CANDIDATE: busd
         run: node scripts/verify-venus-executor-estimate-gas.mjs
-      - name: Upload local gas-estimate report
+      - name: Estimate exact XVS Executor transaction through local Anvil JSON-RPC
+        env:
+          VENUS_GAS_CANDIDATE: xvs
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload local gas-estimate reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: venus-executor-estimate-gas
-          path: artifacts/venus-executor-estimate-gas.json
+          path: artifacts/venus-executor-estimate-gas-*.json
           if-no-files-found: ignore
           retention-days: 14
