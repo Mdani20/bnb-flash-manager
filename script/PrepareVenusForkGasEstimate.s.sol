@@ -141,6 +141,8 @@ contract VenusForkGasEstimateSetup {
         executor.setRouter(ROUTER, true);
         executor.setTokenAllowed(USDT, true);
         executor.setTokenAllowed(collateralToken, true);
+        // XVS routes through WBNB; every intermediate path token must be explicitly allowed.
+        if (useXvs) executor.setTokenAllowed(WBNB, true);
         executor.setOperator(OPERATOR, true);
 
         authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
