@@ -9,6 +9,7 @@ import {
 } from "./venus-liquidator-verifier.js";
 import {
   inspectVenusCoreMarkets,
+  verifyCoreLiquidationPermission,
   verifyCoreFlashLoanExecutor
 } from "./venus-market-inspector.js";
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
@@ -187,6 +188,23 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           forcedLiquidationEnabled: forced.marketWide || forced.forUser,
           blockTag
         });
+        // Forced-liquidation flags are not equivalent to liquidateBorrowAllowed.
+        // Query the exact Venus policy only when the intended caller is configured.
+        const liquidationPermission = executorAddressConfigured
+          ? await verifyCoreLiquidationPermission({
+              rpc,
+              borrower: lead.account,
+              borrowedMarket: debtMarket,
+              collateralMarket,
+              liquidator: executorAddress,
+              repayAmountRaw: pair.executableRepayRaw,
+              blockTag
+            })
+          : {
+              status: "not_configured",
+              allowed: null,
+              reason: "EXECUTOR_ADDRESS is not configured; no caller-specific liquidation policy result can be claimed."
+            };
         const seizedUnderlyingRaw =
           BigInt(pair.liquidatorSeizeTokensRaw) * BigInt(collateral.exchangeRateMantissa) / WAD;
         const tokenIn = collateral.underlying === "native" ? wbnb : collateral.underlying.toLowerCase();
@@ -225,6 +243,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           quote,
           quoteErrors,
           borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
+          liquidationPermission,
           flashLoanMarketEnabled: flashEnabled,
           flashLoanFeeMantissa: fee ?? null,
           flashLoanCashRaw: flashCash ?? null,
