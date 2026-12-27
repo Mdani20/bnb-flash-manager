@@ -74,7 +74,6 @@ export function buildLiveVenusForkCandidateManifest(report) {
       const repayAmount = maybeBigInt(pair?.executableRepayRaw);
       if (repayAmount === null || repayAmount <= 0n) reasons.push("repay_amount_not_positive");
       if (!check?.flashLoanMarketEnabled || !check?.flashLoanLiquiditySufficient) reasons.push("flash_loan_not_available");
-      if (check?.quoteErrors?.length) reasons.push("quote_errors_present");
       if (quote?.status !== "verified") reasons.push("dex_quote_not_verified");
       if (quote?.chainId !== 56 || blockTagToNumber(quote?.blockTag) !== evaluatedAtBlock) reasons.push("quote_block_or_chain_mismatch");
       if (!Array.isArray(quote?.path) || quote.path.length < 2 || quote.path.some((address) => !isAddress(address))) reasons.push("invalid_swap_path");
@@ -104,6 +103,7 @@ export function buildLiveVenusForkCandidateManifest(report) {
         repayAmountRaw: String(pair.executableRepayRaw),
         seizedUnderlyingRaw: String(check.seizedUnderlyingRaw),
         swapPath: quote.path,
+        quoteAttemptErrors: Array.isArray(check.quoteErrors) ? check.quoteErrors : [],
         quotedOutputRaw: String(quote.quotedOutputRaw),
         amountOutMinRaw: String(quote.amountOutMinRaw),
         forcedLiquidationEnabled: pair.forcedLiquidationEnabled === true,
