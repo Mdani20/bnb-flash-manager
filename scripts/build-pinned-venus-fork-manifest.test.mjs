@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildPinnedForkManifest } from "./build-pinned-venus-fork-manifest.mjs";
+
+const borrower = "0xf37a8fad82771ee2c27b698163646cb99e228ca9";
+const debtMarket = "0xfd5840cd36d94d7229439859c0112a4185bc0255";
+const debtUnderlying = "0x55d398326f99059ff775485246999027b3197955";
+const collateralMarket = "0x95c78222b3d6e262426483d42cfa53685a67ab9d";
+const collateralUnderlying = "0xe9e7cea3dedca5984780bafc599bd69add087d56";
+const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
+const block = 141791289;
+const blockTag = "0x8739039";
+
+function fixture() {
+  return {
+    status: "live_scan_complete",
+    chainId: 56,
+    latestBlock: block + 15,
+    evaluatedAtBlock: block,
+    errors: 0,
+    shortfallCandidates: [{
+      account: borrower,
+      balanceReconciliation: "consistent_for_next_gate",
+    }],
+    deepCandidateScreens: [{
+      borrower,
+      pairChecks: [{
+        status: "pair_and_dex_quote_verified",
+        debtUnderlying,
+        collateralUnderlying,
+        seizedUnderlyingRaw: "120560542048049616",
+        preGasAfterFlashFeeUsdWad: "4363211371420050",
+        flashLoanMarketEnabled: true,
+        flashLoanLiquiditySufficient: true,
+        flashLoanFeeMantissa: "0",
+        pair: {
+          blockTag,
+          borrower,
+          borrowedMarket: debtMarket,
+          collateralMarket,
+          executableRepayRaw: "114912832872727383",
+          forcedLiquidationEnabled: true,
+          closeFactorMantissa: "500000000000000000",
+          eligibleForFurtherChecks: true,
+        },
+        quote: {
+          status: "verified",
+          chainId: 56,
+          blockTag,
+          router,
+          tokenIn: collateralUnderlying,
+          tokenOut: debtUnderlying,
+          path: [collateralUnderlying, debtUnderlying],
+          amountInRaw: "120560542048049616",
+          quotedOutputRaw: "120484432849868338",
+          amountOutMinRaw: "119279588521369654",
+          slippageBps: 100,
+          feesIncluded: true,
+          slippageIncluded: true,
+        },
+      }],
+    }],
+  };
+}
+
+test("selects only the exact pinned USDT/BUSD candidate for a local fork", () => {
+  const manifest = buildPinnedForkManifest(fixture());
+  assert.equal(manifest.status, "live_fork_inputs_prepared_not_actionable");
+  assert.equal(manifest.candidateCount, 1);
+  assert.equal(manifest.actionReady, false);
+  assert.equal(manifest.localOnly, true);
+  assert.equal(manifest.candidates[0].borrower, borrower);
+  assert.equal(manifest.candidates[0].repayAmountRaw, "114912832872727383");
+});
+
+test("rejects candidates whose debt/collateral tuple differs from the pinned harness", () => {
+  const report = fixture();
+  report.deepCandidateScreens[0].pairChecks[0].debtUnderlying =
+    "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409";
+  report.deepCandidateScreens[0].pairChecks[0].quote.tokenOut =
+    "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409";
+  report.deepCandidateScreens[0].pairChecks[0].quote.path[1] =
+    "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409";
+  const manifest = buildPinnedForkManifest(report);
+  assert.equal(manifest.candidateCount, 0);
+  assert.equal(manifest.actionReady, false);
+});
+
+test("rejects unreconciled borrower balances", () => {
+  const report = fixture();
+  report.shortfallCandidates[0].balanceReconciliation = "reject_unreconciled_shortfall";
+  assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
+});
+
+test("rejects stale or cross-block quotes", () => {
+  const report = fixture();
+  report.deepCandidateScreens[0].pairChecks[0].quote.blockTag = "0x8739038";
+  assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
+});
+
+test("rejects native BNB, unsupported router, missing flash cash and missing slippage", () => {
+  const variants = [
+    report => { report.deepCandidateScreens[0].pairChecks[0].collateralUnderlying = "native"; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].quote.router = "0x0000000000000000000000000000000000000001"; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].flashLoanLiquiditySufficient = false; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].quote.slippageIncluded = false; },
+  ];
+  for (const mutate of variants) {
+    const report = fixture();
+    mutate(report);
+    assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
+  }
+});
