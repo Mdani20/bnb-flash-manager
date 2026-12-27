@@ -10,6 +10,8 @@ interface VmFork {
     function store(address target, bytes32 slot, bytes32 value) external;
     function load(address target, bytes32 slot) external view returns (bytes32);
     function txGasPrice(uint256 newGasPrice) external;
+    struct Gas { uint64 gasLimit; uint64 gasTotalUsed; uint64 gasMemoryUsed; int64 gasRefunded; uint64 gasRemaining; int64 gasStateUsed; }
+    function lastCallGas() external view returns (Gas memory gas);
 }
 
 interface IERC20Fork {
@@ -43,6 +45,7 @@ contract VenusCoreFlashExecutorForkTest {
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
     uint256 private constant WAD = 1e18;
     uint256 private constant COLLATERAL_HEADROOM_BPS = 9_500; // leave 5% for state/rounding drift
+    address private constant ESTIMATE_FROM = 0x000000000000000000000000000000000000B0B0;
 
     event CandidateSizing(
         uint256 requestedRepay,
@@ -60,6 +63,17 @@ contract VenusCoreFlashExecutorForkTest {
         uint256 maxCloseFactorRepay,
         uint256 requestedPolicyError,
         uint256 cappedPolicyError
+    );
+
+    event TopLevelGasEstimate(
+        uint256 indexed blockNumber,
+        address indexed from,
+        address indexed to,
+        bytes32 calldataHash,
+        uint256 executionGas,
+        uint256 intrinsicGas,
+        uint256 totalGasUpperBound,
+        uint256 gasPriceWei
     );
 
     event ForkSimulationResult(
@@ -799,15 +813,25 @@ contract VenusCoreFlashExecutorForkTest {
         uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToAda);
         require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/ADA gas conversion unavailable");
 
+        // Estimate the exact top-level transaction envelope with a fixed, explicit caller.
+        // The caller is allowlisted only on this disposable fork; no mainnet authorization is changed.
+        executor.setOperator(ESTIMATE_FROM, true);
         bytes memory transactionCalldata =
             abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
         vm.txGasPrice(gasPriceScenarioWei);
-        uint256 gasBefore = gasleft();
+        vm.prank(ESTIMATE_FROM);
         (bool executionOk, bytes memory executionResult) = address(executor).call(transactionCalldata);
         if (!executionOk) {
             assembly { revert(add(executionResult, 32), mload(executionResult)) }
         }
-        uint256 gasUsedUpperBound = gasBefore - gasleft() + _calldataIntrinsicGas(transactionCalldata);
+        VmFork.Gas memory measuredCall = vm.lastCallGas();
+        uint256 intrinsicGas = _calldataIntrinsicGas(transactionCalldata);
+        uint256 gasUsedUpperBound = uint256(measuredCall.gasTotalUsed) + intrinsicGas;
+        require(measuredCall.gasTotalUsed > 0, "top-level executor call gas measurement unavailable");
+        emit TopLevelGasEstimate(
+            block.number, ESTIMATE_FROM, address(executor), keccak256(transactionCalldata),
+            measuredCall.gasTotalUsed, intrinsicGas, gasUsedUpperBound, tx.gasprice
+        );
 
         uint256 realizedProfit = IERC20Fork(ada).balanceOf(recipient) - recipientBefore;
         require(realizedProfit > 0, "fork liquidation completed without positive ADA proceeds");
