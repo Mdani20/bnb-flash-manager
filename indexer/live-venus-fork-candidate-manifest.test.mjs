@@ -62,11 +62,12 @@ test("manifest rejects incomplete reports and non-BNB chains", () => {
   assert.throws(() => buildLiveVenusForkCandidateManifest({ ...validReport(), chainId: 1 }), /BNB Chain/);
 });
 
-test("manifest rejects candidates without liquidator-specific restriction verification", () => {
+test("manifest preserves a candidate for fork-time liquidator-specific restriction checks", () => {
   const result = buildLiveVenusForkCandidateManifest(validReport());
-  assert.equal(result.candidateCount, 0);
+  assert.equal(result.candidateCount, 1);
   assert.equal(result.actionReady, false);
-  assert.equal(result.rejected[0].reasons.includes("liquidator_specific_restriction_not_verified"), true);
+  assert.equal(result.candidates[0].liquidatorRestrictionVerifiedInSourceScan, false);
+  assert.ok(result.candidates[0].requiredForkChecks.some((item) => item.includes("liquidator-specific")));
 });
 
 test("manifest emits a strictly block-pinned generic pair when all required evidence exists", () => {
@@ -80,6 +81,7 @@ test("manifest emits a strictly block-pinned generic pair when all required evid
   assert.equal(result.candidates[0].repayAmountRaw, "114910824521760855");
   assert.deepEqual(result.candidates[0].swapPath, [collateralToken, debtToken]);
   assert.equal(result.candidates[0].readiness, "fork_input_only_not_actionable");
+  assert.equal(result.candidates[0].liquidatorRestrictionVerifiedInSourceScan, true);
   assert.equal(result.actionReady, false);
 });
 
