@@ -72,7 +72,6 @@ function runForgeScript() {
 }
 
 async function main() {
-  if (!process.env.BSC_ARCHIVE_RPC_URL) fail("BSC_ARCHIVE_RPC_URL is required");
   if (useLiveManifest) {
     const manifestPath = process.env.VENUS_GAS_MANIFEST_PATH ?? "artifacts/live-venus-fork-candidates.json";
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
@@ -113,6 +112,7 @@ async function main() {
       fail("Live manifest repay amount or minimum output is invalid");
     }
   }
+  if (!process.env.BSC_ARCHIVE_RPC_URL) fail("BSC_ARCHIVE_RPC_URL is required");
   process.stdout.write("Starting disposable Anvil fork at the pinned BNB block...\\n");
   const anvil = spawn("anvil", [
     "--fork-url", process.env.BSC_ARCHIVE_RPC_URL,
