@@ -307,3 +307,20 @@ Artifact `17991793964` (SHA-256 `c32813bbdea45c01e6ebdbd921d7c7a65b33455fd9b3413
 This supersedes the run-57 checkpoint metrics above. Continue only from this exact saved checkpoint and same pinned manifest, with `refresh_manifest=false`; do not reset or overlap Backfill runs. The independent live scan and open-source research remain separate workstreams. The latest inspected live candidate report still does not establish a conservative positive net-profit opportunity: project Executor authorization and exact full-transaction gas remain unverified, so no candidate is actionable.
 
 PR #181 remains Open + Draft + Unmerged. No merge, Production or Preview deployment, Worker/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred.
+
+## 2026-12-27 optimized checkpoint continuation — run 52154228774 (run #59)
+
+Artifact `17994523904` was downloaded and inspected in full: `latest-report.json`, `checkpoint.json`, `manifest.json`, and `rpc-range-diagnostic.json`.
+
+- Workflow run #59 completed successfully; all job steps succeeded, including checkpoint save and evidence upload. Artifact size was approximately 94.8 MB.
+- The increased limits were exercised: **3,600 additional chunks** completed at concurrency 4, using **3,726 / 4,400 RPC requests** (16 preflight + 3,710 backfill). The run stopped normally at `chunk_budget`, not the RPC budget. This demonstrates that the doubled chunk capacity is operational; it does not by itself establish wall-clock speedup because comparable elapsed-time measurements have not yet been captured.
+- Chain ID 56; pinned/safe block remains `141436007`; the same verified 55-market manifest and fingerprint were retained. The prior checkpoint was restored and extended; no manifest refresh or checkpoint reset occurred.
+- The cumulative checkpoint now contains **37,850 completed chunks**, **9,286,070 indexed logs**, and **182,349 distinct addresses** after union-deduplicating the event-derived candidate addresses stored in chunk records. These are historical event-derived addresses, not current borrowers or liquidation-eligible accounts.
+- Recomputed inclusive weighted coverage from each market's verified deployment boundary through its `indexedThrough` block is **1,623,002,466 / 5,765,595,106 = 28.1497822195%**. The report remains `coverageComplete=false`.
+- **3/55 markets remain complete**; the other 52 remain incomplete. The next-market index is 46. This is a coverage increase, not completion of the historical backfill.
+- Chunk records show **zero malformed logs and zero transient failures**. Provider 0 passed the bounded historical range probe; the probe does not establish full archive coverage.
+- Run #59 processed exactly twice the chunk budget of run #58 (3,600 vs 1,800) while using 3,726 vs 1,926 RPC requests. Keep concurrency at 4 until elapsed-time and provider stability data justify a controlled increase; do not infer a 2x wall-clock speedup from chunk count alone.
+
+Continue only from this exact saved checkpoint and pinned manifest with `refresh_manifest=false`; do not reset or overlap Backfill runs. The independent live scan remains a separate workstream and no conservative positive net-profit candidate has been established by this historical indexing result.
+
+PR #181 remains Open + Draft + Unmerged. No merge, Production or Preview deployment, Worker/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred.
