@@ -91,8 +91,28 @@ jobs:
           NODE
       - name: Run read-only BNB candidate refresh at a confirmed block
         run: |
+          set -euo pipefail
           mkdir -p artifacts
-          node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs > artifacts/venus-candidate-refresh.json
+          # Pass the exact artifact file directly to this process. This avoids
+          # shell/GITHUB_ENV propagation ambiguity for the bounded 45-address list.
+          VENUS_CANDIDATES_JSON="$(cat artifacts/selected-candidates.json)" \
+            node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs \
+            > artifacts/venus-candidate-refresh.json
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const discovery = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+          const refresh = JSON.parse(readFileSync("artifacts/venus-candidate-refresh.json", "utf8"));
+          if (refresh.inputCandidateCount !== discovery.selectedCandidates.length ||
+              refresh.uniqueCandidateCount !== discovery.selectedCandidates.length) {
+            throw new Error(
+              "Candidate propagation mismatch: discovery selected " +
+              discovery.selectedCandidates.length + ", refresh received " +
+              refresh.inputCandidateCount + " and uniquely scanned " +
+              refresh.uniqueCandidateCount
+            );
+          }
+          console.log("Verified exact propagation of " + refresh.scanned + " selected historical accounts.");
+          NODE
       - name: Validate report and publish bounded summary
         run: |
           node --input-type=module <<'NODE'
