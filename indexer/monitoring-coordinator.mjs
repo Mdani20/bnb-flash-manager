@@ -201,6 +201,16 @@ export class MonitoringCoordinator {
             const cooldownKey = task.taskType === "borrower_health"
               ? "cooldown:borrower:" + String(task.payload.account).toLowerCase() : null;
             if (cooldownKey) {
+              const account = String(task.payload.account).toLowerCase();
+              for (const [key, value] of all) {
+                if (value.taskType !== "borrower_health" ||
+                    String(value.payload?.account || "").toLowerCase() !== account ||
+                    !["queued", "leased"].includes(value.status)) continue;
+                if (Number(value.expiresAt || 0) > now) {
+                  return { created: false, throttled: true, task: null };
+                }
+                await tx.put(key, { ...value, status: "expired", expiredAt: new Date(now).toISOString(), lease: null });
+              }
               const cooldownUntil = Number(await tx.get(cooldownKey) || 0);
               if (cooldownUntil > now) return { created: false, throttled: true, task: null };
             }
