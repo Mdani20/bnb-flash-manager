@@ -67,14 +67,31 @@ jobs:
             if (report.chainId !== 56 || !Array.isArray(report.selectedCandidates)) {
               throw new Error("Historical candidate discovery report is invalid");
             }
-            if (report.selectedCandidates.length > 0) {
-              writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
-              process.stdout.write("Prepared " + report.selectedCandidates.length +
-                " event-derived accounts from " + report.completeChunkCount +
-                " completed chunks across " + report.completeMarketCount + " markets.\\n");
-            } else {
-              process.stdout.write("No historical candidates found; retaining the bounded fallback list.\\n");
+            const snapshotCandidates = JSON.parse(process.env.VENUS_CANDIDATES_JSON || "[]");
+            if (!Array.isArray(snapshotCandidates) ||
+                snapshotCandidates.some(address => typeof address !== "string" || !/^0x[a-f0-9]{40}$/.test(address))) {
+              throw new Error("Bounded Preview D1 candidate snapshot is invalid");
             }
+            const union = [];
+            const seen = new Set();
+            const add = address => {
+              if (typeof address !== "string" || !/^0x[a-f0-9]{40}$/.test(address)) {
+                throw new Error("Candidate discovery returned an invalid address");
+              }
+              if (!seen.has(address)) { seen.add(address); union.push(address); }
+            };
+            // Interleave the bounded current snapshot with event-derived history.
+            // This ensures both independent discovery sources reach the deep-screen tier.
+            for (let i = 0; i < Math.max(snapshotCandidates.length, report.selectedCandidates.length); i++) {
+              if (i < snapshotCandidates.length) add(snapshotCandidates[i]);
+              if (i < report.selectedCandidates.length) add(report.selectedCandidates[i]);
+            }
+            writeFileSync("artifacts/selected-candidates.json", JSON.stringify(union));
+            process.stdout.write("Prepared " + snapshotCandidates.length +
+              " bounded snapshot accounts and " + report.selectedCandidates.length +
+              " event-derived accounts; deduplicated union=" + union.length +
+              " from " + report.completeChunkCount + " completed chunks across " +
+              report.completeMarketCount + " markets.\\n");
             '
             if [ -s artifacts/selected-candidates.json ]; then
               echo "VENUS_CANDIDATES_JSON=$(cat artifacts/selected-candidates.json)" >> "$GITHUB_ENV"
