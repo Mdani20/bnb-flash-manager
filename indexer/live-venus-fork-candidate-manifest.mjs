@@ -89,8 +89,6 @@ export function buildLiveVenusForkCandidateManifest(report) {
       if (minOutput === null || minOutput <= 0n) reasons.push("minimum_output_not_positive");
       const preGasMargin = maybeBigInt(check?.preGasAfterFlashFeeUsdWad);
       if (preGasMargin === null || preGasMargin <= 0n) reasons.push("no_positive_pre_gas_margin");
-      if (check?.borrowerRestriction?.liquidator == null) reasons.push("liquidator_specific_restriction_not_verified");
-
       if (reasons.length) {
         rejected.push({ borrower: screen.borrower, debtMarket: check?.debtMarket ?? null, collateralMarket: check?.collateralMarket ?? null, reasons });
         continue;
@@ -114,6 +112,12 @@ export function buildLiveVenusForkCandidateManifest(report) {
         flashLoanCashRaw: String(check.flashLoanCashRaw),
         preGasAfterFlashFeeUsdWad: String(check.preGasAfterFlashFeeUsdWad),
         sourceBlockTag: quote.blockTag,
+        liquidatorRestrictionVerifiedInSourceScan: check.borrowerRestriction?.liquidator != null,
+        requiredForkChecks: [
+          "Recheck liquidator-specific borrower restriction using the local fork operator.",
+          "Re-run Venus liquidateBorrowAllowed for the exact repay amount and markets at the pinned block.",
+          "Recheck flash-loan pause, cash, fee, and collateral balance at the pinned block."
+        ],
         readiness: "fork_input_only_not_actionable"
       });
     }
