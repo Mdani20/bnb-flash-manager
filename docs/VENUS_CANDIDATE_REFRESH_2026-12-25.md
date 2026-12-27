@@ -266,3 +266,20 @@ On head `dd244fda9cac92ee3f4d3301e629f261eeffca48`:
 - Continuous watcher, indexer tests and regression/manual verification: success.
 
 **Decision remains NO-GO.** No strictly positive conservative net profit has been proven after actual transaction gas and all costs. Keep PR #181 Open + Draft + Unmerged. No merge, deployment, authorization change, transaction signing/broadcast, Production Worker/D1 mutation, Preview mutation or on-chain state change occurred.
+
+
+
+## 2026-12-27 latest checkpoint continuation — run 52143088772
+
+The bounded checkpoint-resume Backfill completed successfully. Artifact `17990285100` was downloaded and inspected in full, including `latest-report.json`, `manifest.json`, `checkpoint.json`, and `rpc-range-diagnostic.json`.
+
+- Chain ID 56; pinned/safe block remains `141436007`; verified Core manifest contains **55/55 markets**. The checkpoint was restored and retained the same pinned manifest fingerprint; no manifest refresh or checkpoint reset occurred.
+- All 1,800 configured chunks completed; 1,926 RPC requests total (16 preflight + 1,910 backfill); stop reason `chunk_budget`. The job succeeded and uploaded the resumable checkpoint.
+- Latest checkpoint: **30,650 completed chunks**, **8,460,370 indexed logs**, and **148,044 distinct candidate addresses** after deduplication (2,068,417 candidate occurrences across scanned chunks).
+- Weighted indexed market-block coverage: **1,263,092,275 / 5,765,595,106 = 21.9074050775%**. The report remains `coverageComplete=false`; **0/55 markets are complete**. The next-market index is 12.
+- Provider index 0 passed the bounded 50,000-block range probe. This demonstrates acceptance of that tested range only, not complete archive coverage. The other probed providers did not produce a usable log range in this diagnostic.
+- No live candidate profitability conclusion is implied by historical indexing. The latest independently inspected live scan still has no actionable candidate: project Executor address/authorization and exact full-transaction gas are unavailable, and prior positive-looking margins were only screening values after an intrinsic-gas floor.
+
+This supersedes the prior 20.3464213743% checkpoint snapshot. Continue only from this exact saved checkpoint and pinned manifest, with `refresh_manifest=false`; do not launch overlapping Backfill runs.
+
+No PR merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred. PR #181 remains Open + Draft + Unmerged.
