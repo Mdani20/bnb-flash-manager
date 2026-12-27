@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const ZERO_ADDRESS = /^0x0{40}$/i;
 
-export function discoverHistoricalCandidates(checkpoint, limit = 25) {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
-    throw new Error("Candidate limit must be an integer between 1 and 25");
+export function discoverHistoricalCandidates(checkpoint, limit = 45) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+    throw new Error("Candidate limit must be an integer between 1 and 50");
   }
   if (!checkpoint || checkpoint.chainId !== 56 ||
       !Number.isSafeInteger(checkpoint.pinnedBlock) || checkpoint.pinnedBlock < 1 ||
@@ -52,9 +52,6 @@ export function discoverHistoricalCandidates(checkpoint, limit = 25) {
       a.address.localeCompare(b.address)
     );
 
-  // Keep the strongest cross-market accounts, then sample the remaining ranked
-  // population at deterministic intervals. A pure top-N frequency cut can
-  // repeatedly inspect the same heavily-used accounts and miss broader borrowers.
   const topCount = Math.min(ranked.length, Math.ceil(limit * 0.4));
   const selected = ranked.slice(0, topCount);
   const remainder = ranked.slice(topCount);
@@ -93,7 +90,7 @@ export function discoverHistoricalCandidates(checkpoint, limit = 25) {
 
 async function main() {
   const checkpointPath = process.argv[2] || ".cache/venus-historical-backfill/checkpoint.json";
-  const limit = Number(process.argv[3] || 25);
+  const limit = Number(process.argv[3] || 45);
   const checkpoint = JSON.parse(await readFile(checkpointPath, "utf8"));
   process.stdout.write(JSON.stringify(discoverHistoricalCandidates(checkpoint, limit), null, 2) + "\n");
 }
