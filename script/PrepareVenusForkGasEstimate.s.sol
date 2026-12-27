@@ -7,6 +7,7 @@ interface VmGasScript {
     function startBroadcast() external;
     function stopBroadcast() external;
     function envOr(string calldata name, bool defaultValue) external view returns (bool);
+    function envOr(string calldata name, uint256 defaultValue) external view returns (uint256);
 }
 
 interface IERC20GasScript {
@@ -52,7 +53,7 @@ contract VenusForkGasEstimateSetup {
     uint256 public bnbToUsdtQuote;
     uint256 public profitBaseline;
 
-    constructor(bool useXvs) {
+    constructor(bool useXvs, uint256 repayAmountOverride, uint256 expectedMinOutput) {
         require(block.chainid == 56, "setup must run on BNB fork");
         preparedAtBlock = block.number;
         address collateralMarket = useXvs ? VXVS : VBUSD;
@@ -67,7 +68,7 @@ contract VenusForkGasEstimateSetup {
             UNITROLLER.staticcall(abi.encodeWithSignature("closeFactorMantissa()"));
         require(closeOk && closeData.length >= 32, "close factor unavailable");
         uint256 closeFactor = abi.decode(closeData, (uint256));
-        repayAmount = debt * closeFactor / WAD;
+        repayAmount = repayAmountOverride > 0 ? repayAmountOverride : debt * closeFactor / WAD;
         require(repayAmount > 0 && repayAmount < debt, "invalid close-factor repayment");
 
         (bool policyOk, bytes memory policyData) = UNITROLLER.staticcall(
@@ -126,7 +127,12 @@ contract VenusForkGasEstimateSetup {
         quotedCollateralOutput = liquidationQuote[liquidationQuote.length - 1];
         grossProfitable = quotedCollateralOutput > repayAmount;
         grossProfitRaw = grossProfitable ? quotedCollateralOutput - repayAmount : repayAmount - quotedCollateralOutput;
-        amountOutMin = quotedCollateralOutput * 9_900 / 10_000;
+        if (expectedMinOutput > 0) {
+            require(quotedCollateralOutput >= expectedMinOutput, "fork quote below source minimum");
+            amountOutMin = expectedMinOutput;
+        } else {
+            amountOutMin = quotedCollateralOutput * 9_900 / 10_000;
+        }
 
         address[] memory gasPath = new address[](2);
         gasPath[0] = WBNB;
@@ -201,7 +207,9 @@ contract PrepareVenusForkGasEstimateScript {
     function run() external {
         vm.startBroadcast();
         bool useXvs = vm.envOr("VENUS_GAS_XVS", false);
-        new VenusForkGasEstimateSetup(useXvs);
+        uint256 repayAmountOverride = vm.envOr("VENUS_GAS_REPAY_AMOUNT", uint256(0));
+        uint256 expectedMinOutput = vm.envOr("VENUS_GAS_EXPECTED_MIN_OUTPUT", uint256(0));
+        new VenusForkGasEstimateSetup(useXvs, repayAmountOverride, expectedMinOutput);
         vm.stopBroadcast();
     }
 }
