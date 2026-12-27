@@ -6,6 +6,7 @@ import { VenusCoreFlashExecutor, IVTokenCoreExecutor } from "../contracts/VenusC
 interface VmGasScript {
     function startBroadcast() external;
     function stopBroadcast() external;
+    function envOr(string calldata name, bool defaultValue) external view returns (bool);
 }
 
 interface IERC20GasScript {
@@ -25,8 +26,10 @@ contract VenusForkGasEstimateSetup {
     address private constant BORROWER = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
     address private constant VUSDT = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
     address private constant VBUSD = 0x95c78222B3D6e262426483D42CfA53685A67Ab9D;
+    address private constant VXVS = 0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D;
     address private constant USDT = 0x55d398326f99059fF775485246999027B3197955;
     address private constant BUSD = 0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56;
+    address private constant XVS = 0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63;
     address private constant WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
     address private constant ROUTER = 0x10ED43C718714eb63d5aA57B78B54704E256024E;
     address private constant OPERATOR = 0x000000000000000000000000000000000000b0b0;
@@ -46,12 +49,14 @@ contract VenusForkGasEstimateSetup {
     uint256 public bnbToUsdtQuote;
     uint256 public profitBaseline;
 
-    constructor() {
+    constructor(bool useXvs) {
         require(block.chainid == 56, "setup must run on BNB fork");
         preparedAtBlock = block.number;
+        address collateralMarket = useXvs ? VXVS : VBUSD;
+        address collateralToken = useXvs ? XVS : BUSD;
 
         _accrue(VUSDT, "vUSDT accrual failed");
-        _accrue(VBUSD, "vBUSD accrual failed");
+        _accrue(collateralMarket, "collateral market accrual failed");
 
         uint256 debt = IVTokenCoreExecutor(VUSDT).borrowBalanceCurrent(BORROWER);
         require(debt > 0, "candidate debt is zero");
@@ -65,7 +70,7 @@ contract VenusForkGasEstimateSetup {
         (bool policyOk, bytes memory policyData) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
                 "liquidateBorrowAllowed(address,address,address,address,uint256)",
-                VUSDT, VBUSD, LIQUIDATOR, BORROWER, repayAmount
+                VUSDT, collateralMarket, LIQUIDATOR, BORROWER, repayAmount
             )
         );
         require(policyOk && policyData.length >= 32, "liquidation policy unavailable");
@@ -77,17 +82,17 @@ contract VenusForkGasEstimateSetup {
         require(!abi.decode(restrictedData, (bool)), "borrower requires allowlisting");
 
         _requireNotPaused(VUSDT, 5);
-        _requireNotPaused(VBUSD, 4);
-        _requireNotPaused(VBUSD, 1);
+        _requireNotPaused(collateralMarket, 4);
+        _requireNotPaused(collateralMarket, 1);
         require(IVTokenCoreExecutor(VUSDT).isFlashLoanEnabled(), "vUSDT flash loan disabled");
         require(IERC20GasScript(USDT).balanceOf(VUSDT) >= repayAmount, "flash cash insufficient");
 
-        (uint256 seizeError, uint256 seizeTokens) = _quoteSeize(repayAmount);
+        (uint256 seizeError, uint256 seizeTokens) = _quoteSeize(repayAmount, collateralMarket);
         require(seizeError == 0 && seizeTokens > 0, "seize quote failed");
-        require(seizeTokens <= IERC20GasScript(VBUSD).balanceOf(BORROWER), "seize exceeds collateral");
+        require(seizeTokens <= IERC20GasScript(collateralMarket).balanceOf(BORROWER), "seize exceeds collateral");
 
         (bool incentiveOk, bytes memory incentiveData) = UNITROLLER.staticcall(
-            abi.encodeWithSignature("getEffectiveLiquidationIncentive(address,address)", BORROWER, VBUSD)
+            abi.encodeWithSignature("getEffectiveLiquidationIncentive(address,address)", BORROWER, collateralMarket)
         );
         require(incentiveOk && incentiveData.length >= 32, "liquidation incentive unavailable");
         uint256 incentive = abi.decode(incentiveData, (uint256));
@@ -95,7 +100,7 @@ contract VenusForkGasEstimateSetup {
             LIQUIDATOR.staticcall(abi.encodeWithSignature("treasuryPercentMantissa()"));
         require(treasuryOk && treasuryData.length >= 32, "treasury share unavailable");
         (bool exchangeOk, bytes memory exchangeData) =
-            VBUSD.staticcall(abi.encodeWithSignature("exchangeRateStored()"));
+            collateralMarket.staticcall(abi.encodeWithSignature("exchangeRateStored()"));
         require(exchangeOk && exchangeData.length >= 32, "exchange rate unavailable");
         uint256 exchangeRate = abi.decode(exchangeData, (uint256));
         uint256 bonusTokens = seizeTokens * (incentive - WAD) / incentive;
@@ -104,9 +109,14 @@ contract VenusForkGasEstimateSetup {
         uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
         require(collateralUnderlying > 0, "collateral underlying is zero");
 
-        address[] memory liquidationPath = new address[](2);
-        liquidationPath[0] = BUSD;
-        liquidationPath[1] = USDT;
+        address[] memory liquidationPath = useXvs ? new address[](3) : new address[](2);
+        liquidationPath[0] = collateralToken;
+        if (useXvs) {
+            liquidationPath[1] = WBNB;
+            liquidationPath[2] = USDT;
+        } else {
+            liquidationPath[1] = USDT;
+        }
         uint256[] memory liquidationQuote =
             IV2QuoteGasScript(ROUTER).getAmountsOut(collateralUnderlying, liquidationPath);
         require(liquidationQuote.length == 2 && liquidationQuote[1] > repayAmount, "not gross profitable");
@@ -124,18 +134,16 @@ contract VenusForkGasEstimateSetup {
         executor.setProfitRecipient(PROFIT_RECIPIENT);
         executor.setRouter(ROUTER, true);
         executor.setTokenAllowed(USDT, true);
-        executor.setTokenAllowed(BUSD, true);
+        executor.setTokenAllowed(collateralToken, true);
         executor.setOperator(OPERATOR, true);
 
         authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
-        address[] memory path = new address[](2);
-        path[0] = BUSD;
-        path[1] = USDT;
+        address[] memory path = liquidationPath;
         VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
             borrower: BORROWER,
             debtMarket: IVTokenCoreExecutor(VUSDT),
             flashLoanMarket: IVTokenCoreExecutor(VUSDT),
-            collateralMarket: IVTokenCoreExecutor(VBUSD),
+            collateralMarket: IVTokenCoreExecutor(collateralMarket),
             repayAmount: repayAmount,
             router: ROUTER,
             path: path,
@@ -164,11 +172,13 @@ contract VenusForkGasEstimateSetup {
         require(ok && data.length >= 32 && !abi.decode(data, (bool)), "Venus action paused");
     }
 
-    function _quoteSeize(uint256 amount) private view returns (uint256 errorCode, uint256 seizeTokens) {
+    function _quoteSeize(uint256 amount, address collateralMarket)
+        private view returns (uint256 errorCode, uint256 seizeTokens)
+    {
         (bool ok, bytes memory data) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
                 "liquidateCalculateSeizeTokens(address,address,address,uint256)",
-                BORROWER, VUSDT, VBUSD, amount
+                BORROWER, VUSDT, collateralMarket, amount
             )
         );
         require(ok && data.length >= 64, "seize calculator unavailable");
@@ -182,7 +192,8 @@ contract PrepareVenusForkGasEstimateScript {
 
     function run() external {
         vm.startBroadcast();
-        new VenusForkGasEstimateSetup();
+        bool useXvs = vm.envOr("VENUS_GAS_XVS", false);
+        new VenusForkGasEstimateSetup(useXvs);
         vm.stopBroadcast();
     }
 }
