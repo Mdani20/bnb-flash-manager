@@ -70,6 +70,7 @@ contract VenusForkGasEstimateSetup {
         uint256 closeFactor = abi.decode(closeData, (uint256));
         repayAmount = repayAmountOverride > 0 ? repayAmountOverride : debt * closeFactor / WAD;
         require(repayAmount > 0 && repayAmount < debt, "invalid close-factor repayment");
+        require(repayAmount <= debt * closeFactor / WAD, "repay exceeds close factor");
 
         (bool policyOk, bytes memory policyData) = UNITROLLER.staticcall(
             abi.encodeWithSignature(
@@ -100,15 +101,18 @@ contract VenusForkGasEstimateSetup {
         );
         require(incentiveOk && incentiveData.length >= 32, "liquidation incentive unavailable");
         uint256 incentive = abi.decode(incentiveData, (uint256));
+        require(incentive >= WAD, "liquidation incentive below 1x");
         (bool treasuryOk, bytes memory treasuryData) =
             LIQUIDATOR.staticcall(abi.encodeWithSignature("treasuryPercentMantissa()"));
         require(treasuryOk && treasuryData.length >= 32, "treasury share unavailable");
+        uint256 treasuryPercent = abi.decode(treasuryData, (uint256));
+        require(treasuryPercent <= WAD, "treasury share exceeds 100%");
         (bool exchangeOk, bytes memory exchangeData) =
             collateralMarket.staticcall(abi.encodeWithSignature("exchangeRateStored()"));
         require(exchangeOk && exchangeData.length >= 32, "exchange rate unavailable");
         uint256 exchangeRate = abi.decode(exchangeData, (uint256));
         uint256 bonusTokens = seizeTokens * (incentive - WAD) / incentive;
-        uint256 protocolSeizeTokens = bonusTokens * abi.decode(treasuryData, (uint256)) / WAD;
+        uint256 protocolSeizeTokens = bonusTokens * treasuryPercent / WAD;
         uint256 liquidatorSeizeTokens = seizeTokens - protocolSeizeTokens;
         uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
         require(collateralUnderlying > 0, "collateral underlying is zero");
