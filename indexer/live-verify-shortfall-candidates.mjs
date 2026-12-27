@@ -14,6 +14,7 @@ import {
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
 import { amountToUsdWad } from "./usd-valuation.mjs";
 import { classifyRpcFailure } from "./rpc-provider-errors.mjs";
+import { parseCandidateList } from "./candidate-list.mjs";
 
 const NATIVE_MARKETS = {
   [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
@@ -25,13 +26,7 @@ const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https:
   .split(",").map(value => value.trim()).filter(Boolean);
 if (!RPC_URLS.length) throw new Error("At least one public BNB RPC URL is required");
 const rawCandidates = process.env.VENUS_CANDIDATES_JSON;
-if (!rawCandidates) throw new Error("VENUS_CANDIDATES_JSON is required");
-let candidates;
-try { candidates = JSON.parse(rawCandidates); }
-catch { throw new Error("VENUS_CANDIDATES_JSON must be valid JSON"); }
-if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 25) {
-  throw new Error("VENUS_CANDIDATES_JSON must contain 1-25 candidate addresses");
-}
+const candidates = parseCandidateList(rawCandidates, { min: 1, max: 50 });
 
 const rpcErrors = [];
 const rpcErrorCounts = {};
