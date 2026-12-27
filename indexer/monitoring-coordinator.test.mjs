@@ -264,3 +264,51 @@ test("streamed request bodies are capped before full buffering", async () => {
   }));
   assert.equal(response.status, 413);
 });
+
+test("active borrower tasks are not duplicated after cooldown and expired tasks are retired", async () => {
+  for (const [suffix, shouldLease] of [["7", false], ["8", true]]) {
+    const coordinator = new MonitoringCoordinator({ storage: new MemoryStorage() }, env());
+    const token = shouldLease ? await enroll(coordinator, "desktop-active-" + suffix) : null;
+    const account = "0x" + suffix.repeat(40);
+    const originalNow = Date.now;
+    let clock = 1_800_000_000_000;
+    Date.now = () => clock;
+    try {
+      const first = await coordinator.fetch(request("/admin/tasks", {
+        taskId: "borrower-health-active-" + suffix,
+        taskType: "borrower_health",
+        payload: { chainId: 56, account, blockNumber: 400, blockHash: TEST_BLOCK_HASH }
+      }));
+      assert.equal(first.status, 201);
+      if (shouldLease) {
+        const claim = await coordinator.fetch(request("/node/next", {}, "Device " + token));
+        assert.equal((await claim.json()).task.taskId, "borrower-health-active-" + suffix);
+      }
+
+      clock += 6 * 60 * 1000;
+      const duplicate = await coordinator.fetch(request("/admin/tasks", {
+        taskId: "borrower-health-duplicate-" + suffix,
+        taskType: "borrower_health",
+        payload: { chainId: 56, account, blockNumber: 401, blockHash: TEST_BLOCK_HASH }
+      }));
+      assert.equal(duplicate.status, 200);
+      assert.equal((await duplicate.json()).throttled, true);
+
+      clock += 5 * 60 * 1000 + 1;
+      const replacement = await coordinator.fetch(request("/admin/tasks", {
+        taskId: "borrower-health-retry-" + suffix,
+        taskType: "borrower_health",
+        payload: { chainId: 56, account, blockNumber: 402, blockHash: TEST_BLOCK_HASH }
+      }));
+      assert.equal(replacement.status, 201);
+
+      const tasks = await coordinator.fetch(new Request("https://unit.test/admin/tasks", {
+        method: "GET", headers: { authorization: "Bearer " + "a".repeat(40) }
+      }));
+      const records = (await tasks.json()).tasks;
+      assert.equal(records.find(item => item.taskId === "borrower-health-active-" + suffix).status, "expired");
+    } finally {
+      Date.now = originalNow;
+    }
+  }
+});
