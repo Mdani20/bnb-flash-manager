@@ -56,6 +56,7 @@ async function main() {
     "--host", "127.0.0.1",
     "--port", "8545",
     "--gas-price", GAS_PRICE_WEI.toString(),
+    "--base-fee", "0",
     "--silent",
   ], { stdio: "ignore" });
 
@@ -91,7 +92,7 @@ async function main() {
     const transactions = broadcast.transactions ?? [];
     const setupTx = transactions.find((tx) =>
       tx.transactionType === "CREATE" &&
-      (tx.contractName === "VenusForkGasEstimateSetup" || tx.contractAddress)
+      tx.contractName === "VenusForkGasEstimateSetup"
     );
     const setupAddress = setupTx?.contractAddress;
     if (!setupAddress || !(await rpc("eth_getCode", [setupAddress, "latest"])).startsWith("0x") ||
