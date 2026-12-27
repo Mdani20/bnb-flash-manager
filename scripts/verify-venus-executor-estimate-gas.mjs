@@ -3,13 +3,18 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 const RPC = "http://127.0.0.1:8545";
-const FORK_BLOCK = 141740926n;
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const OPERATOR = "0x000000000000000000000000000000000000b0b0";
 const OWNER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 const GAS_PRICE_WEI = 50_000_000n; // Controlled comparison scenario only; not a claimed market quote.
 const WAD = 10n ** 18n;
-const ARTIFACT_PATH = "artifacts/venus-executor-estimate-gas.json";
+const candidate = process.env.VENUS_GAS_CANDIDATE ?? "busd";
+if (candidate !== "busd" && candidate !== "xvs") {
+  throw new Error("VENUS_GAS_CANDIDATE must be busd or xvs");
+}
+const useXvs = candidate === "xvs";
+const forkBlockNumber = useXvs ? 141743424n : 141740926n;
+const ARTIFACT_PATH = `artifacts/venus-executor-estimate-gas-${candidate}.json`;
 
 function fail(message) { throw new Error(message); }
 
@@ -43,7 +48,12 @@ function runForgeScript() {
   const result = spawnSync("forge", [
     "script", "script/PrepareVenusForkGasEstimate.s.sol:PrepareVenusForkGasEstimateScript",
     "--rpc-url", RPC, "--broadcast", "--unlocked", "--sender", OWNER,
-  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180_000 });
+  ], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 180_000,
+    env: { ...process.env, VENUS_GAS_XVS: useXvs ? "true" : "false" },
+  });
   if (result.status !== 0) {
     process.stderr.write(result.stdout);
     process.stderr.write(result.stderr);
@@ -57,7 +67,7 @@ async function main() {
   process.stdout.write("Starting disposable Anvil fork at the pinned BNB block...\\n");
   const anvil = spawn("anvil", [
     "--fork-url", process.env.BSC_ARCHIVE_RPC_URL,
-    "--fork-block-number", FORK_BLOCK.toString(),
+    "--fork-block-number", forkBlockNumber.toString(),
     "--chain-id", "56",
     "--host", "127.0.0.1",
     "--port", "8545",
@@ -73,7 +83,7 @@ async function main() {
       try {
         const chainId = BigInt(await rpc("eth_chainId"));
         const blockNumber = BigInt(await rpc("eth_blockNumber"));
-        if (chainId !== 56n || blockNumber !== FORK_BLOCK) {
+        if (chainId !== 56n || blockNumber !== forkBlockNumber) {
           fail(`Unexpected local fork identity: chainId=${chainId}, block=${blockNumber}`);
         }
         ready = true;
@@ -85,7 +95,7 @@ async function main() {
     }
     if (!ready) fail("Anvil did not become ready at the requested pinned block");
 
-    const forkBlock = await rpc("eth_getBlockByNumber", [`0x${FORK_BLOCK.toString(16)}`, true]);
+    const forkBlock = await rpc("eth_getBlockByNumber", [`0x${forkBlockNumber.toString(16)}`, true]);
     if (!forkBlock?.hash) fail("Pinned fork block hash unavailable");
     const blockTransactions = Array.isArray(forkBlock.transactions) ? forkBlock.transactions : [];
     const blockGasPrices = blockTransactions
@@ -186,7 +196,8 @@ async function main() {
     const report = {
       status: "local_fork_measurement_complete",
       network: "BNB Chain fork, chainId 56",
-      forkBaseBlock: FORK_BLOCK.toString(),
+      candidate,
+      forkBaseBlock: forkBlockNumber.toString(),
       forkBaseBlockHash: forkBlock.hash,
       setupPreparedAtBlock: preparedAtBlock.toString(),
       executionReceiptBlock: BigInt(receipt.blockNumber).toString(),
