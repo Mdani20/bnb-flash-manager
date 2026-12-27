@@ -85,8 +85,20 @@ async function main() {
     }
     if (!ready) fail("Anvil did not become ready at the requested pinned block");
 
-    const forkBlock = await rpc("eth_getBlockByNumber", [`0x${FORK_BLOCK.toString(16)}`, false]);
+    const forkBlock = await rpc("eth_getBlockByNumber", [`0x${FORK_BLOCK.toString(16)}`, true]);
     if (!forkBlock?.hash) fail("Pinned fork block hash unavailable");
+    const blockTransactions = Array.isArray(forkBlock.transactions) ? forkBlock.transactions : [];
+    const blockGasPrices = blockTransactions
+      .map((tx) => tx.gasPrice)
+      .filter((value) => typeof value === "string" && value.startsWith("0x"))
+      .map((value) => BigInt(value))
+      .sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+    if (blockGasPrices.length === 0 || blockGasPrices.length / Math.max(1, blockTransactions.length) < 0.95) {
+      fail("Pinned block does not expose a sufficiently complete legacy gasPrice sample");
+    }
+    const percentile = (values, p) => values[Math.max(0, Math.ceil(values.length * p) - 1)];
+    const blockMedianGasPrice = percentile(blockGasPrices, 0.50);
+    const blockP90GasPrice = percentile(blockGasPrices, 0.90);
 
     // Fail closed if Venus' protocol-wide flash-loan pause is set in the fork snapshot.
     const pauseWord = await rpc("eth_getStorageAt", [UNITROLLER, "0x39", "latest"]);
@@ -157,8 +169,10 @@ async function main() {
     if (estimate < actualGasUsed) fail("eth_estimateGas was lower than the actual local receipt gasUsed");
 
     const profitRaw = castBigInt(setupAddress, "profitDelta()(uint256)");
-    const gasCostWei = actualGasUsed * effectiveGasPrice;
-    const gasCostUsdtRaw = (gasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
+    const localReceiptGasCostWei = actualGasUsed * effectiveGasPrice;
+    const localReceiptGasCostUsdtRaw = (localReceiptGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
+    const conservativeGasCostWei = estimate * blockP90GasPrice;
+    const gasCostUsdtRaw = (conservativeGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
     const reserveUsdtRaw = (gasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
     const netAfterReserveRaw = profitRaw > reserveUsdtRaw ? profitRaw - reserveUsdtRaw : 0n;
     const receiptBlock = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
@@ -177,12 +191,19 @@ async function main() {
       calldataBytes: (calldata.length - 2) / 2,
       ethEstimateGas: estimate.toString(),
       receiptGasUsed: actualGasUsed.toString(),
-      effectiveGasPriceWei: effectiveGasPrice.toString(),
-      gasPriceSource: "controlled local scenario: 0.05 gwei; not an observed BNB market gas price",
+      localScenarioEffectiveGasPriceWei: effectiveGasPrice.toString(),
+      localScenarioGasPriceWei: GAS_PRICE_WEI.toString(),
+      blockGasPriceSource: "gasPrice fields from transactions included in the exact pinned BNB block",
+      blockTransactionCount: blockTransactions.length,
+      blockGasPriceTransactionCount: blockGasPrices.length,
+      blockMedianGasPriceWei: blockMedianGasPrice.toString(),
+      blockP90GasPriceWei: blockP90GasPrice.toString(),
       bnbToUsdtRawPerBnb: bnbToUsdtQuote.toString(),
       bnbToUsdtQuoteSource: "Pancake V2 getAmountsOut on the pinned local fork snapshot",
       realizedProfitUsdtRaw: profitRaw.toString(),
       gasCostUsdtRaw: gasCostUsdtRaw.toString(),
+      gasCostBasis: "eth_estimateGas multiplied by pinned-block p90 transaction gasPrice",
+      localReceiptGasCostUsdtRaw: localReceiptGasCostUsdtRaw.toString(),
       gasReserve20PercentUsdtRaw: reserveUsdtRaw.toString(),
       netAfterReserveUsdtRaw: netAfterReserveRaw.toString(),
       actionReady: false,
