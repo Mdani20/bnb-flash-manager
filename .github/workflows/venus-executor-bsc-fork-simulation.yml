@@ -12,17 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Require archive RPC secret without printing it
+      - name: Require dedicated archive RPC secret without printing it
         shell: bash
         run: |
           if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
-            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing."
+            echo "BSC_FORK_ARCHIVE_RPC_URL GitHub Actions secret is missing."
             exit 1
           fi
       - name: Simulate historical best candidate on a disposable BNB fork
