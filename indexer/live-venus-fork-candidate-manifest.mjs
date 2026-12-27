@@ -43,8 +43,8 @@ function maybeBigInt(value) {
  * This function does not assert that a candidate is executable or profitable.
  */
 export function buildLiveVenusForkCandidateManifest(report) {
-  if (!report || report.status !== "live_scan_complete") {
-    throw new Error("Live scan report is missing or incomplete");
+  if (!report || !["live_scan_complete", "live_scan_partial"].includes(report.status)) {
+    throw new Error("Live scan report is missing or has an unsupported status");
   }
   if (Number(report.chainId) !== 56) throw new Error("Only BNB Chain reports are supported");
   const evaluatedAtBlock = positiveInteger(report.evaluatedAtBlock, "evaluatedAtBlock");
@@ -130,7 +130,11 @@ export function buildLiveVenusForkCandidateManifest(report) {
   });
 
   return {
-    status: "live_fork_inputs_prepared_not_actionable",
+    status: report.status === "live_scan_complete"
+      ? "live_fork_inputs_prepared_not_actionable"
+      : "partial_live_fork_inputs_prepared_not_actionable",
+    sourceScanStatus: report.status,
+    sourceScanErrors: Number(report.errors || 0),
     chainId: 56,
     evaluatedAtBlock,
     sourceLatestBlock: positiveInteger(report.latestBlock, "latestBlock"),
