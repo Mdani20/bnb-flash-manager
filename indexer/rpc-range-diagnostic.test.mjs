@@ -12,7 +12,8 @@ test("normalizes archive and fallback RPC endpoint lists without duplicates", ()
     "https://archive-a.example",
     "https://archive-b.example",
     "https://public.example",
-    "https://other.example"
+    "https://other.example",
+    "https://rpc-bnb.blockmachine.io"
   ]);
 });
 
