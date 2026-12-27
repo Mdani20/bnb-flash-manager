@@ -14,6 +14,7 @@ import {
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
 import { amountToUsdWad } from "./usd-valuation.mjs";
 import { classifyRpcFailure } from "./rpc-provider-errors.mjs";
+import { withRpcRateLimitRetry } from "./rpc-rate-limit-retry.mjs";
 import { parseCandidateList } from "./candidate-list.mjs";
 
 const NATIVE_MARKETS = {
@@ -32,11 +33,20 @@ const rpcErrors = [];
 const rpcErrorCounts = {};
 let rpcFallbackSuccesses = 0;
 let rpcCallReverts = 0;
+let rpcRateLimitRetries = 0;
 async function rpc(method, params) {
   for (let endpointIndex = 0; endpointIndex < RPC_URLS.length; endpointIndex++) {
     const url = RPC_URLS[endpointIndex];
     try {
-      const result = await jsonRpc(url, method, params);
+      const result = await withRpcRateLimitRetry(
+        () => jsonRpc(url, method, params),
+        {
+          method,
+          maxRetries: 2,
+          baseDelayMs: 750,
+          onRetry: () => { rpcRateLimitRetries++; }
+        }
+      );
       if (method === "eth_call" && (typeof result !== "string" || result === "0x")) {
         const target = params?.[0]?.to || "unknown-target";
         const selector = String(params?.[0]?.data || "").slice(0, 10) || "unknown-selector";
@@ -286,6 +296,7 @@ const summary = {
   rpcFallbackSuccesses,
   rpcEndpointErrors: rpcErrors.length,
   rpcCallReverts,
+  rpcRateLimitRetries,
   rpcErrorCounts,
   inputCandidateCount: report.inputCandidateCount,
   uniqueCandidateCount: report.uniqueCandidateCount,
