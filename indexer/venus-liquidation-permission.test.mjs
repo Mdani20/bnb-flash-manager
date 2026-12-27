@@ -43,7 +43,7 @@ test("reports allowed only for zero exact Venus policy error code", async()=>{
   assert.ok(policyCall);
   assert.equal(policyCall.params[1],blockTag);
   assert.equal(policyCall.params[0].data.slice(policySelector.length),[
-    borrower,debt,collateral,liquidator
+    debt,collateral,liquidator,borrower
   ].map(a=>a.slice(2).toLowerCase().padStart(64,"0")).join("")+word(12345));
 });
 
