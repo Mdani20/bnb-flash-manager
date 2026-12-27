@@ -41,10 +41,12 @@ export function buildPinnedForkManifest(report) {
     reason: null,
   };
 
+  const latestBlock = typeof report?.latestBlock === "string" && /^\\d+$/.test(report.latestBlock)
+    ? Number(report.latestBlock) : report?.latestBlock;
   if (report?.chainId !== 56 || report?.status !== "live_scan_complete" ||
       !Number.isSafeInteger(report?.evaluatedAtBlock) ||
-      !Number.isSafeInteger(report?.latestBlock) ||
-      report.latestBlock < report.evaluatedAtBlock ||
+      !Number.isSafeInteger(latestBlock) ||
+      latestBlock < report.evaluatedAtBlock ||
       report.errors !== 0 || !Array.isArray(report.shortfallCandidates) ||
       !Array.isArray(report.deepCandidateScreens)) {
     base.reason = "live_scan_report_invalid_or_incomplete";
