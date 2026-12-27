@@ -71,6 +71,12 @@ export function buildPinnedForkManifest(report) {
       if (!sameAddress(quote.router, ROUTER)) continue;
       if (quote.feesIncluded !== true || quote.slippageIncluded !== true ||
           !Number.isSafeInteger(quote.slippageBps) || quote.slippageBps < 1 || quote.slippageBps > 500) continue;
+      const permission = item.protocolLiquidatorPermission;
+      if (permission?.status !== "verified" || permission.allowed !== true ||
+          !sameAddress(permission.borrower, borrower) ||
+          !sameAddress(permission.borrowedMarket, pair.borrowedMarket) ||
+          !sameAddress(permission.collateralMarket, pair.collateralMarket) ||
+          permission.blockTag !== blockTag) continue;
       if (item.flashLoanMarketEnabled !== true || item.flashLoanLiquiditySufficient !== true ||
           pair.eligibleForFurtherChecks !== true) continue;
 
