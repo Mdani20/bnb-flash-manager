@@ -3,6 +3,12 @@ name: Venus access and live candidate verification
 
 on:
   workflow_dispatch:
+    inputs:
+      run_fork:
+        description: "Opt in to the bounded, read-only pinned BNB fork simulation after candidate verification"
+        required: true
+        default: false
+        type: boolean
   push:
     branches:
       - "feat/guarded-venus-executor-deploy-script"
@@ -138,7 +144,7 @@ jobs:
 
   fork-best-pinned-candidate:
     needs: verify
-    if: github.event_name == 'push' && needs.verify.result == 'success'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_fork == true)) && needs.verify.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
