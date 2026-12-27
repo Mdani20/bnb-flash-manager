@@ -45,6 +45,8 @@ jobs:
           node --experimental-default-type=module --check indexer/venus-contract-verifier.js
           node --experimental-default-type=module --check indexer/venus-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/venus-market-inspector.js
+          node --experimental-default-type=module --check indexer/live-verify-shortfall-candidates.mjs
+          node --experimental-default-type=module --check indexer/rpc-rate-limit-retry.mjs
           node --experimental-default-type=module --check indexer/venus-runtime-fingerprint.js
           node --experimental-default-type=module --check indexer/live-verify-venus-runtime.mjs
           node --experimental-default-type=module --check indexer/live-verify-venus-flashloan-markets.mjs
