@@ -16,6 +16,7 @@ on:
       - "indexer/pinned-dex-gas-adapters.js"
       - "indexer/discover-historical-candidates.mjs"
       - "indexer/discover-historical-candidates.test.mjs"
+      - "indexer/live-venus-fork-candidate-manifest.mjs"
 
 permissions:
   contents: read
@@ -164,6 +165,11 @@ jobs:
           }
           process.stdout.write(lines.join("\n") + "\n");
           NODE
+      - name: Build block-pinned fail-closed fork candidate manifest
+        run: |
+          node indexer/live-venus-fork-candidate-manifest.mjs \
+            artifacts/venus-candidate-refresh.json \
+            artifacts/live-venus-fork-candidates.json
       - name: Upload read-only candidate report
         if: always()
         uses: actions/upload-artifact@v4
