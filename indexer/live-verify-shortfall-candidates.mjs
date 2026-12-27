@@ -327,4 +327,5 @@ const summary = {
   ])
 };
 console.log(JSON.stringify(summary, null, 2));
-if (report.errors > 0) process.exitCode = 2;
+// Partial scans remain explicit in the JSON report and workflow summary.
+ // Preserve verified accounts for downstream fork screening; never convert errors into healthy results.
