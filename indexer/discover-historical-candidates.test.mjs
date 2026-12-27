@@ -54,3 +54,20 @@ test("rejects invalid chain checkpoints and unsafe limits", () => {
   assert.throws(() => discoverHistoricalCandidates({ chainId: 1, pinnedBlock: 10, markets: {} }), /BNB Chain/);
   assert.throws(() => discoverHistoricalCandidates({ chainId: 56, pinnedBlock: 10, markets: {} }, 26), /between 1 and 25/);
 });
+
+test("keeps top cross-market accounts and deterministically spreads the remaining sample", () => {
+  const addresses = Array.from({ length: 30 }, (_, index) =>
+    "0x" + (index + 1).toString(16).padStart(40, "0"));
+  const report = discoverHistoricalCandidates({
+    chainId: 56,
+    pinnedBlock: 123456,
+    markets: {
+      [M1]: { chunks: [chunk(M1, addresses)] }
+    }
+  }, 5);
+  assert.equal(report.selectionStrategy, "top_40_percent_plus_deterministic_rank_spread");
+  assert.deepEqual(report.selectedCandidates, [
+    addresses[0], addresses[1], addresses[9], addresses[16], addresses[23]
+  ]);
+  assert.equal(new Set(report.selectedCandidates).size, 5);
+});
