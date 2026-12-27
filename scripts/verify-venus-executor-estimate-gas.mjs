@@ -175,6 +175,7 @@ async function main() {
     const gasCostUsdtRaw = (conservativeGasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
     const reserveUsdtRaw = (gasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
     const netAfterReserveRaw = profitRaw > reserveUsdtRaw ? profitRaw - reserveUsdtRaw : 0n;
+    const breakEvenGasPriceWei = profitRaw * WAD / (estimate * bnbToUsdtQuote);
     const receiptBlock = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
 
     const report = {
@@ -199,6 +200,8 @@ async function main() {
       blockMedianGasPriceWei: blockMedianGasPrice.toString(),
       blockP90GasPriceWei: blockP90GasPrice.toString(),
       bnbToUsdtRawPerBnb: bnbToUsdtQuote.toString(),
+      bnbToUsdtQuoteBlock: preparedAtBlock.toString(),
+      breakEvenGasPriceWei: breakEvenGasPriceWei.toString(),
       bnbToUsdtQuoteSource: "Pancake V2 getAmountsOut on the pinned local fork snapshot",
       realizedProfitUsdtRaw: profitRaw.toString(),
       gasCostUsdtRaw: gasCostUsdtRaw.toString(),
