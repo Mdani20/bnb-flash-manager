@@ -37,8 +37,8 @@ function castCall(address, signature) {
 function runForgeScript() {
   const result = spawnSync("forge", [
     "script", "script/PrepareVenusForkGasEstimate.s.sol:PrepareVenusForkGasEstimateScript",
-    "--rpc-url", RPC, "--broadcast", "--unlocked", "--sender", OWNER, "-vvvv",
-  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    "--rpc-url", RPC, "--broadcast", "--unlocked", "--sender", OWNER,
+  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180_000 });
   if (result.status !== 0) {
     process.stderr.write(result.stdout);
     process.stderr.write(result.stderr);
@@ -49,6 +49,7 @@ function runForgeScript() {
 
 async function main() {
   if (!process.env.BSC_ARCHIVE_RPC_URL) fail("BSC_ARCHIVE_RPC_URL is required");
+  process.stdout.write("Starting disposable Anvil fork at the pinned BNB block...\\n");
   const anvil = spawn("anvil", [
     "--fork-url", process.env.BSC_ARCHIVE_RPC_URL,
     "--fork-block-number", FORK_BLOCK.toString(),
@@ -86,7 +87,9 @@ async function main() {
     const pauseWord = await rpc("eth_getStorageAt", [UNITROLLER, "0x39", "latest"]);
     if ((BigInt(pauseWord) & 0xffn) !== 0n) fail("Venus flash loans are paused at the pinned fork block");
 
-    runForgeScript();
+    process.stdout.write("Deploying local-only Executor gas-estimate harness...\\n");
+    const forgeOutput = runForgeScript();
+    process.stdout.write("Local harness deployment script completed.\\n");
     const broadcastFile = "broadcast/PrepareVenusForkGasEstimate.s.sol/56/run-latest.json";
     const broadcast = JSON.parse(await readFile(broadcastFile, "utf8"));
     const transactions = broadcast.transactions ?? [];
@@ -125,9 +128,11 @@ async function main() {
       value: "0x0",
       gasPrice: `0x${GAS_PRICE_WEI.toString(16)}`,
     };
+    process.stdout.write("Calling eth_estimateGas with exact from/to/calldata on localhost...\\n");
     const estimate = BigInt(await rpc("eth_estimateGas", [transaction, "latest"]));
     if (estimate <= 21_000n) fail("eth_estimateGas returned an implausibly low limit");
 
+    process.stdout.write(`eth_estimateGas returned ${estimate.toString()} units; validating with a local-only transaction receipt...\\n`);
     const txHash = await rpc("eth_sendTransaction", [{
       ...transaction,
       gas: `0x${(estimate + estimate / 5n).toString(16)}`,
