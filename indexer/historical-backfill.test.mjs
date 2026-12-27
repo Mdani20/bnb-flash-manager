@@ -122,9 +122,12 @@ test("HTTP 413 payload-size responses trigger adaptive range splitting", async (
   assert.deepEqual(calls, [[2, 5], [2, 3], [4, 5]]);
 });
 
-test("HTTP 413 for a single block remains a hard error", async () => {
+test("HTTP 413 remains a hard error after range and topic splitting are exhausted", async () => {
   await assert.rejects(
-    () => scanMarketRange(async () => { throw new Error("RPC HTTP 413"); }, market, 2, 2),
+    () => scanMarketRange(async (_method, params) => {
+      if (params[0].topics[0].length === 1) throw new Error("RPC HTTP 413");
+      return [];
+    }, market, 2, 2),
     /HTTP 413/
   );
 });
