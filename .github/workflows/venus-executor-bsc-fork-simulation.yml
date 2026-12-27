@@ -2,23 +2,10 @@ name: Venus executor BNB fork simulation
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "contracts/VenusCoreFlashExecutor.sol"
-      - "test/VenusCoreFlashExecutorFork.t.sol"
-      - "script/PrepareVenusForkGasEstimate.s.sol"
-      - "scripts/verify-venus-executor-estimate-gas.mjs"
-      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
-  push:
-    branches:
-      - "feature/venus-bsc-fork-simulation"
-      - "feat/guarded-venus-executor-deploy-script"
-    paths:
-      - "contracts/VenusCoreFlashExecutor.sol"
-      - "test/VenusCoreFlashExecutorFork.t.sol"
-      - "script/PrepareVenusForkGasEstimate.s.sol"
-      - "scripts/verify-venus-executor-estimate-gas.mjs"
-      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
+
+concurrency:
+  group: venus-executor-bnb-fork-manual
+  cancel-in-progress: false
 
 jobs:
   pinned-bnb-fork:
