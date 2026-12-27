@@ -13,7 +13,9 @@ export function normalizeRpcEndpoints(env = {}) {
     env.BSC_ARCHIVE_RPC_URL,
     env.BSC_ARCHIVE_RPC_URLS,
     env.PUBLICNODE_BSC_RPC_URL,
-    env.BSC_RPC_URLS
+    env.BSC_RPC_URLS,
+    // Public BNB archive candidate; accept it only if the pinned historical probe succeeds.
+    "https://rpc-bnb.blockmachine.io"
   ];
   const seen = new Set();
   const endpoints = [];
