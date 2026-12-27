@@ -135,10 +135,40 @@ async function main() {
     const authSlot = castCall(setupAddress, "authorizationSlot()(bytes32)");
     const preparedAtBlock = castBigInt(setupAddress, "preparedAtBlock()(uint256)");
     const bnbToUsdtQuote = castBigInt(setupAddress, "bnbToUsdtQuote()(uint256)");
+    const repayAmount = castBigInt(setupAddress, "repayAmount()(uint256)");
+    const quotedCollateralOutput = castBigInt(setupAddress, "quotedCollateralOutput()(uint256)");
+    const grossProfitable = castCall(setupAddress, "grossProfitable()(bool)") === "true";
+    const grossProfitRaw = castBigInt(setupAddress, "grossProfitRaw()(uint256)");
     if (!/^0x[0-9a-fA-F]{40}$/.test(executor)) fail("Invalid Executor address from local setup");
     if (!/^0x[0-9a-fA-F]+$/.test(calldata) || calldata.length < 10) fail("Invalid exact Executor calldata");
     if (!/^0x[0-9a-fA-F]{64}$/.test(authSlot)) fail("Invalid Venus authorization storage slot");
     if (bnbToUsdtQuote <= 0n) fail("Pinned BNB/USDT conversion quote is unavailable");
+    if (!grossProfitable) {
+      const report = {
+        status: "candidate_not_gross_profitable",
+        candidate,
+        network: "BNB Chain fork, chainId 56",
+        forkBaseBlock: forkBlockNumber.toString(),
+        forkBaseBlockHash: forkBlock.hash,
+        setupPreparedAtBlock: preparedAtBlock.toString(),
+        borrower: "0xf37a8fad82771ee2c27b698163646cb99e228ca9",
+        debtAsset: "USDT",
+        collateralAsset: useXvs ? "XVS" : "BUSD",
+        repayAmountUsdtRaw: repayAmount.toString(),
+        quotedCollateralOutputUsdtRaw: quotedCollateralOutput.toString(),
+        grossDeficitUsdtRaw: grossProfitRaw.toString(),
+        gasEstimate: null,
+        gasCost: null,
+        netProfit: null,
+        actionReady: false,
+        actionReadyReason: "DEX liquidation output is below the flash-loan repayment before gas and fees; no valid successful Executor transaction exists to estimate.",
+        localOnly: true
+      };
+      await mkdir("artifacts", { recursive: true });
+      await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\\n");
+      process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+      return;
+    }
 
     // The only storage override is on the disposable localhost Anvil fork.
     await rpc("anvil_setStorageAt", [UNITROLLER, authSlot, `0x${"0".repeat(63)}1`]);
