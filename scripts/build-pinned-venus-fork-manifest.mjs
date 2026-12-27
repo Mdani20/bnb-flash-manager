@@ -41,9 +41,7 @@ export function buildPinnedForkManifest(report) {
     reason: null,
   };
 
-  const latestBlock = typeof report?.latestBlock === "string" && /^[0-9]+$/.test(report.latestBlock)
-    ? Number(report.latestBlock) : report?.latestBlock;
-    ? Number(report.latestBlock) : report?.latestBlock;
+  const latestBlock = typeof report?.latestBlock === "string" && /^[0-9]+$/.test(report.latestBlock) ? Number(report.latestBlock) : report?.latestBlock;
   if (report?.chainId !== 56 || report?.status !== "live_scan_complete" ||
       !Number.isSafeInteger(report?.evaluatedAtBlock) ||
       !Number.isSafeInteger(latestBlock) ||
