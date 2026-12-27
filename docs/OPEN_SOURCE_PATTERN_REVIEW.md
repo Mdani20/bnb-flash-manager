@@ -100,3 +100,46 @@ This was a bounded source/README/license review, not a full independent audit or
 ### Review boundary
 
 This is a source/metadata review, not an audit or an endorsement of profitability. No external code was copied. No changes were made to production services, Preview, D1, secrets, contracts or on-chain state. Any implementation derived from these patterns must remain on the existing Draft branch/PR and pass unit, replay, RPC-failure and pinned-fork tests before being considered complete.
+
+
+
+## 2026-12-27 follow-up review: stratified borrower discovery and precheck backoff
+
+### Source C — `cobibean/aave-liquidator-bot`
+
+- Repository: https://github.com/cobibean/aave-liquidator-bot
+- License: MIT (repository LICENSE inspected; package.json's `ISC` metadata conflicts with the LICENSE file, so the repository LICENSE is the relevant declared grant and the metadata inconsistency should be noted).
+- Repository evidence at review: public, 4 stars / 2 forks, not archived, last pushed 2026-06-09; README and recent commit history inspected. It is an experimental Aave V3 bot, not an audited or production-proven Venus implementation. Its SECURITY.md explicitly says not to use real funds.
+- Files inspected: `scripts/deepBackfillBorrowers.js`, `src/borrowerStore.js`, `scripts/lossAttribution.js`, and `scripts/liquidationPreflight.js`, plus README, package metadata, LICENSE and recent commits.
+
+### Positive engineering patterns
+
+1. **Tiered borrower monitoring:** a persisted borrower universe is separated into hot, near, watchlist, active-debt/warm and full cold-sweep tiers. Cheap hot/near checks run frequently; the wider active-debt set is swept less often; periodic cold reconciliation rebuilds the active-debt set to catch state changes missed by incremental Borrow-event discovery.
+2. **Backfill provenance and resumability:** checkpoint metadata records chain, floor block, source, version and last contiguous completed block. Writes use temporary files followed by rename; a failed range is recorded without advancing the contiguous cursor. The implementation retries briefly and recursively bisects oversized event ranges.
+3. **Avoiding repeated structurally impossible prechecks:** the 2026-06-06 commit introduces distinct structural vs transient precheck-failure classes and long cooldowns for stable failures, while allowing a structural candidate to be re-armed when a fresh health sweep crosses the relevant protocol threshold. The commit reports reduced repeated precheck calls on one live Aave deployment; this is project-authored evidence, not an independent benchmark.
+4. **Loss attribution before optimizing latency:** the diagnostic attempts to separate missed discovery, tiering gaps and hot-tier races, so optimization is directed at the measured bottleneck rather than assuming faster transaction submission is always the answer.
+5. **Precheck/send parity:** README and commit history describe aligning static precheck conditions with the actual send path, including the same dynamic profit floor. This is a useful regression target, not proof that the external bot's execution is safe.
+
+### Limitations and rejection criteria
+
+- Aave health-factor and close-factor rules are not Venus policy. No Aave threshold, dust rule, debt-size floor, or repayment heuristic is portable without exact Venus same-block validation.
+- README explicitly discloses a V2/V3 router configuration mismatch on several chains that can cause swaps to revert. This is a material execution defect; do not adopt its router configuration or contract path.
+- The loss-attribution script labels debt amounts using a fixed 6-decimal assumption and uses current tier files to explain past liquidations; its own comments acknowledge that post-event tier state is only approximate. It is diagnostic inspiration only, not a trusted measurement without pre-event snapshots and per-market decimals.
+- Its backfill is sequential and uses ethers queryFilter; BNB Flash Manager already has a bounded, checkpointed multi-market scheduler, adaptive topic/range splitting, measured provider selection and stronger block-pinned evidence. Do not replace or duplicate that machinery.
+- Its preflight path requires a private key and tests Aave-specific calls; do not use it as a read-only Venus verification template.
+- Small community footprint, no independent audit, experimental warning and disclosed router defect mean no external performance or profitability claims are accepted.
+
+### Adoption decision for BNB Flash Manager
+
+| Pattern | Decision | Acceptance evidence before implementation |
+|---|---|---|
+| Hot/near/watch/active-debt/cold tier separation | Already directionally represented by the project's watcher/coordinator; compare current tier cadence and persistence before changing anything | Replay tests proving no borrower is lost across tier transitions; periodic cold reconciliation; bounded batch/RPC metrics |
+| Structural vs transient precheck cooldown | Candidate for targeted read-only scanner efficiency work; do not add a blanket cooldown | Classify only deterministic same-block failures; transient RPC/reorg/state errors must retry under bounded backoff; fresh pinned state must re-arm candidates; tests for threshold crossing and stale state |
+| Failure/loss attribution | Candidate for observability, but only with pinned pre-event tier snapshots and market-specific decimals | Reconcile liquidation events, block-pinned pre-event membership, token decimals and complete scan coverage; report unknown when evidence is missing |
+| Atomic checkpoint with provenance | Already present in the project's historical indexer; retain its stronger checkpoint/manifest semantics | Verify restart, failed-range non-advancement, source/version/floor mismatch and atomic grouped commit |
+| Aave liquidation thresholds, router setup or execution code | Reject | Venus Core permission, close factor, route, flash configuration and Executor rules remain authoritative |
+
+### Result
+
+**No source code copied and no implementation change justified by this review alone.** The most promising narrowly scoped follow-up is to audit the existing Venus scanner's handling of repeated deterministic precheck failures and determine whether it is wasting RPC calls. Only if logs demonstrate repeated structurally identical failures should a Venus-specific, block-aware cooldown be proposed. It must never suppress transient RPC failures or delay a newly valid opportunity. The existing watcher tier architecture and checkpointed Backfill remain the baseline.
+
