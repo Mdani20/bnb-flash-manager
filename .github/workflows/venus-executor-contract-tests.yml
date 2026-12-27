@@ -30,4 +30,4 @@ jobs:
       - name: Compile contracts and deployment scripts
         run: forge build
       - name: Run mock-based executor tests
-        run: forge test --no-match-path 'test/(VenusCoreFlashExecutorFork|VenusCoreFlashExecutorGenericFork)\\.t\\.sol' -vvv
+        run: forge test --no-match-path 'test/(VenusCoreFlashExecutorFork|VenusCoreFlashExecutorGenericFork)\.t\.sol' -vvv
