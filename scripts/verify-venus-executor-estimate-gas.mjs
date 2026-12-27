@@ -1,0 +1,196 @@
+import { spawn, spawnSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+
+const RPC = "http://127.0.0.1:8545";
+const FORK_BLOCK = 141740926n;
+const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
+const OPERATOR = "0x000000000000000000000000000000000000b0b0";
+const OWNER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+const GAS_PRICE_WEI = 50_000_000n; // Controlled comparison scenario only; not a claimed market quote.
+const WAD = 10n ** 18n;
+const ARTIFACT_PATH = "artifacts/venus-executor-estimate-gas.json";
+
+function fail(message) { throw new Error(message); }
+
+async function rpc(method, params = []) {
+  const response = await fetch(RPC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  if (!response.ok) fail(`${method} HTTP ${response.status}`);
+  const payload = await response.json();
+  if (payload.error) fail(`${method}: ${payload.error.message}`);
+  return payload.result;
+}
+
+function castCall(address, signature) {
+  const result = spawnSync("cast", ["call", address, signature, "--rpc-url", RPC], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.status !== 0) fail(`cast call failed for ${signature}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function runForgeScript() {
+  const result = spawnSync("forge", [
+    "script", "script/PrepareVenusForkGasEstimate.s.sol:PrepareVenusForkGasEstimateScript",
+    "--rpc-url", RPC, "--broadcast", "--unlocked", "--sender", OWNER, "-vvvv",
+  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (result.status !== 0) {
+    process.stderr.write(result.stdout);
+    process.stderr.write(result.stderr);
+    fail("Local Anvil setup deployment failed");
+  }
+  return result.stdout + "\n" + result.stderr;
+}
+
+async function main() {
+  if (!process.env.BSC_ARCHIVE_RPC_URL) fail("BSC_ARCHIVE_RPC_URL is required");
+  const anvil = spawn("anvil", [
+    "--fork-url", process.env.BSC_ARCHIVE_RPC_URL,
+    "--fork-block-number", FORK_BLOCK.toString(),
+    "--chain-id", "56",
+    "--host", "127.0.0.1",
+    "--port", "8545",
+    "--gas-price", GAS_PRICE_WEI.toString(),
+    "--silent",
+  ], { stdio: "ignore" });
+
+  try {
+    let ready = false;
+    for (let i = 0; i < 90; i++) {
+      if (anvil.exitCode !== null) fail("Anvil exited before becoming ready");
+      try {
+        const chainId = BigInt(await rpc("eth_chainId"));
+        const blockNumber = BigInt(await rpc("eth_blockNumber"));
+        if (chainId !== 56n || blockNumber !== FORK_BLOCK) {
+          fail(`Unexpected local fork identity: chainId=${chainId}, block=${blockNumber}`);
+        }
+        ready = true;
+        break;
+      } catch (error) {
+        if (String(error).includes("Unexpected local fork identity")) throw error;
+        await delay(1000);
+      }
+    }
+    if (!ready) fail("Anvil did not become ready at the requested pinned block");
+
+    const forkBlock = await rpc("eth_getBlockByNumber", [`0x${FORK_BLOCK.toString(16)}`, false]);
+    if (!forkBlock?.hash) fail("Pinned fork block hash unavailable");
+
+    // Fail closed if Venus' protocol-wide flash-loan pause is set in the fork snapshot.
+    const pauseWord = await rpc("eth_getStorageAt", [UNITROLLER, "0x39", "latest"]);
+    if ((BigInt(pauseWord) & 0xffn) !== 0n) fail("Venus flash loans are paused at the pinned fork block");
+
+    runForgeScript();
+    const broadcastFile = "broadcast/PrepareVenusForkGasEstimate.s.sol/56/run-latest.json";
+    const broadcast = JSON.parse(await readFile(broadcastFile, "utf8"));
+    const transactions = broadcast.transactions ?? [];
+    const setupTx = transactions.find((tx) =>
+      tx.transactionType === "CREATE" &&
+      (tx.contractName === "VenusForkGasEstimateSetup" || tx.contractAddress)
+    );
+    const setupAddress = setupTx?.contractAddress;
+    if (!setupAddress || !(await rpc("eth_getCode", [setupAddress, "latest"])).startsWith("0x") ||
+        (await rpc("eth_getCode", [setupAddress, "latest"])) === "0x") {
+      fail("Could not verify the local gas-estimate setup contract deployment");
+    }
+
+    const executor = castCall(setupAddress, "executorAddress()(address)");
+    const calldata = castCall(setupAddress, "transactionCalldata()(bytes)");
+    const authSlot = castCall(setupAddress, "authorizationSlot()(bytes32)");
+    const preparedAtBlock = BigInt(castCall(setupAddress, "preparedAtBlock()(uint256)"));
+    const bnbToUsdtQuote = BigInt(castCall(setupAddress, "bnbToUsdtQuote()(uint256)"));
+    if (!/^0x[0-9a-fA-F]{40}$/.test(executor)) fail("Invalid Executor address from local setup");
+    if (!/^0x[0-9a-fA-F]+$/.test(calldata) || calldata.length < 10) fail("Invalid exact Executor calldata");
+    if (!/^0x[0-9a-fA-F]{64}$/.test(authSlot)) fail("Invalid Venus authorization storage slot");
+    if (bnbToUsdtQuote <= 0n) fail("Pinned BNB/USDT conversion quote is unavailable");
+
+    // The only storage override is on the disposable localhost Anvil fork.
+    await rpc("anvil_setStorageAt", [UNITROLLER, authSlot, `0x${"0".repeat(63)}1`]);
+    const storedAuthorization = await rpc("eth_getStorageAt", [UNITROLLER, authSlot, "latest"]);
+    if (BigInt(storedAuthorization) !== 1n) fail("Local-only Venus flash-loan authorization override did not stick");
+
+    await rpc("anvil_setBalance", [OPERATOR, "0x3635c9adc5dea00000"]); // 1,000 BNB on local Anvil only.
+    await rpc("anvil_impersonateAccount", [OPERATOR]);
+
+    const transaction = {
+      from: OPERATOR,
+      to: executor,
+      data: calldata,
+      value: "0x0",
+      gasPrice: `0x${GAS_PRICE_WEI.toString(16)}`,
+    };
+    const estimate = BigInt(await rpc("eth_estimateGas", [transaction, "latest"]));
+    if (estimate <= 21_000n) fail("eth_estimateGas returned an implausibly low limit");
+
+    const txHash = await rpc("eth_sendTransaction", [{
+      ...transaction,
+      gas: `0x${(estimate + estimate / 5n).toString(16)}`,
+    }]);
+
+    let receipt = null;
+    for (let i = 0; i < 60; i++) {
+      receipt = await rpc("eth_getTransactionReceipt", [txHash]);
+      if (receipt) break;
+      await delay(500);
+    }
+    if (!receipt) fail("Local Anvil execution receipt was not produced");
+    if (BigInt(receipt.status) !== 1n) fail("Exact Executor transaction reverted on local Anvil");
+
+    const actualGasUsed = BigInt(receipt.gasUsed);
+    const effectiveGasPrice = BigInt(receipt.effectiveGasPrice ?? transaction.gasPrice);
+    if (estimate < actualGasUsed) fail("eth_estimateGas was lower than the actual local receipt gasUsed");
+
+    const profitRaw = BigInt(castCall(setupAddress, "profitDelta()(uint256)"));
+    const gasCostWei = actualGasUsed * effectiveGasPrice;
+    const gasCostUsdtRaw = (gasCostWei * bnbToUsdtQuote + WAD - 1n) / WAD;
+    const reserveUsdtRaw = (gasCostUsdtRaw * 12_000n + 9_999n) / 10_000n;
+    const netAfterReserveRaw = profitRaw > reserveUsdtRaw ? profitRaw - reserveUsdtRaw : 0n;
+    const receiptBlock = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
+
+    const report = {
+      status: "local_fork_measurement_complete",
+      network: "BNB Chain fork, chainId 56",
+      forkBaseBlock: FORK_BLOCK.toString(),
+      forkBaseBlockHash: forkBlock.hash,
+      setupPreparedAtBlock: preparedAtBlock.toString(),
+      executionReceiptBlock: BigInt(receipt.blockNumber).toString(),
+      executionReceiptBlockHash: receiptBlock.hash,
+      from: OPERATOR,
+      to: executor,
+      calldataHash: null,
+      calldataBytes: (calldata.length - 2) / 2,
+      ethEstimateGas: estimate.toString(),
+      receiptGasUsed: actualGasUsed.toString(),
+      effectiveGasPriceWei: effectiveGasPrice.toString(),
+      gasPriceSource: "controlled local scenario: 0.05 gwei; not an observed BNB market gas price",
+      bnbToUsdtRawPerBnb: bnbToUsdtQuote.toString(),
+      bnbToUsdtQuoteSource: "Pancake V2 getAmountsOut on the pinned local fork snapshot",
+      realizedProfitUsdtRaw: profitRaw.toString(),
+      gasCostUsdtRaw: gasCostUsdtRaw.toString(),
+      gasReserve20PercentUsdtRaw: reserveUsdtRaw.toString(),
+      netAfterReserveUsdtRaw: netAfterReserveRaw.toString(),
+      actionReady: false,
+      actionReadyReason: "Gas price is a controlled scenario, not a verified live market quote; this local impersonated fork run does not establish mainnet authorization.",
+      transactionHash: txHash,
+      localOnly: true,
+    };
+    const { createHash } = await import("node:crypto");
+    report.calldataHash = "0x" + createHash("sha256").update(Buffer.from(calldata.slice(2), "hex")).digest("hex");
+    await mkdir("artifacts", { recursive: true });
+    await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\n");
+    process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+  } finally {
+    try { await rpc("anvil_stopImpersonatingAccount", [OPERATOR]); } catch {}
+    anvil.kill("SIGTERM");
+  }
+}
+
+main().catch((error) => {
+  process.stderr.write(String(error?.stack ?? error) + "\n");
+  process.exitCode = 1;
+});
