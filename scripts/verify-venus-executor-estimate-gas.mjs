@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { inspectPinnedHarnessCompatibility } from "./venus-fork-candidate-support.mjs";
 
 const RPC = "http://127.0.0.1:8545";
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -79,23 +80,30 @@ async function main() {
         !["live_fork_inputs_prepared_not_actionable", "partial_live_fork_inputs_prepared_not_actionable"].includes(manifest.status)) {
       fail("Live fork manifest is unsupported or does not remain explicitly non-actionable");
     }
-    const supported = (manifest.candidates ?? []).find((item) =>
-      item.borrower?.toLowerCase() === "0xf37a8fad82771ee2c27b698163646cb99e228ca9" &&
-      item.debtMarket?.toLowerCase() === "0xfd5840cd36d94d7229439859c0112a4185bc0255" &&
-      item.debtUnderlying?.toLowerCase() === "0x55d398326f99059ff775485246999027b3197955" &&
-      item.collateralMarket?.toLowerCase() === "0x95c78222b3d6e262426483d42cfa53685a67ab9d" &&
-      item.collateralUnderlying?.toLowerCase() === "0xe9e7cea3dedca5984780bafc599bd69add087d56" &&
-      Array.isArray(item.swapPath) && item.swapPath.length === 2 &&
-      item.swapPath[0]?.toLowerCase() === "0xe9e7cea3dedca5984780bafc599bd69add087d56" &&
-      item.swapPath[1]?.toLowerCase() === "0x55d398326f99059ff775485246999027b3197955"
-    );
+    const candidateCompatibility = (manifest.candidates ?? []).map((item) => ({
+      candidate: item,
+      compatibility: inspectPinnedHarnessCompatibility(item),
+    }));
+    const supported = candidateCompatibility.find((item) => item.compatibility.supported)?.candidate;
+    const unsupportedCandidates = candidateCompatibility
+      .filter((item) => !item.compatibility.supported)
+      .map((item) => ({
+        borrower: item.candidate.borrower ?? null,
+        debtMarket: item.candidate.debtMarket ?? null,
+        debtUnderlying: item.candidate.debtUnderlying ?? null,
+        collateralMarket: item.candidate.collateralMarket ?? null,
+        collateralUnderlying: item.candidate.collateralUnderlying ?? null,
+        swapPath: item.candidate.swapPath ?? null,
+        reasons: item.compatibility.reasons,
+      }));
     if (!supported) {
       await mkdir("artifacts", { recursive: true });
       const report = {
         status: "no_supported_live_candidate",
         sourceScanBlock: manifest.evaluatedAtBlock ?? null,
         sourceCandidateCount: manifest.candidateCount ?? 0,
-        supportedScope: "USDT debt / BUSD collateral / pinned borrower only; Venus policy is checked directly on the fork",
+        supportedScope: "Legacy pinned USDT debt / BUSD collateral / pinned borrower / direct two-token path only",
+        unsupportedCandidates,
         actionReady: false,
         localOnly: true,
       };
