@@ -110,6 +110,7 @@ jobs:
             "- Unique accounts: " + report.uniqueCandidateCount,
             "- Scanned: " + report.scanned,
             "- Scan errors: " + report.errors,
+            "- Scan status: " + report.status,
             "- Shortfall accounts at this block: " + report.shortfallAccounts,
             "- Oracle-reconciled shortfalls: " + report.reconciledShortfallAccounts,
             "- Deep screens: " + report.deepCandidateScreens.length,
