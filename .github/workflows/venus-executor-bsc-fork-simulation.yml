@@ -16,6 +16,8 @@ on:
     paths:
       - "contracts/VenusCoreFlashExecutor.sol"
       - "test/VenusCoreFlashExecutorFork.t.sol"
+      - "script/PrepareVenusForkGasEstimate.s.sol"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
       - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
 
 jobs:
