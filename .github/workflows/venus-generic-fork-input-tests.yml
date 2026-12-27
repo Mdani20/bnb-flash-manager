@@ -30,5 +30,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Compile the manifest-driven generic fork harness without contacting an RPC
+        run: forge build
       - name: Run generic pinned-manifest validation tests
         run: node --test scripts/venus-fork-candidate-manifest.test.mjs
