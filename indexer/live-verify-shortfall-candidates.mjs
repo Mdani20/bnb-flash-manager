@@ -189,8 +189,17 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           blockTag
         });
         // Forced-liquidation flags are not equivalent to liquidateBorrowAllowed.
-        // Query the exact Venus policy only when the intended caller is configured.
-        const liquidationPermission = executorAddressConfigured
+        // Probe the known Venus Liquidator caller separately from the project executor.
+        const protocolLiquidatorPermission = await verifyCoreLiquidationPermission({
+          rpc,
+          borrower: lead.account,
+          borrowedMarket: debtMarket,
+          collateralMarket,
+          liquidator: VENUS_LIQUIDATOR_ADDRESSES.liquidator,
+          repayAmountRaw: pair.executableRepayRaw,
+          blockTag
+        });
+        const executorLiquidationPermission = executorAddressConfigured
           ? await verifyCoreLiquidationPermission({
               rpc,
               borrower: lead.account,
@@ -203,7 +212,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           : {
               status: "not_configured",
               allowed: null,
-              reason: "EXECUTOR_ADDRESS is not configured; no caller-specific liquidation policy result can be claimed."
+              reason: "EXECUTOR_ADDRESS is not configured; project-executor caller permission remains unverified."
             };
         const seizedUnderlyingRaw =
           BigInt(pair.liquidatorSeizeTokensRaw) * BigInt(collateral.exchangeRateMantissa) / WAD;
@@ -243,7 +252,8 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           quote,
           quoteErrors,
           borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
-          liquidationPermission,
+          protocolLiquidatorPermission,
+          executorLiquidationPermission,
           flashLoanMarketEnabled: flashEnabled,
           flashLoanFeeMantissa: fee ?? null,
           flashLoanCashRaw: flashCash ?? null,
