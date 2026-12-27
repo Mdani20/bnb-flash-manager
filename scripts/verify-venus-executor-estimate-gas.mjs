@@ -179,8 +179,9 @@ async function main() {
       transactionHash: txHash,
       localOnly: true,
     };
-    const { createHash } = await import("node:crypto");
-    report.calldataHash = "0x" + createHash("sha256").update(Buffer.from(calldata.slice(2), "hex")).digest("hex");
+    const calldataHashResult = spawnSync("cast", ["keccak", calldata], { encoding: "utf8" });
+    if (calldataHashResult.status !== 0) fail("Could not compute Keccak hash for exact calldata");
+    report.calldataHash = calldataHashResult.stdout.trim();
     await mkdir("artifacts", { recursive: true });
     await writeFile(ARTIFACT_PATH, JSON.stringify(report, null, 2) + "\n");
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
