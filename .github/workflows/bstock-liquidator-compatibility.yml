@@ -12,6 +12,8 @@ on:
       - "indexer/bstock-liquidator-verifier.test.mjs"
       - "indexer/live-verify-bstock-liquidator.mjs"
       - "indexer/live-verify-shortfall-candidates.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.test.mjs"
       - "indexer/scan-candidate-health.mjs"
       - "indexer/liquidation-engine.js"
   pull_request:
@@ -20,6 +22,8 @@ on:
       - "indexer/bstock-liquidator-verifier.test.mjs"
       - "indexer/live-verify-bstock-liquidator.mjs"
       - "indexer/live-verify-shortfall-candidates.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.test.mjs"
       - "indexer/scan-candidate-health.mjs"
       - "indexer/liquidation-engine.js"
       - ".github/workflows/bstock-liquidator-compatibility.yml"
@@ -82,8 +86,9 @@ jobs:
         run: |
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
+          node --experimental-default-type=module --check scripts/build-pinned-venus-fork-manifest.mjs
       - name: Unit tests
-        run: node --experimental-default-type=module --test indexer/bstock-liquidator-verifier.test.mjs indexer/usd-valuation.test.mjs
+        run: node --experimental-default-type=module --test indexer/bstock-liquidator-verifier.test.mjs indexer/usd-valuation.test.mjs scripts/build-pinned-venus-fork-manifest.test.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs | tee bstock-liquidator-report.json
 
@@ -108,3 +113,68 @@ jobs:
             bstock-liquidator-report.json
           if-no-files-found: ignore
           retention-days: 7
+
+  fork-best-pinned-candidate:
+    needs: verify
+    if: github.event_name == 'push' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      VENUS_GAS_CANDIDATE: live-busd
+      VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the candidate report from this exact read-only scan
+        uses: actions/download-artifact@v4
+        with:
+          name: live-venus-candidate-report
+          path: artifacts
+      - name: Build a block-pinned, exact-harness fork manifest
+        run: |
+          node scripts/build-pinned-venus-fork-manifest.mjs \
+            artifacts/live-candidate-report.json \
+            artifacts/live-venus-fork-candidates.json
+      - name: Detect whether an exact pinned candidate exists
+        id: candidate
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/live-venus-fork-candidates.json", "utf8"));
+          const ready = manifest.chainId === 56 && manifest.candidateCount === 1 &&
+            manifest.actionReady === false && manifest.localOnly === true;
+          appendFileSync(process.env.GITHUB_OUTPUT, "has_candidate=" + String(ready) + "\\n");
+          console.log(JSON.stringify({
+            status: manifest.status,
+            sourceScanBlock: manifest.sourceScanBlock,
+            candidateCount: manifest.candidateCount,
+            actionReady: false,
+            localOnly: true
+          }));
+          NODE
+      - name: Require archive RPC secret without printing it
+        if: steps.candidate.outputs.has_candidate == 'true'
+        run: |
+          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
+            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing; fork simulation is blocked."
+            exit 1
+          fi
+      - name: Simulate the selected candidate on a disposable pinned BNB fork
+        if: steps.candidate.outputs.has_candidate == 'true'
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload pinned-candidate fork report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-best-pinned-candidate-fork
+          path: |
+            artifacts/live-venus-fork-candidates.json
+            artifacts/venus-executor-estimate-gas-live-busd.json
+          if-no-files-found: warn
+          retention-days: 14
