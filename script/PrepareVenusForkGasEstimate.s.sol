@@ -46,6 +46,9 @@ contract VenusForkGasEstimateSetup {
     uint256 public preparedAtBlock;
     uint256 public repayAmount;
     uint256 public amountOutMin;
+    uint256 public quotedCollateralOutput;
+    uint256 public grossProfitRaw;
+    bool public grossProfitable;
     uint256 public bnbToUsdtQuote;
     uint256 public profitBaseline;
 
@@ -119,8 +122,11 @@ contract VenusForkGasEstimateSetup {
         }
         uint256[] memory liquidationQuote =
             IV2QuoteGasScript(ROUTER).getAmountsOut(collateralUnderlying, liquidationPath);
-        require(liquidationQuote.length == 2 && liquidationQuote[1] > repayAmount, "not gross profitable");
-        amountOutMin = liquidationQuote[1] * 9_900 / 10_000;
+        require(liquidationQuote.length == liquidationPath.length, "invalid liquidation quote");
+        quotedCollateralOutput = liquidationQuote[liquidationQuote.length - 1];
+        grossProfitable = quotedCollateralOutput > repayAmount;
+        grossProfitRaw = grossProfitable ? quotedCollateralOutput - repayAmount : repayAmount - quotedCollateralOutput;
+        amountOutMin = quotedCollateralOutput * 9_900 / 10_000;
 
         address[] memory gasPath = new address[](2);
         gasPath[0] = WBNB;
