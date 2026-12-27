@@ -24,10 +24,18 @@ function asBigInt(value, label) {
 }
 
 function blockTagToNumber(value) {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) {
-    throw new Error("Invalid pair blockTag");
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) return null;
+  const number = Number(BigInt(value));
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+function maybeBigInt(value) {
+  try {
+    const parsed = BigInt(value);
+    return parsed >= 0n ? parsed : null;
+  } catch {
+    return null;
   }
-  return positiveInteger(Number(BigInt(value)), "pair blockTag");
 }
 
 /**
@@ -63,7 +71,8 @@ export function buildLiveVenusForkCandidateManifest(report) {
       if (!isAddress(check?.collateralMarket) || !isAddress(check?.collateralUnderlying)) reasons.push("invalid_collateral_market_or_token");
       if (pair?.borrowedMarket?.toLowerCase() !== check?.debtMarket?.toLowerCase()) reasons.push("debt_market_mismatch");
       if (pair?.collateralMarket?.toLowerCase() !== check?.collateralMarket?.toLowerCase()) reasons.push("collateral_market_mismatch");
-      if (asBigInt(pair?.executableRepayRaw, "executableRepayRaw") <= 0n) reasons.push("repay_amount_not_positive");
+      const repayAmount = maybeBigInt(pair?.executableRepayRaw);
+      if (repayAmount === null || repayAmount <= 0n) reasons.push("repay_amount_not_positive");
       if (!check?.flashLoanMarketEnabled || !check?.flashLoanLiquiditySufficient) reasons.push("flash_loan_not_available");
       if (check?.quoteErrors?.length) reasons.push("quote_errors_present");
       if (quote?.status !== "verified") reasons.push("dex_quote_not_verified");
@@ -71,10 +80,15 @@ export function buildLiveVenusForkCandidateManifest(report) {
       if (!Array.isArray(quote?.path) || quote.path.length < 2 || quote.path.some((address) => !isAddress(address))) reasons.push("invalid_swap_path");
       if (quote?.tokenIn?.toLowerCase() !== check?.collateralUnderlying?.toLowerCase()) reasons.push("quote_input_token_mismatch");
       if (quote?.tokenOut?.toLowerCase() !== check?.debtUnderlying?.toLowerCase()) reasons.push("quote_output_token_mismatch");
-      if (asBigInt(quote?.amountInRaw, "quote amountIn") !== asBigInt(check?.seizedUnderlyingRaw, "seizedUnderlyingRaw")) reasons.push("quote_input_amount_mismatch");
-      if (asBigInt(quote?.quotedOutputRaw, "quotedOutputRaw") <= 0n) reasons.push("quote_output_not_positive");
-      if (asBigInt(quote?.amountOutMinRaw, "amountOutMinRaw") <= 0n) reasons.push("minimum_output_not_positive");
-      if (asBigInt(check?.preGasAfterFlashFeeUsdWad, "preGasAfterFlashFeeUsdWad") <= 0n) reasons.push("no_positive_pre_gas_margin");
+      const quoteInput = maybeBigInt(quote?.amountInRaw);
+      const seizedAmount = maybeBigInt(check?.seizedUnderlyingRaw);
+      if (quoteInput === null || seizedAmount === null || quoteInput !== seizedAmount) reasons.push("quote_input_amount_mismatch");
+      const quotedOutput = maybeBigInt(quote?.quotedOutputRaw);
+      if (quotedOutput === null || quotedOutput <= 0n) reasons.push("quote_output_not_positive");
+      const minOutput = maybeBigInt(quote?.amountOutMinRaw);
+      if (minOutput === null || minOutput <= 0n) reasons.push("minimum_output_not_positive");
+      const preGasMargin = maybeBigInt(check?.preGasAfterFlashFeeUsdWad);
+      if (preGasMargin === null || preGasMargin <= 0n) reasons.push("no_positive_pre_gas_margin");
       if (check?.borrowerRestriction?.liquidator == null) reasons.push("liquidator_specific_restriction_not_verified");
 
       if (reasons.length) {
