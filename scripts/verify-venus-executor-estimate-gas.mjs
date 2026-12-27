@@ -35,7 +35,7 @@ function castCall(address, signature) {
 }
 
 function castBigInt(address, signature) {
-  const value = castCall(address, signature).split(/\\s+/)[0];
+  const value = castCall(address, signature).split(/\s+/)[0];
   return BigInt(value);
 }
 
