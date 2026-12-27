@@ -43,6 +43,14 @@ function fixture() {
           closeFactorMantissa: "500000000000000000",
           eligibleForFurtherChecks: true,
         },
+        protocolLiquidatorPermission: {
+          status: "verified",
+          allowed: true,
+          borrower,
+          borrowedMarket: debtMarket,
+          collateralMarket,
+          blockTag,
+        },
         quote: {
           status: "verified",
           chainId: 56,
@@ -90,6 +98,20 @@ test("rejects unreconciled borrower balances", () => {
   const report = fixture();
   report.shortfallCandidates[0].balanceReconciliation = "reject_unreconciled_shortfall";
   assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
+});
+
+test("rejects denied, unverified, or cross-pair Venus liquidation permission", () => {
+  const mutations = [
+    report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.allowed = false; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.status = "unverified"; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.borrower = "0x0000000000000000000000000000000000000001"; },
+    report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.blockTag = "0x8739038"; },
+  ];
+  for (const mutate of mutations) {
+    const report = fixture();
+    mutate(report);
+    assert.equal(buildPinnedForkManifest(report).candidateCount, 0);
+  }
 });
 
 test("rejects stale or cross-block quotes", () => {
