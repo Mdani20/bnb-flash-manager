@@ -109,3 +109,16 @@ test("manifest rejects stale quotes, mismatched paths, and non-positive margins"
   assert.ok(result.rejected[0].reasons.includes("quote_output_token_mismatch"));
   assert.ok(result.rejected[0].reasons.includes("no_positive_pre_gas_margin"));
 });
+
+test("manifest keeps a verified WBNB fallback route despite failed direct-route attempts", () => {
+  const report = validReport();
+  const check = report.deepCandidateScreens[0].pairChecks[0];
+  const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+  check.quote.path = [collateralToken, wbnb, debtToken];
+  check.quoteErrors = ["Direct collateral-to-debt route has no usable pair"];
+  const result = buildLiveVenusForkCandidateManifest(report);
+  assert.equal(result.candidateCount, 1);
+  assert.deepEqual(result.candidates[0].swapPath, [collateralToken, wbnb, debtToken]);
+  assert.deepEqual(result.candidates[0].quoteAttemptErrors, check.quoteErrors);
+  assert.equal(result.actionReady, false);
+});
