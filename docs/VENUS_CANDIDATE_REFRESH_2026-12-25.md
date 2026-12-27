@@ -193,3 +193,34 @@ The later artifact's checkpoint was independently counted: 55 market entries, 25
 - Keep `refresh_manifest=false`, bounded RPC/chunk budgets and the existing concurrency guard.
 - Do not launch a second Backfill concurrently. The connected GitHub toolset in this session exposes no workflow-dispatch action; therefore no dispatch was attempted and no new Backfill run is claimed.
 - This is a documentation-only reconciliation. No workflow configuration, checkpoint, D1, Worker, Production, Preview or on-chain state was changed.
+
+
+## 2026-12-27 latest checkpoint continuation and live candidate evidence
+
+### Historical Backfill — run `52128701616`
+
+The bounded checkpoint-resume run completed successfully. Its full artifact (`17984640464`) was inspected, including `latest-report.json`, `manifest.json`, `checkpoint.json`, and `rpc-range-diagnostic.json`.
+
+- Chain ID 56; pinned/safe block `141436007`; verified manifest still contains all 55 Core markets and the same manifest fingerprint as the prior checkpoint.
+- Cache restore, archive RPC validation, manifest validation, and 2,000-block+ range diagnostic all succeeded. Selected provider index 0 accepted a 50,000-block probe; this is a range-acceptance probe, not proof of full archive coverage.
+- Exactly 1,800 chunks completed; 1,926 RPC calls total (16 preflight + 1,910 backfill); stop reason `chunk_budget`; the run completed normally and saved the resumable checkpoint.
+- Latest checkpoint: 27,050 completed chunks across 55 markets; 8,211,452 indexed logs; 140,699 distinct candidate addresses after deduplication.
+- Weighted indexed coverage is `1,083,092,275 / 5,765,595,106 = 18.7854376710%`. This is the latest authoritative coverage and supersedes the earlier 17.2244539678% snapshot. Coverage is still incomplete and **0/55 markets are complete**.
+- Checkpoint next-market cursor is 42. The next run must restore this exact checkpoint and preserve the same manifest fingerprint and pinned block; no reset or manifest refresh is permitted.
+
+### Live candidate scan — run `52128291883`
+
+The live scan completed at latest block `141814292`, evaluated at confirmed block `141814277` (15-block confirmation offset). Artifact `17983847531` was downloaded and inspected.
+
+- 20 unique accounts scanned; 19 with debt; 20 reported shortfall; 16 reconciled for deep screening; 0 scan errors.
+- RPC fallback succeeded 4,453 times; 4,460 endpoint errors were recorded across providers and 10 call reverts. The successful report is not evidence that every provider was healthy.
+- 69 debt/collateral pair checks: 65 verified DEX quotes; 35 official Venus permission checks allowed and 33 denied; 43 pairs had flash-loan market enabled with sufficient cash.
+- 14 pairs remained positive after only the 21,000-gas intrinsic floor. Only 3 also had official Venus permission, verified quote and sufficient flash-loan liquidity. Their residual screening margins were approximately $0.0038873, $0.0032976 and $0.0005168; their maximum affordable gas was only 186,841, 161,684 and 43,046 units respectively.
+- These are **not net-profit results**: all three still have `EXECUTOR_ADDRESS` unset, project-Executor authorization unverified, and exact transaction gas unavailable. The 21,000-unit intrinsic floor is not the Executor's actual gas. Therefore none is actionable and no full fork was launched; the fork job was skipped on the PR event by the documented push-only condition, not reported as a passing fork test.
+- The read-only BStockLiquidator inspection verified the Venus contract's implementation and that its own flash-loan path was enabled, but the inspected project operator address was neither owner nor allowlisted (`allowed=false`). This does not grant the project access to Venus's BStock backstop and must not be counted as project authorization.
+
+### Current decision and next action
+
+Keep live execution blocked. The best current pair's maximum affordable gas (186,841 units) is far below the approximately 2.3M gas measured in an earlier full-Executor fork test; that older measurement is a warning, not a substitute for exact current gas. Do not spend another RPC-heavy fork run on these candidates unless a new screen materially improves the conservative margin or an exact low-gas route is independently demonstrated. Continue the independent live scan and checkpointed Backfill. The latest Backfill run is complete and its checkpoint is saved; a further run must be a single bounded continuation from this artifact.
+
+No merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred.
