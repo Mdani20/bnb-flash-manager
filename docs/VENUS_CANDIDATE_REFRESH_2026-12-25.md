@@ -283,3 +283,19 @@ The bounded checkpoint-resume Backfill completed successfully. Artifact `1799028
 This supersedes the prior 20.3464213743% checkpoint snapshot. Continue only from this exact saved checkpoint and pinned manifest, with `refresh_manifest=false`; do not launch overlapping Backfill runs.
 
 No PR merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, transaction signing or broadcast occurred. PR #181 remains Open + Draft + Unmerged.
+
+
+
+## 2026-12-27 checkpoint continuation — run 52144502294 (run #57)
+
+Artifact `17989244534` was downloaded and inspected in full. This is the authoritative latest checkpoint snapshot and supersedes the earlier run-56 summary above.
+
+- Workflow run #57 completed successfully; all 11 job steps succeeded. Artifact includes checkpoint, report, pinned manifest and RPC range diagnostic.
+- Chain ID 56; pinned/finalized safe block `141436007`; verified manifest still contains 55 markets and retains the same fingerprint. No manifest refresh or checkpoint reset occurred.
+- The report records 1,800 chunks in this run, 1,926 RPC requests (16 preflight + 1,910 backfill), and `chunk_budget` stop. The checkpoint now contains **32,450 completed chunks** across all 55 markets, **8,618,607 indexed logs**, and **400,506 candidate occurrences/counts in scanned chunks**. Union-deduplicating the candidate addresses present in those chunk records yields **151,285 distinct addresses**; these are historical event-derived candidates, not current borrowers or liquidation-eligible accounts.
+- Weighted indexed coverage recalculated directly from each market's verified deployment boundary through its `indexedThrough` block is **1,353,002,466 / 5,765,595,106 = 23.4668311098%**.
+- **3/55 markets are complete** in this latest report: vvhUSDT (`0xc0768948e668b7bacff8b4bd1babe0ed2b512d3c`), vvhUSDC (`0xb1ab0399766997c5d66a30b2f2055277b7fa5d6c`), and vvhU (`0x80a5694441810d2b871beed644b6d16d113ce06e`). The remaining 52 are incomplete. Next-market index is 2.
+- Provider 0 passed a bounded 50,000-block `eth_getLogs` probe. Provider 1 requires an archive token (HTTP 403); provider 2 rejects old blocks without an API key. The probe is not proof of complete archive coverage, but the selected provider's successful bounded range is documented.
+- No current liquidation or profitability conclusion follows from historical event indexing. The latest independently inspected live scan still has no actionable candidate; exact project Executor authorization and exact full-transaction gas remain unavailable, and prior apparent margins fail the gas-feasibility screen.
+
+Continue from this exact checkpoint and pinned manifest with `refresh_manifest=false`. Do not overlap Backfill jobs or claim the remaining 52 markets complete. No PR merge, deployment, Worker/Preview/D1 mutation, contract deployment, on-chain authorization change, signing or broadcast occurred.
