@@ -1218,4 +1218,173 @@ contract VenusCoreFlashExecutorForkTest {
         );
         // Measurement only: a passing test does not promote this candidate to live execution.
     }
+
+    function testDec27LiveUsdtXvsCandidateFullForkSimulation() public {
+        uint256 candidateBlock = 141743424;
+        address borrower = 0xF37A8fad82771Ee2C27b698163646cB99E228cA9;
+        address vUsdt = 0xfD5840Cd36d94D7229439859C0112a4185BC0255;
+        address vXvs = 0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d;
+        address usdt = 0x55d398326f99059fF775485246999027B3197955;
+        address xvsToken = 0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63;
+        uint256 gasPriceScenarioWei = 50_000_000;
+
+        vm.createSelectFork(vm.envString("BSC_ARCHIVE_RPC_URL"), candidateBlock);
+        require(block.chainid == 56 && block.number == candidateBlock, "live candidate fork block mismatch");
+        require(uint256(vm.load(UNITROLLER, bytes32(FLASH_PAUSED_SLOT))) & 0xff == 0, "Venus flash loans paused");
+
+        (bool accrueDebtOk, bytes memory accrueDebtData) =
+            vUsdt.call(abi.encodeWithSignature("accrueInterest()"));
+        require(accrueDebtOk && accrueDebtData.length >= 32, "vUSDT accrual failed");
+        require(abi.decode(accrueDebtData, (uint256)) == 0, "vUSDT accrual error");
+        (bool accrueCollateralOk, bytes memory accrueCollateralData) =
+            vXvs.call(abi.encodeWithSignature("accrueInterest()"));
+        require(accrueCollateralOk && accrueCollateralData.length >= 32, "vXVS accrual failed");
+        require(abi.decode(accrueCollateralData, (uint256)) == 0, "vXVS accrual error");
+
+        uint256 freshDebt = IVTokenCoreExecutor(vUsdt).borrowBalanceCurrent(borrower);
+        require(freshDebt > 0, "candidate USDT debt is zero");
+        (bool closeFactorOk, bytes memory closeFactorData) =
+            UNITROLLER.staticcall(abi.encodeWithSignature("closeFactorMantissa()"));
+        require(closeFactorOk && closeFactorData.length >= 32, "close factor unavailable");
+        uint256 closeFactor = abi.decode(closeFactorData, (uint256));
+        uint256 repayAmount = freshDebt * closeFactor / WAD;
+        require(repayAmount > 0 && repayAmount < freshDebt, "invalid live close-factor cap");
+
+        (bool policyOk, bytes memory policyData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature(
+                "liquidateBorrowAllowed(address,address,address,address,uint256)",
+                vUsdt, vXvs, LIQUIDATOR, borrower, repayAmount
+            )
+        );
+        require(policyOk && policyData.length >= 32, "Venus liquidation policy unavailable");
+        require(abi.decode(policyData, (uint256)) == 0, "Venus rejected live candidate repay");
+
+        uint256 borrowerCollateral = IERC20Fork(vXvs).balanceOf(borrower);
+        (uint256 seizeError, uint256 seizeTokens) =
+            _quoteCandidateSeizeTokens(borrower, vUsdt, vXvs, repayAmount);
+        require(
+            seizeError == 0 && seizeTokens > 0 && seizeTokens <= borrowerCollateral,
+            "live candidate seize exceeds borrower collateral"
+        );
+
+        (bool incentiveOk, bytes memory incentiveData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("getEffectiveLiquidationIncentive(address,address)", borrower, vXvs)
+        );
+        require(incentiveOk && incentiveData.length >= 32, "effective liquidation incentive unavailable");
+        uint256 incentive = abi.decode(incentiveData, (uint256));
+        (bool treasuryOk, bytes memory treasuryData) =
+            LIQUIDATOR.staticcall(abi.encodeWithSignature("treasuryPercentMantissa()"));
+        require(treasuryOk && treasuryData.length >= 32, "treasury share unavailable");
+        uint256 treasuryShare = abi.decode(treasuryData, (uint256));
+        (bool exchangeOk, bytes memory exchangeData) =
+            vXvs.staticcall(abi.encodeWithSignature("exchangeRateStored()"));
+        require(exchangeOk && exchangeData.length >= 32, "vXVS exchange rate unavailable");
+        uint256 exchangeRate = abi.decode(exchangeData, (uint256));
+        uint256 bonusTokens = seizeTokens * (incentive - WAD) / incentive;
+        uint256 protocolSeizeTokens = bonusTokens * treasuryShare / WAD;
+        uint256 liquidatorSeizeTokens = seizeTokens - protocolSeizeTokens;
+        uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
+        require(collateralUnderlying > 0, "no XVS underlying received");
+
+        (bool restrictionOk, bytes memory restrictionData) =
+            LIQUIDATOR.staticcall(abi.encodeWithSignature("liquidationRestricted(address)", borrower));
+        require(restrictionOk && restrictionData.length >= 32, "borrower restriction unavailable");
+        require(!abi.decode(restrictionData, (bool)), "borrower requires exact Executor allowlisting");
+
+        (bool liquidationPauseOk, bytes memory liquidationPauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vUsdt, uint8(5))
+        );
+        require(liquidationPauseOk && liquidationPauseData.length >= 32, "liquidation pause unavailable");
+        require(!abi.decode(liquidationPauseData, (bool)), "borrow market liquidation paused");
+        (bool seizePauseOk, bytes memory seizePauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vXvs, uint8(4))
+        );
+        require(seizePauseOk && seizePauseData.length >= 32, "seize pause unavailable");
+        require(!abi.decode(seizePauseData, (bool)), "collateral seize paused");
+        (bool redeemPauseOk, bytes memory redeemPauseData) = UNITROLLER.staticcall(
+            abi.encodeWithSignature("actionPaused(address,uint8)", vXvs, uint8(1))
+        );
+        require(redeemPauseOk && redeemPauseData.length >= 32, "redeem pause unavailable");
+        require(!abi.decode(redeemPauseData, (bool)), "collateral redeem paused");
+
+        require(IVTokenCoreExecutor(vUsdt).isFlashLoanEnabled(), "vUSDT flash loan disabled");
+        require(IERC20Fork(usdt).balanceOf(vUsdt) >= repayAmount, "vUSDT flash cash insufficient");
+
+        address[] memory path = new address[](3);
+        path[0] = xvsToken;
+        path[1] = WBNB;
+        path[2] = usdt;
+        uint256[] memory liquidationQuote =
+            IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(collateralUnderlying, path);
+        require(
+            liquidationQuote.length == 3 && liquidationQuote[2] > repayAmount,
+            "same-block XVS/WBNB/USDT quote is not gross-profitable"
+        );
+        uint256 amountOutMin = liquidationQuote[2] * 9_900 / 10_000;
+
+        VenusCoreFlashExecutor executor = new VenusCoreFlashExecutor(UNITROLLER, LIQUIDATOR);
+        executor.setProfitRecipient(address(0xBEEF));
+        // Disposable-fork-only Venus flash-loan authorization; never a mainnet write.
+        bytes32 authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
+        vm.store(UNITROLLER, authorizationSlot, bytes32(uint256(1)));
+        executor.setRouter(PANCAKE_V2_ROUTER, true);
+        executor.setTokenAllowed(usdt, true);
+        executor.setTokenAllowed(xvsToken, true);
+        executor.setTokenAllowed(WBNB, true);
+
+        VenusCoreFlashExecutor.LiquidationParams memory params = VenusCoreFlashExecutor.LiquidationParams({
+            borrower: borrower,
+            debtMarket: IVTokenCoreExecutor(vUsdt),
+            flashLoanMarket: IVTokenCoreExecutor(vUsdt),
+            collateralMarket: IVTokenCoreExecutor(vXvs),
+            repayAmount: repayAmount,
+            router: PANCAKE_V2_ROUTER,
+            path: path,
+            amountOutMin: amountOutMin,
+            minProfit: 1,
+            deadline: block.timestamp + 60
+        });
+
+        address recipient = address(0xBEEF);
+        uint256 recipientBefore = IERC20Fork(usdt).balanceOf(recipient);
+        address[] memory bnbToUsdt = new address[](2);
+        bnbToUsdt[0] = WBNB;
+        bnbToUsdt[1] = usdt;
+        uint256[] memory bnbQuote = IV2QuoteFork(PANCAKE_V2_ROUTER).getAmountsOut(WAD, bnbToUsdt);
+        require(bnbQuote.length == 2 && bnbQuote[1] > 0, "same-block BNB/USDT gas conversion unavailable");
+
+        // Exact calldata, explicit operator/from address, and local-fork-only operator authorization.
+        executor.setOperator(ESTIMATE_FROM, true);
+        bytes memory transactionCalldata =
+            abi.encodeWithSelector(VenusCoreFlashExecutor.flashLiquidate.selector, params);
+        vm.txGasPrice(gasPriceScenarioWei);
+        vm.prank(ESTIMATE_FROM);
+        (bool executionOk, bytes memory executionResult) = address(executor).call(transactionCalldata);
+        if (!executionOk) {
+            assembly { revert(add(executionResult, 32), mload(executionResult)) }
+        }
+        VmFork.Gas memory measuredCall = vm.lastCallGas();
+        uint256 intrinsicGas = _calldataIntrinsicGas(transactionCalldata);
+        uint256 gasUsedUpperBound = uint256(measuredCall.gasTotalUsed) + intrinsicGas;
+        require(measuredCall.gasTotalUsed > 0, "top-level executor call gas measurement unavailable");
+        emit TopLevelGasEstimate(
+            block.number, ESTIMATE_FROM, address(executor), keccak256(transactionCalldata),
+            measuredCall.gasTotalUsed, intrinsicGas, gasUsedUpperBound, tx.gasprice
+        );
+
+        uint256 realizedProfit = IERC20Fork(usdt).balanceOf(recipient) - recipientBefore;
+        require(realizedProfit > 0, "fork liquidation produced no positive USDT proceeds");
+        uint256 gasCostWei = gasUsedUpperBound * tx.gasprice;
+        uint256 gasCostRaw = _ceilDiv(gasCostWei * bnbQuote[1], WAD);
+        uint256 gasReserveRaw = _ceilDiv(gasCostRaw * 12_000, 10_000);
+        uint256 netProfitRaw = realizedProfit > gasReserveRaw ? realizedProfit - gasReserveRaw : 0;
+        uint256 breakEvenGasPriceWei = realizedProfit * WAD / (gasUsedUpperBound * bnbQuote[1]);
+
+        emit CandidateSizing(repayAmount, borrowerCollateral, seizeTokens, repayAmount, repayAmount);
+        emit ForkSimulationResult(
+            block.number, gasUsedUpperBound, tx.gasprice, bnbQuote[1],
+            realizedProfit, gasCostRaw, gasReserveRaw, netProfitRaw, breakEvenGasPriceWei
+        );
+        // Measurement only: a passing test does not promote this candidate to live execution.
+    }
 }
