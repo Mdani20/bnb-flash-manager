@@ -12,6 +12,7 @@ interface VmFork {
     function txGasPrice(uint256 newGasPrice) external;
     struct Gas { uint64 gasLimit; uint64 gasTotalUsed; uint64 gasMemoryUsed; int64 gasRefunded; uint64 gasRemaining; int64 gasStateUsed; }
     function lastCallGas() external view returns (Gas memory gas);
+    function prank(address msgSender) external;
 }
 
 interface IERC20Fork {
@@ -45,7 +46,7 @@ contract VenusCoreFlashExecutorForkTest {
     uint256 private constant GAS_PRICE_SCENARIO_WEI = 100000000; // 0.1 gwei
     uint256 private constant WAD = 1e18;
     uint256 private constant COLLATERAL_HEADROOM_BPS = 9_500; // leave 5% for state/rounding drift
-    address private constant ESTIMATE_FROM = 0x000000000000000000000000000000000000B0B0;
+    address private constant ESTIMATE_FROM = 0x000000000000000000000000000000000000b0b0;
 
     event CandidateSizing(
         uint256 requestedRepay,
