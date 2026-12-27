@@ -144,3 +144,26 @@ The pull-request indexer check initially failed after 253/253 unit tests passed 
 ## Safety and scope — 2026-12-26
 
 No liquidation is currently classified as profitable or executable. No project Executor address or live Venus authorization is configured. No transaction was built, signed or broadcast. PR #181 remains Draft and unmerged; no Production Worker/D1 mutation or contract deployment occurred.
+
+
+## 2026-12-27 fork-job gating diagnosis and current release gate
+
+The PR-triggered run for head `1e34d3348a64d0beca722752061fb4ef3ef4a719` completed the read-only verification jobs successfully. Its `fork-best-pinned-candidate` job was **skipped by design**, not because a fork test failed:
+
+- The source workflow `.github/workflows/bstock-liquidator-compatibility.yml` defines the fork job condition as `github.event_name == 'push' && needs.verify.result == 'success'`.
+- The observed run was triggered by `pull_request`; therefore the condition evaluates false and GitHub skips the fork job.
+- This preserves the separation between PR validation and RPC-intensive fork simulation. Do not remove the event guard merely to make a PR run launch a fork.
+- The separate `.github/workflows/venus-candidate-readonly-refresh.yml` fork job depends on a successful checkpoint-backed refresh and a generated exact-candidate manifest. It also requires the archive RPC secret at runtime. No dispatch action was available in the connected GitHub operations for this session, so no manual dispatch was attempted.
+
+The same live-verification artifact (run `52123917350`) confirms the release gate remains closed: `EXECUTOR_ADDRESS` is unset, project-Executor authorization is `not_verified_without_project_executor_address`, and exact transaction gas is unavailable. A verified Venus protocol permission for an individual pair does not satisfy the separate project-Executor authorization gate.
+
+The report also shows why the positive-looking screening margin is not a profit verdict: the recorded gas floor is only the 21,000-unit intrinsic minimum, while the actual Executor transaction has not been measured. No candidate is promoted to actionable status.
+
+### Next safe actions
+
+1. Preserve the push-only fork gate; use a deliberate workflow dispatch only when the exact manifest, archive RPC availability and candidate economics justify it.
+2. Continue the existing checkpointed backfill without refreshing the manifest. The last inspected historical artifact remains incomplete; no new coverage is claimed.
+3. Continue read-only candidate discovery and screen only event-derived accounts when the checkpoint is available.
+4. Keep execution blocked until the project Executor address, exact Venus caller authorization, full fork receipt/gas and strictly positive conservative net profit are all evidenced.
+
+No code path was weakened. No PR merge, deployment, authorization change, transaction signing/broadcast, Production Worker/D1 mutation, Preview mutation or checkpoint reset occurred. PR #181 remains Draft and unmerged.
