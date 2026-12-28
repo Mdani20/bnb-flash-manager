@@ -10,6 +10,7 @@ import {
 import {
   inspectVenusCoreMarkets,
   verifyCoreLiquidationPermission,
+  readStoredBorrowBalance,
   verifyCoreFlashLoanExecutor
 } from "./venus-market-inspector.js";
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
@@ -164,6 +165,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
     const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
     const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
     const pairChecks = [];
+    const storedDebtByMarket = new Map();
     for (const debt of debts) for (const collateral of collaterals) {
       const debtMarket = debt.market.toLowerCase();
       const collateralMarket = collateral.market.toLowerCase();
@@ -178,10 +180,25 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
         continue;
       }
       try {
+        let storedDebt = storedDebtByMarket.get(debtMarket);
+        if (!storedDebt) {
+          storedDebt = await readStoredBorrowBalance({ rpc, market: debtMarket, borrower: lead.account, blockTag });
+          storedDebtByMarket.set(debtMarket, storedDebt);
+        }
+        const accruedDebtRaw = BigInt(debt.borrowBalanceRaw);
+        const policyProbeDebtRaw = BigInt(storedDebt.storedBorrowRaw);
+        if (policyProbeDebtRaw <= 0n) {
+          pairChecks.push({ debtMarket, collateralMarket, status: "blocked", reason: "Stored borrow balance is zero at the pinned block." });
+          continue;
+        }
+        // Conservative sizing uses stored debt, matching the standalone policy probe.
+        // The actual liquidation transaction accrues interest first; this cap is deliberately
+        // conservative and must still be confirmed by exact fork simulation.
+        const conservativeDebtRaw = accruedDebtRaw < policyProbeDebtRaw ? accruedDebtRaw : policyProbeDebtRaw;
         const pair = await calculateCoreLiquidationPair({
           rpc, comptroller: COMPTROLLER, borrower: lead.account,
           borrowedMarket: debtMarket, collateralMarket,
-          debtRaw: debt.borrowBalanceRaw,
+          debtRaw: conservativeDebtRaw.toString(),
           closeFactorMantissa: marketSnapshot.closeFactorMantissa,
           collateralVTokenBalanceRaw: collateral.vTokenBalanceRaw,
           effectiveLiquidationIncentiveMantissa: incentive,
@@ -249,6 +266,9 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           collateralMarket, collateralUnderlying: collateral.underlying,
           status: pair.eligibleForFurtherChecks && quote ? "pair_and_dex_quote_verified" : "blocked",
           pair,
+          accruedDebtRaw: accruedDebtRaw.toString(),
+          storedDebtRaw: policyProbeDebtRaw.toString(),
+          conservativeStoredDebtSizing: true,
           seizedUnderlyingRaw: seizedUnderlyingRaw.toString(),
           quote,
           quoteErrors,
