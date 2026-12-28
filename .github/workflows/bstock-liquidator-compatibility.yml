@@ -178,7 +178,7 @@ jobs:
           const manifest = JSON.parse(readFileSync("artifacts/live-venus-fork-candidates.json", "utf8"));
           const ready = manifest.chainId === 56 && manifest.candidateCount === 1 &&
             manifest.actionReady === false && manifest.localOnly === true;
-          appendFileSync(process.env.GITHUB_OUTPUT, "has_candidate=" + String(ready) + "\\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, "has_candidate=" + String(ready) + "\n");
           console.log(JSON.stringify({
             status: manifest.status,
             sourceScanBlock: manifest.sourceScanBlock,
