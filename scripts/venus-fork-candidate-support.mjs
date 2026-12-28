@@ -22,10 +22,26 @@ export function inspectPinnedHarnessCompatibility(candidate) {
   if (!sameAddress(candidate?.borrower, PINNED.borrower)) reasons.push("borrower_not_supported_by_pinned_harness");
   if (!sameAddress(candidate?.debtMarket, PINNED.debtMarket)) reasons.push("debt_market_not_supported_by_pinned_harness");
   if (!sameAddress(candidate?.debtUnderlying, PINNED.debtUnderlying)) reasons.push("debt_token_not_supported_by_pinned_harness");
-  if (!sameAddress(candidate?.collateralMarket, PINNED.collateralMarket)) reasons.push("collateral_market_not_supported_by_pinned_harness");
-  if (!sameAddress(candidate?.collateralUnderlying, PINNED.collateralUnderlying)) reasons.push("collateral_token_not_supported_by_pinned_harness");
-  if (!Array.isArray(candidate?.swapPath) || candidate.swapPath.length !== PINNED.path.length ||
-      candidate.swapPath.some((address, index) => !sameAddress(address, PINNED.path[index]))) {
+  const isPinnedBusd = sameAddress(candidate?.collateralMarket, PINNED.collateralMarket) &&
+    sameAddress(candidate?.collateralUnderlying, PINNED.collateralUnderlying) &&
+    Array.isArray(candidate?.swapPath) && candidate.swapPath.length === 2 &&
+    sameAddress(candidate.swapPath[0], PINNED.path[0]) &&
+    sameAddress(candidate.swapPath[1], PINNED.path[1]);
+  const isPinnedXvsDirect =
+    sameAddress(candidate?.collateralMarket, "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d") &&
+    sameAddress(candidate?.collateralUnderlying, "0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63") &&
+    Array.isArray(candidate?.swapPath) && candidate.swapPath.length === 2 &&
+    sameAddress(candidate.swapPath[0], "0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63") &&
+    sameAddress(candidate.swapPath[1], PINNED.debtUnderlying);
+  if (!isPinnedBusd && !isPinnedXvsDirect) {
+    if (!sameAddress(candidate?.collateralMarket, PINNED.collateralMarket) &&
+        !sameAddress(candidate?.collateralMarket, "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d")) {
+      reasons.push("collateral_market_not_supported_by_pinned_harness");
+    }
+    if (!sameAddress(candidate?.collateralUnderlying, PINNED.collateralUnderlying) &&
+        !sameAddress(candidate?.collateralUnderlying, "0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63")) {
+      reasons.push("collateral_token_not_supported_by_pinned_harness");
+    }
     reasons.push("swap_path_not_supported_by_pinned_harness");
   }
   return { supported: reasons.length === 0, reasons };
