@@ -150,7 +150,7 @@ jobs:
     env:
       # Dedicated Ankr archive secret; does not change the Backfill provider secret.
       BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }}
-      VENUS_GAS_CANDIDATE: live-busd
+      VENUS_GAS_CANDIDATE: live-candidate
       VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
     steps:
       - uses: actions/checkout@v4
@@ -204,6 +204,6 @@ jobs:
           name: venus-best-pinned-candidate-fork
           path: |
             artifacts/live-venus-fork-candidates.json
-            artifacts/venus-executor-estimate-gas-live-busd.json
+            artifacts/venus-executor-estimate-gas-live-candidate.json
           if-no-files-found: warn
           retention-days: 14
