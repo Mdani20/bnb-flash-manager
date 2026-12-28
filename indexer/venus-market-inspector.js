@@ -392,6 +392,7 @@ export async function verifyCoreLiquidationPermission({
     status:"verified",
     allowed:errorCode===0n,
     errorCode:errorCode.toString(),
+    errorName:errorCode===0n?"NO_ERROR":errorCode===17n?"TOO_MUCH_REPAY":null,
     borrower:addr(borrower),
     borrowedMarket:addr(borrowedMarket),
     collateralMarket:addr(collateralMarket),
