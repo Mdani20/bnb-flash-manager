@@ -404,6 +404,32 @@ export async function verifyCoreLiquidationPermission({
 }
 
 /**
+ * Read the stored (not interest-accrued) borrow balance used by the standalone
+ * Comptroller liquidation-policy probe. Live position scans use borrowBalanceCurrent
+ * inside eth_call; comparing both values avoids treating a pre-accrual policy probe
+ * as a definitive denial of the later accrueInterest + liquidateBorrow transaction.
+ */
+export async function readStoredBorrowBalance({rpc,market,borrower,blockTag}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  addr(market); addr(borrower);
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  const data=selector("borrowBalanceStored(address)")+encodeAddress(borrower);
+  const storedBorrowRaw=decodeWords(await call(rpc,market,data,blockTag))[0];
+  return {
+    status:"verified",
+    chainId:"56",
+    market:addr(market),
+    borrower:addr(borrower),
+    blockTag,
+    storedBorrowRaw:storedBorrowRaw.toString()
+  };
+}
+
+/**
  * Verify the custom executor's authorizedFlashLoan mapping entry at one fixed block.
  * This is separate from the Liquidator proxy's authorization; the executor that
  * calls executeFlashLoan must itself be allowlisted.
