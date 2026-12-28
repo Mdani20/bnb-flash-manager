@@ -109,6 +109,12 @@ test("rejects unreconciled borrower balances", () => {
 });
 
 test("rejects denied, unverified, or cross-pair Venus liquidation permission", () => {
+  const deniedReport = fixture();
+  deniedReport.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.allowed = false;
+  const deniedManifest = buildPinnedForkManifest(deniedReport);
+  assert.equal(deniedManifest.candidateCount, 0);
+  assert.equal(deniedManifest.compatibilityDiagnostics.exactPinnedTuplePermissionDenied, 1);
+
   const mutations = [
     report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.allowed = false; },
     report => { report.deepCandidateScreens[0].pairChecks[0].protocolLiquidatorPermission.status = "unverified"; },
