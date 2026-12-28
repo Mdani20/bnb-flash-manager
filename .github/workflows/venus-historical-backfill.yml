@@ -202,3 +202,5 @@ jobs:
 # Continue the existing bounded checkpoint after the prior artifact was inspected.
 
 # Continue the bounded historical scan from the latest verified checkpoint.
+
+# 2026-12-28 continuation: resume cached pinned checkpoint; keep refresh_manifest=false and retain bounded RPC/chunk budgets.
