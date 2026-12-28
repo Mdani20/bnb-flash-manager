@@ -228,3 +228,5 @@ jobs:
 # 2026-12-28 continuation after Run 61: resume its saved checkpoint; keep pinned block and manifest unchanged.
 
 # 2026-12-28 continuation after Run 62: resume the saved checkpoint; preserve the pinned block and manifest; keep refresh_manifest=false.
+
+# 2026-12-28 continuation after Run 64: resume its saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
