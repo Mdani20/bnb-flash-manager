@@ -10,15 +10,17 @@ const OWNER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 const GAS_PRICE_WEI = 50_000_000n; // Controlled comparison scenario only; not a claimed market quote.
 const WAD = 10n ** 18n;
 const candidate = process.env.VENUS_GAS_CANDIDATE ?? "busd";
-if (!["busd", "xvs", "live-busd"].includes(candidate)) {
-  throw new Error("VENUS_GAS_CANDIDATE must be busd, xvs, or live-busd");
+if (!["busd", "xvs", "live-candidate"].includes(candidate)) {
+  throw new Error("VENUS_GAS_CANDIDATE must be busd, xvs, or live-candidate");
 }
-const useXvs = candidate === "xvs";
-const useLiveManifest = candidate === "live-busd";
+let useXvs = candidate === "xvs";
+const useLiveManifest = candidate === "live-candidate";
+let directXvsRoute = false;
 let forkBlockNumber = useXvs ? 141743424n : 141740926n;
 let liveCandidate = null;
 let repayAmountOverride = 0n;
 let expectedMinOutput = 0n;
+let expectedSeizedUnderlying = 0n;
 const ARTIFACT_PATH = `artifacts/venus-executor-estimate-gas-${candidate}.json`;
 
 function fail(message) { throw new Error(message); }
@@ -60,8 +62,10 @@ function runForgeScript() {
     env: {
       ...process.env,
       VENUS_GAS_XVS: useXvs ? "true" : "false",
+      VENUS_GAS_DIRECT_XVS: directXvsRoute ? "true" : "false",
       VENUS_GAS_REPAY_AMOUNT: repayAmountOverride.toString(),
       VENUS_GAS_EXPECTED_MIN_OUTPUT: expectedMinOutput.toString(),
+      VENUS_GAS_SEIZED_UNDERLYING: expectedSeizedUnderlying.toString(),
     },
   });
   if (result.status !== 0) {
@@ -102,7 +106,7 @@ async function main() {
         status: "no_supported_live_candidate",
         sourceScanBlock: manifest.evaluatedAtBlock ?? null,
         sourceCandidateCount: manifest.candidateCount ?? 0,
-        supportedScope: "Legacy pinned USDT debt / BUSD collateral / pinned borrower / direct two-token path only",
+        supportedScope: "Pinned borrower and vUSDT debt; exact BUSD or XVS collateral tuples with their explicitly supported routes only",
         unsupportedCandidates,
         actionReady: false,
         localOnly: true,
@@ -112,10 +116,13 @@ async function main() {
       return;
     }
     liveCandidate = supported;
+    useXvs = supported.collateralMarket.toLowerCase() === "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d";
+    directXvsRoute = useXvs && supported.swapPath.length === 2;
+    expectedSeizedUnderlying = BigInt(supported.seizedUnderlyingRaw);
     forkBlockNumber = BigInt(supported.evaluatedAtBlock);
     repayAmountOverride = BigInt(supported.repayAmountRaw);
     expectedMinOutput = BigInt(supported.amountOutMinRaw);
-    if (repayAmountOverride <= 0n || expectedMinOutput <= 0n) {
+    if (repayAmountOverride <= 0n || expectedMinOutput <= 0n || expectedSeizedUnderlying <= 0n) {
       fail("Live manifest repay amount or minimum output is invalid");
     }
   }
@@ -217,7 +224,9 @@ async function main() {
           ? "0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D"
           : "0x95c78222B3D6e262426483D42CfA53685A67Ab9D",
         sourceSwapPath: useXvs
-          ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"]
+          ? (directXvsRoute
+            ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0x55d398326f99059fF775485246999027B3197955"]
+            : ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"])
           : ["0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56", "0x55d398326f99059fF775485246999027B3197955"],
         debtAsset: "USDT",
         collateralAsset: useXvs ? "XVS" : "BUSD",
@@ -304,7 +313,9 @@ async function main() {
         ? "0x151B1e2635A717bcDc836ECd6FbB62B674FE3E1D"
         : "0x95c78222B3D6e262426483D42CfA53685A67Ab9D",
       sourceSwapPath: useXvs
-        ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"]
+        ? (directXvsRoute
+          ? ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0x55d398326f99059fF775485246999027B3197955"]
+          : ["0xcF6BB5389c92Bdda8a3747Ddb454cB7a64626C63", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "0x55d398326f99059fF775485246999027B3197955"])
         : ["0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56", "0x55d398326f99059fF775485246999027B3197955"],
       forkBaseBlock: forkBlockNumber.toString(),
       forkBaseBlockHash: forkBlock.hash,
