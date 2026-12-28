@@ -180,3 +180,38 @@ test("accepts the verified Dec-28 live USDT/BUSD tuple without assuming forced l
   assert.equal(manifest.candidates[0].forcedLiquidationEnabled, false);
   assert.equal(manifest.compatibilityDiagnostics.exactPinnedTuplePermissionAllowed, 1);
 });
+
+
+test("accepts the exact pinned live USDT/XVS direct-route candidate", () => {
+  const report = fixture();
+  const item = report.deepCandidateScreens[0].pairChecks[0];
+  const xvsMarket = "0x151b1e2635a717bcdc836ecd6fbb62b674fe3e1d";
+  const xvsToken = "0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63";
+  report.latestBlock = 141943828;
+  report.evaluatedAtBlock = 141943813;
+  item.collateralUnderlying = xvsToken;
+  item.seizedUnderlyingRaw = "55482768429290428";
+  item.pair.blockTag = "0x875e405";
+  item.pair.collateralMarket = xvsMarket;
+  item.pair.executableRepayRaw = "114923507821890675";
+  item.pair.forcedLiquidationEnabled = false;
+  item.preGasAfterFlashFeeUsdWad = "4798838652383959";
+  item.quote.blockTag = "0x875e405";
+  item.quote.tokenIn = xvsToken;
+  item.quote.tokenOut = debtUnderlying;
+  item.quote.path = [xvsToken, debtUnderlying];
+  item.quote.amountInRaw = "55482768429290428";
+  item.quote.quotedOutputRaw = "120936479628466972";
+  item.quote.amountOutMinRaw = "119727114832182302";
+  item.protocolLiquidatorPermission.collateralMarket = xvsMarket;
+  item.protocolLiquidatorPermission.blockTag = "0x875e405";
+
+  const manifest = buildPinnedForkManifest(report);
+  assert.equal(manifest.status, "live_fork_inputs_prepared_not_actionable");
+  assert.equal(manifest.candidateCount, 1);
+  assert.equal(manifest.actionReady, false);
+  assert.equal(manifest.candidates[0].collateralMarket, xvsMarket);
+  assert.equal(manifest.candidates[0].repayAmountRaw, "114923507821890675");
+  assert.equal(manifest.candidates[0].seizedUnderlyingRaw, "55482768429290428");
+  assert.deepEqual(manifest.candidates[0].swapPath, [xvsToken, debtUnderlying]);
+});
