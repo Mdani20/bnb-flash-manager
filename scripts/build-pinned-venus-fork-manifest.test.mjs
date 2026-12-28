@@ -79,6 +79,8 @@ test("selects only the exact pinned USDT/BUSD candidate for a local fork", () =>
   assert.equal(manifest.localOnly, true);
   assert.equal(manifest.candidates[0].borrower, borrower);
   assert.equal(manifest.candidates[0].repayAmountRaw, "114912832872727383");
+  assert.equal(manifest.compatibilityDiagnostics.candidatesPassingLiveSafetyGates, 1);
+  assert.equal(manifest.compatibilityDiagnostics.exactPinnedHarnessMatches, 1);
 });
 
 test("rejects candidates whose debt/collateral tuple differs from the pinned harness", () => {
@@ -92,6 +94,12 @@ test("rejects candidates whose debt/collateral tuple differs from the pinned har
   const manifest = buildPinnedForkManifest(report);
   assert.equal(manifest.candidateCount, 0);
   assert.equal(manifest.actionReady, false);
+  assert.equal(manifest.compatibilityDiagnostics.candidatesPassingLiveSafetyGates, 1);
+  assert.equal(manifest.compatibilityDiagnostics.exactPinnedHarnessMatches, 0);
+  assert.equal(
+    manifest.compatibilityDiagnostics.rejectedByPinnedHarnessReason.debt_token_not_supported_by_pinned_harness,
+    1
+  );
 });
 
 test("rejects unreconciled borrower balances", () => {
