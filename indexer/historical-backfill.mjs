@@ -122,7 +122,8 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
     if (!Array.isArray(logs)) throw new Error("eth_getLogs returned a non-array result");
     return logs;
   } catch (error) {
-    if (isRangeLimitError(error) && fromBlock < toBlock && depth < 24) {
+    const adaptiveSplitError = isRangeLimitError(error) || /timeout/i.test(String(error?.message || error));
+    if (adaptiveSplitError && fromBlock < toBlock && depth < 24) {
       stats.rangeSplits++;
       const middle = Math.floor((fromBlock + toBlock) / 2);
       const left = await getLogsAdaptive(rpc, market, fromBlock, middle, stats, depth + 1, topics);
@@ -131,7 +132,7 @@ async function getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth = 0
     }
     // A single busy block can still exceed provider limits when all event
     // signatures are OR-ed together. Split the topic set before failing closed.
-    if (isRangeLimitError(error) && fromBlock === toBlock && topics.length > 1 && depth < 24) {
+    if (adaptiveSplitError && fromBlock === toBlock && topics.length > 1 && depth < 24) {
       stats.topicSplits++;
       const middle = Math.floor(topics.length / 2);
       const left = await getLogsAdaptive(rpc, market, fromBlock, toBlock, stats, depth + 1, topics.slice(0, middle));
