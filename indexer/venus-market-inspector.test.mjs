@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectVenusCoreMarkets, verifyCoreLiquidationPermission, verifyCoreFlashLoanExecutor, verifyExecutorCaller, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { inspectVenusCoreMarkets, verifyCoreLiquidationPermission, readStoredBorrowBalance, verifyCoreFlashLoanExecutor, verifyExecutorCaller, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -102,6 +102,18 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:true,forUser:true});
  assert.ok(calls.filter(c=>c.method==="eth_call"||c.method==="eth_getStorageAt").every(c=>c.params.at(-1)===BLOCK));
  assert.ok(calls.every(c=>!["eth_sendTransaction","eth_sendRawTransaction"].includes(c.method)));
+});
+
+test("reads stored borrow balance at the exact pinned block",async()=>{
+ const {rpc}=makeRpc();
+ const stored=123456n;
+ const storedRpc=async(method,params)=>{
+  if(method==="eth_call" && params[0].to===MARKET && params[0].data.slice(0,10)===venusLiquidatorSelectorForTest("borrowBalanceStored(address)")) return words(stored);
+  return rpc(method,params);
+ };
+ const result=await readStoredBorrowBalance({rpc:storedRpc,market:MARKET,borrower:BORROWER,blockTag:BLOCK});
+ assert.equal(result.storedBorrowRaw,stored.toString());
+ assert.equal(result.blockTag,BLOCK);
 });
 
 test("labels known Core liquidation policy error 17 as TOO_MUCH_REPAY",async()=>{
