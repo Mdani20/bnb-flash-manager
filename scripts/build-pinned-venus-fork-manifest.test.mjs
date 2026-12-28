@@ -153,3 +153,30 @@ test("accepts the string latestBlock representation emitted by the live scanner"
   report.latestBlock = String(report.latestBlock);
   assert.equal(buildPinnedForkManifest(report).candidateCount, 1);
 });
+
+test("accepts the verified Dec-28 live USDT/BUSD tuple without assuming forced liquidation", () => {
+  const report = fixture();
+  const item = report.deepCandidateScreens[0].pairChecks[0];
+  report.latestBlock = 141943828;
+  report.evaluatedAtBlock = 141943813;
+  item.pair.blockTag = "0x875e405";
+  item.pair.executableRepayRaw = "114923507821890675";
+  item.pair.forcedLiquidationEnabled = false;
+  item.seizedUnderlyingRaw = "120549899030985330";
+  item.preGasAfterFlashFeeUsdWad = "4000294837110377";
+  item.quote.blockTag = "0x875e405";
+  item.quote.amountInRaw = "120549899030985330";
+  item.quote.quotedOutputRaw = "120129068227472475";
+  item.quote.amountOutMinRaw = "118927777545197750";
+  item.protocolLiquidatorPermission.blockTag = "0x875e405";
+
+  const manifest = buildPinnedForkManifest(report);
+  assert.equal(manifest.status, "live_fork_inputs_prepared_not_actionable");
+  assert.equal(manifest.candidateCount, 1);
+  assert.equal(manifest.actionReady, false);
+  assert.equal(manifest.localOnly, true);
+  assert.equal(manifest.candidates[0].repayAmountRaw, "114923507821890675");
+  assert.equal(manifest.candidates[0].amountOutMinRaw, "118927777545197750");
+  assert.equal(manifest.candidates[0].forcedLiquidationEnabled, false);
+  assert.equal(manifest.compatibilityDiagnostics.exactPinnedTuplePermissionAllowed, 1);
+});
