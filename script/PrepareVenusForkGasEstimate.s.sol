@@ -53,7 +53,7 @@ contract VenusForkGasEstimateSetup {
     uint256 public bnbToUsdtQuote;
     uint256 public profitBaseline;
 
-    constructor(bool useXvs, uint256 repayAmountOverride, uint256 expectedMinOutput) {
+    constructor(bool useXvs, bool directXvsRoute, uint256 repayAmountOverride, uint256 expectedMinOutput, uint256 expectedSeizedUnderlying) {
         require(block.chainid == 56, "setup must run on BNB fork");
         preparedAtBlock = block.number;
         address collateralMarket = useXvs ? VXVS : VBUSD;
@@ -116,10 +116,14 @@ contract VenusForkGasEstimateSetup {
         uint256 liquidatorSeizeTokens = seizeTokens - protocolSeizeTokens;
         uint256 collateralUnderlying = liquidatorSeizeTokens * exchangeRate / WAD;
         require(collateralUnderlying > 0, "collateral underlying is zero");
+        if (expectedSeizedUnderlying > 0) {
+            require(collateralUnderlying == expectedSeizedUnderlying, "fork seized amount differs from live scan");
+        }
 
-        address[] memory liquidationPath = useXvs ? new address[](3) : new address[](2);
+        bool routeViaWbnb = useXvs && !directXvsRoute;
+        address[] memory liquidationPath = routeViaWbnb ? new address[](3) : new address[](2);
         liquidationPath[0] = collateralToken;
-        if (useXvs) {
+        if (routeViaWbnb) {
             liquidationPath[1] = WBNB;
             liquidationPath[2] = USDT;
         } else {
@@ -151,8 +155,8 @@ contract VenusForkGasEstimateSetup {
         executor.setRouter(ROUTER, true);
         executor.setTokenAllowed(USDT, true);
         executor.setTokenAllowed(collateralToken, true);
-        // XVS routes through WBNB; every intermediate path token must be explicitly allowed.
-        if (useXvs) executor.setTokenAllowed(WBNB, true);
+        // Only the multi-hop XVS route needs WBNB in the explicit token allowlist.
+        if (routeViaWbnb) executor.setTokenAllowed(WBNB, true);
         executor.setOperator(OPERATOR, true);
 
         authorizationSlot = keccak256(abi.encode(address(executor), FLASH_AUTH_MAPPING_SLOT));
@@ -211,9 +215,11 @@ contract PrepareVenusForkGasEstimateScript {
     function run() external {
         vm.startBroadcast();
         bool useXvs = vm.envOr("VENUS_GAS_XVS", false);
+        bool directXvsRoute = vm.envOr("VENUS_GAS_DIRECT_XVS", false);
         uint256 repayAmountOverride = vm.envOr("VENUS_GAS_REPAY_AMOUNT", uint256(0));
         uint256 expectedMinOutput = vm.envOr("VENUS_GAS_EXPECTED_MIN_OUTPUT", uint256(0));
-        new VenusForkGasEstimateSetup(useXvs, repayAmountOverride, expectedMinOutput);
+        uint256 expectedSeizedUnderlying = vm.envOr("VENUS_GAS_SEIZED_UNDERLYING", uint256(0));
+        new VenusForkGasEstimateSetup(useXvs, directXvsRoute, repayAmountOverride, expectedMinOutput, expectedSeizedUnderlying);
         vm.stopBroadcast();
     }
 }
