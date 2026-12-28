@@ -52,7 +52,7 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,6 +90,27 @@ jobs:
           cp .cache/run63-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
           cp .cache/run63-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
           echo "Recovered the atomic checkpoint written during Run 63; pinned manifest retained."
+
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 69
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 69 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52354393348
+          run-id: 52354393348
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run69-recovery
+
+      - name: Install recovered Run 69 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 69 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run69-recovery/checkpoint.json
+          test -s .cache/run69-recovery/manifest.json
+          cp .cache/run69-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run69-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run69-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered Run 69's newer checkpoint; pinned manifest retained."
       - name: Validate archive RPC configuration
         env:
           NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
@@ -178,7 +199,7 @@ jobs:
           if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
           # Run 59 completed 3,600 chunks in 3,726 total RPC calls, below the 4,400-call budget.
           # Raise the next bounded continuation to 4,000 chunks (~11% more work) while
-          # reducing concurrency to 2 after Run 67 hit an RPC timeout; keep the 45-minute timeout and checkpoint.
+          # reducing concurrency to 2 after Run 67 hit an RPC timeout; Run 69 confirmed the 45-minute job limit, so allow 120 minutes while retaining the same checkpoint and request caps.
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-4400}"
           MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-4000}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
@@ -236,3 +257,5 @@ jobs:
 # 2026-12-28 continuation after Run 66: resume the saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
 
 # 2026-12-28 recovery after Run 67 RPC timeout: resume saved checkpoint with concurrency 2; no manifest refresh.
+
+# 2026-12-28 recovery after Run 69 job timeout: restore its uploaded checkpoint; continue with a 120-minute bounded job and no manifest refresh.
