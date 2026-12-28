@@ -42,6 +42,7 @@ on:
         default: 4
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -69,6 +70,26 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
 
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 63
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 63 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52308528019
+          run-id: 52308528019
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run63-recovery
+
+      - name: Install recovered Run 63 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 63 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run63-recovery/checkpoint.json
+          test -s .cache/run63-recovery/manifest.json
+          cp .cache/run63-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run63-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run63-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered the atomic checkpoint written during Run 63; pinned manifest retained."
       - name: Validate archive RPC configuration
         env:
           NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
