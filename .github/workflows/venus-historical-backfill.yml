@@ -39,7 +39,7 @@ on:
         description: "Bounded concurrent market scans (1-8)"
         required: false
         type: number
-        default: 4
+        default: 2
 
 permissions:
   actions: read
@@ -157,7 +157,7 @@ jobs:
           CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
           MAX_RPC_REQUESTS: ${{ inputs.max_rpc_requests }}
           MAX_CHUNKS_PER_RUN: ${{ inputs.max_chunks_per_run }}
-          BACKFILL_CONCURRENCY: ${{ inputs.concurrency || 4 }}
+          BACKFILL_CONCURRENCY: ${{ inputs.concurrency || 2 }}
         run: |
           set -euo pipefail
           SELECTED_CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-0}"
@@ -178,7 +178,7 @@ jobs:
           if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
           # Run 59 completed 3,600 chunks in 3,726 total RPC calls, below the 4,400-call budget.
           # Raise the next bounded continuation to 4,000 chunks (~11% more work) while
-          # retaining concurrency 4 and a 45-minute timeout; estimated RPC use remains below budget.
+          # reducing concurrency to 2 after Run 67 hit an RPC timeout; keep the 45-minute timeout and checkpoint.
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-4400}"
           MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-4000}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
@@ -234,3 +234,5 @@ jobs:
 # 2026-12-28 continuation after Run 65: resume its saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
 
 # 2026-12-28 continuation after Run 66: resume the saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
+
+# 2026-12-28 recovery after Run 67 RPC timeout: resume saved checkpoint with concurrency 2; no manifest refresh.
