@@ -167,7 +167,8 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
     for (const debt of debts) for (const collateral of collaterals) {
       const debtMarket = debt.market.toLowerCase();
       const collateralMarket = collateral.market.toLowerCase();
-      const forced = marketSnapshot.forcedLiquidation?.[collateralMarket];
+      // PolicyFacet checks forced liquidation against vTokenBorrowed, not vTokenCollateral.
+      const forced = marketSnapshot.forcedLiquidation?.[debtMarket];
       const incentive = marketSnapshot.effectiveLiquidationIncentives?.[collateralMarket];
       if (!incentive || typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
         pairChecks.push({
