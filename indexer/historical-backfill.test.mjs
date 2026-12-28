@@ -122,6 +122,41 @@ test("HTTP 413 payload-size responses trigger adaptive range splitting", async (
   assert.deepEqual(calls, [[2, 5], [2, 3], [4, 5]]);
 });
 
+test("timeout responses trigger adaptive range splitting", async () => {
+  const calls = [];
+  const rpc = async (_method, params) => {
+    const filter = params[0];
+    const start = Number(BigInt(filter.fromBlock));
+    const end = Number(BigInt(filter.toBlock));
+    calls.push([start, end]);
+    if (end - start > 1) throw new Error("timeout");
+    return [];
+  };
+  const result = await scanMarketRange(rpc, market, 2, 5);
+  assert.equal(result.complete, true);
+  assert.equal(result.rangeSplits, 1);
+  assert.equal(result.rpcLogRequests, 3);
+  assert.deepEqual(calls, [[2, 5], [2, 3], [4, 5]]);
+});
+
+test("single-block timeout splits event topics and still fails closed if irreducible", async () => {
+  const calls = [];
+  const result = await scanMarketRange(async (_method, params) => {
+    const topics = params[0].topics[0];
+    calls.push([...topics]);
+    if (topics.length > 1) throw new Error("timeout");
+    return [];
+  }, market, 2, 2);
+  assert.equal(result.complete, true);
+  assert.equal(result.topicSplits, 4);
+  assert.equal(result.rpcLogRequests, 9);
+  assert.equal(calls.length, 9);
+  await assert.rejects(
+    () => scanMarketRange(async () => { throw new Error("timeout"); }, market, 2, 2),
+    /timeout/
+  );
+});
+
 test("HTTP 413 remains a hard error after range and topic splitting are exhausted", async () => {
   await assert.rejects(
     () => scanMarketRange(async () => { throw new Error("RPC HTTP 413"); }, market, 2, 2),
