@@ -197,9 +197,8 @@ jobs:
           # Prefer an explicit workflow input; otherwise use the range measured for the selected provider.
           # The safe 5-block fallback is used only if the diagnostic cannot set a selection.
           if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
-          # Run 59 completed 3,600 chunks in 3,726 total RPC calls, below the 4,400-call budget.
-          # Raise the next bounded continuation to 4,000 chunks (~11% more work) while
-          # reducing concurrency to 2 after Run 67 hit an RPC timeout; Run 69 confirmed the 45-minute job limit, so allow 120 minutes while retaining the same checkpoint and request caps.
+          # Validated operating point: Run 70 completed 4,000 chunks in about 87 minutes.
+          # Keep the 4,400 RPC-call budget, 2 workers, and 120-minute timeout to preserve checkpoint reliability.
           MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-4400}"
           MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-4000}"
           echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
@@ -227,35 +226,5 @@ jobs:
           path: .cache/venus-historical-backfill/
           if-no-files-found: warn
           retention-days: 14
-# Manual push trigger: resume the existing cached checkpoint; do not refresh the manifest.
-# Checkpoint resume trigger: bounded read-only continuation; manifest refresh remains disabled.
-# Run 44 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
-# Run 45 checkpoint resume: bounded read-only continuation; preserve pinned manifest.
-# Run 46 checkpoint resume: automated bounded continuation; preserve pinned manifest and checkpoint.
-# Run 47 checkpoint resume: bounded read-only continuation; preserve pinned manifest and checkpoint.
-# Run 48 checkpoint resume: bounded read-only continuation; preserve pinned manifest and checkpoint.
 
-# 2026-12-27 resume trigger: use the saved pinned manifest/checkpoint; refresh_manifest remains false.
-
-# 2026-12-27 next bounded continuation: restore the newest saved checkpoint; never refresh the pinned manifest.
-
-# 2026-12-27 continuation trigger: resume artifact 17988294989 checkpoint only; no manifest refresh or reset.
-
-# Continue the existing bounded checkpoint after the prior artifact was inspected.
-
-# Continue the bounded historical scan from the latest verified checkpoint.
-
-# 2026-12-28 continuation: resume cached pinned checkpoint; keep refresh_manifest=false and retain bounded RPC/chunk budgets.
-# 2026-12-28 continuation after Run 61: resume its saved checkpoint; keep pinned block and manifest unchanged.
-
-# 2026-12-28 continuation after Run 62: resume the saved checkpoint; preserve the pinned block and manifest; keep refresh_manifest=false.
-
-# 2026-12-28 continuation after Run 64: resume its saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
-
-# 2026-12-28 continuation after Run 65: resume its saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
-
-# 2026-12-28 continuation after Run 66: resume the saved checkpoint; preserve pinned block and manifest; keep refresh_manifest=false.
-
-# 2026-12-28 recovery after Run 67 RPC timeout: resume saved checkpoint with concurrency 2; no manifest refresh.
-
-# 2026-12-28 recovery after Run 69 job timeout: restore its uploaded checkpoint; continue with a 120-minute bounded job and no manifest refresh.
+# 2026-12-29 continuation: resume the existing pinned checkpoint using the validated 4,000-chunk / 4,400-RPC / 2-worker / 120-minute operating point.
