@@ -36,6 +36,11 @@ export function buildPinnedForkManifest(report) {
     sourceCandidateCount: report?.shortfallCandidates?.length ?? 0,
     candidateCount: 0,
     candidates: [],
+    compatibilityDiagnostics: {
+      candidatesPassingLiveSafetyGates: 0,
+      exactPinnedHarnessMatches: 0,
+      rejectedByPinnedHarnessReason: {},
+    },
     actionReady: false,
     localOnly: true,
     reason: null,
@@ -124,8 +129,16 @@ export function buildPinnedForkManifest(report) {
         preGasAfterFlashFeeUsdWad: String(item.preGasAfterFlashFeeUsdWad ?? ""),
       };
 
+      base.compatibilityDiagnostics.candidatesPassingLiveSafetyGates += 1;
       const compatibility = inspectPinnedHarnessCompatibility(candidate);
-      if (!compatibility.supported) continue;
+      if (!compatibility.supported) {
+        for (const reason of compatibility.reasons) {
+          const counts = base.compatibilityDiagnostics.rejectedByPinnedHarnessReason;
+          counts[reason] = (counts[reason] ?? 0) + 1;
+        }
+        continue;
+      }
+      base.compatibilityDiagnostics.exactPinnedHarnessMatches += 1;
       eligible.push(candidate);
     }
   }
