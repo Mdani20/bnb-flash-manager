@@ -40,6 +40,9 @@ export function buildPinnedForkManifest(report) {
       candidatesPassingLiveSafetyGates: 0,
       exactPinnedHarnessMatches: 0,
       rejectedByPinnedHarnessReason: {},
+      exactPinnedTuplePermissionDenied: 0,
+      exactPinnedTuplePermissionUnverified: 0,
+      exactPinnedTuplePermissionAllowed: 0,
     },
     actionReady: false,
     localOnly: true,
@@ -70,6 +73,26 @@ export function buildPinnedForkManifest(report) {
     for (const item of screen.pairChecks) {
       const pair = item?.pair;
       const quote = item?.quote;
+      if (pair) {
+        const tupleProbe = {
+          borrower,
+          debtMarket: pair.borrowedMarket,
+          debtUnderlying: item.debtUnderlying,
+          collateralMarket: pair.collateralMarket,
+          collateralUnderlying: item.collateralUnderlying,
+          swapPath: quote?.path,
+        };
+        if (inspectPinnedHarnessCompatibility(tupleProbe).supported) {
+          const permissionProbe = item.protocolLiquidatorPermission;
+          if (permissionProbe?.status !== "verified") {
+            base.compatibilityDiagnostics.exactPinnedTuplePermissionUnverified += 1;
+          } else if (permissionProbe.allowed === true) {
+            base.compatibilityDiagnostics.exactPinnedTuplePermissionAllowed += 1;
+          } else {
+            base.compatibilityDiagnostics.exactPinnedTuplePermissionDenied += 1;
+          }
+        }
+      }
       if (item?.status !== "pair_and_dex_quote_verified" || !pair || !quote) continue;
       if (pair.blockTag !== blockTag || quote.blockTag !== blockTag ||
           quote.chainId !== 56 || quote.status !== "verified") continue;
