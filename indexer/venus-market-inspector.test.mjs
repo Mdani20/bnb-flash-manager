@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectVenusCoreMarkets, verifyCoreFlashLoanExecutor, verifyExecutorCaller, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
+import { inspectVenusCoreMarkets, verifyCoreLiquidationPermission, verifyCoreFlashLoanExecutor, verifyExecutorCaller, VENUS_CORE_MARKET_SELECTORS as S } from "./venus-market-inspector.js";
 import { venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
 
 const UNITROLLER="0xfd36e2c2a6789db23113685031d7f16329158384";
@@ -16,7 +16,7 @@ const words=(...values)=>"0x"+values.map(word).join("");
 const abiString=value=>{const bytes=Buffer.from(value,"utf8");const padded=bytes.toString("hex").padEnd(Math.ceil(bytes.length/32)*64,"0");return "0x"+word(32n)+word(BigInt(bytes.length))+padded;};
 const bool=n=>n?1n:0n;
 
-function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=true,paused=false,zeroPrice=false,forcedMarket=false,forcedUser=false,protocolPaused=false}={}) {
+function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=true,paused=false,zeroPrice=false,forcedMarket=false,forcedUser=false,protocolPaused=false,policyError=8n}={}) {
  const calls=[];
  const routeMap=new Map([
   [S.markets,marketRoute],
@@ -56,7 +56,7 @@ function makeRpc({marketRoute=true,actionPauseRoute=true,shortfall=0n,listed=tru
     const target="0x"+data.slice(10,18);
     return words(routeMap.get(target)?BigInt(FACET):0n);
    }
-   if(to===UNITROLLER && sel===S.liquidateBorrowAllowed) return words(8n);
+   if(to===UNITROLLER && sel===S.liquidateBorrowAllowed) return words(policyError);
    if(to===MARKET && sel===venusLiquidatorSelectorForTest("symbol()")) return abiString("vUSDT");
    if(to===MARKET && sel===S.isFlashLoanEnabled) return words(1n);
    if(to===MARKET && sel===S.flashLoanFeeMantissa) return words(9n*10n**14n);
@@ -102,6 +102,17 @@ test("reads live routes, storage config, market risk and oracle at one pinned bl
  assert.deepEqual(result.forcedLiquidation[MARKET],{marketWide:true,forUser:true});
  assert.ok(calls.filter(c=>c.method==="eth_call"||c.method==="eth_getStorageAt").every(c=>c.params.at(-1)===BLOCK));
  assert.ok(calls.every(c=>!["eth_sendTransaction","eth_sendRawTransaction"].includes(c.method)));
+});
+
+test("labels known Core liquidation policy error 17 as TOO_MUCH_REPAY",async()=>{
+ const {rpc}=makeRpc({policyError:17n});
+ const result=await verifyCoreLiquidationPermission({
+  rpc,borrower:BORROWER,borrowedMarket:MARKET,collateralMarket:MARKET,
+  liquidator:VENUS_LIQUIDATOR_ADDRESSES.liquidator,repayAmountRaw:"1",blockTag:BLOCK
+ });
+ assert.equal(result.allowed,false);
+ assert.equal(result.errorCode,"17");
+ assert.equal(result.errorName,"TOO_MUCH_REPAY");
 });
 
 test("fails closed when markets(address) is not routed",async()=>{
