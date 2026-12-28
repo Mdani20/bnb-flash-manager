@@ -228,3 +228,4 @@ jobs:
           retention-days: 14
 
 # 2026-12-29 continuation: resume the existing pinned checkpoint using the validated 4,000-chunk / 4,400-RPC / 2-worker / 120-minute operating point.
+# 2026-12-29 continuation: next bounded resume from the latest successful cached checkpoint; refresh_manifest remains false.
