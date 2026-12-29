@@ -52,7 +52,7 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +70,26 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
 
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 79
+        if: ${{ contains(github.event.head_commit.message, 'Resume Run 79 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52508483488
+          run-id: 52508483488
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run79-recovery
+
+      - name: Install recovered Run 79 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Resume Run 79 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run79-recovery/checkpoint.json
+          test -s .cache/run79-recovery/manifest.json
+          cp .cache/run79-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run79-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run79-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered Run 79's atomically persisted checkpoint; pinned manifest retained."
       - name: Recover the incrementally persisted checkpoint from cancelled Run 63
         if: ${{ contains(github.event.head_commit.message, 'Recover Run 63 checkpoint') }}
         uses: actions/download-artifact@v4
