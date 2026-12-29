@@ -235,3 +235,34 @@ jobs:
 # 2026-12-29 continuation after Run74: resume from the latest successful cached checkpoint; keep refresh_manifest false and preserve pinnedBlock.
 # 2026-12-29 continuation after Run75: resume latest successful checkpoint; preserve pinnedBlock and keep refresh_manifest false.
 # 2026-12-29 continuation after Run76: resume latest successful checkpoint; preserve pinnedBlock and keep refresh_manifest false.
+      - name: Queue next bounded continuation when coverage remains
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPORT=".cache/venus-historical-backfill/latest-report.json"
+          if [ ! -s "$REPORT" ]; then
+            echo "No report found; refusing to queue another run."
+            exit 0
+          fi
+          CONTINUE="$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            process.stdout.write(report.coverageComplete === false && report.stoppedReason === "chunk_budget" ? "true" : "false");
+          ' "$REPORT")"
+          if [ "$CONTINUE" != "true" ]; then
+            echo "Pinned coverage is complete or the stop reason is not the expected chunk budget; no continuation queued."
+            exit 0
+          fi
+          echo "Coverage remains; queueing one bounded continuation from the saved checkpoint."
+          jq -n --arg ref "$GITHUB_REF_NAME" '{
+            ref: $ref,
+            inputs: {
+              refresh_manifest: "false",
+              chunk_blocks: "50000",
+              max_rpc_requests: "4400",
+              max_chunks_per_run: "4000",
+              concurrency: "2"
+            }
+          }' | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/venus-historical-backfill.yml/dispatches" --input -
