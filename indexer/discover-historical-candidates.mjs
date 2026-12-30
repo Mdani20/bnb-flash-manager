@@ -76,6 +76,9 @@ export function discoverHistoricalCandidates(checkpoint, limit = 45) {
     completeMarketCount,
     completeChunkCount,
     uniqueCandidateCount: ranked.length,
+    // Preserve the complete deterministic address set for exhaustive batch scans.
+    // The bounded selectedCandidates field remains for existing callers.
+    allCandidateAddresses: ranked.map(item => item.address),
     selectionLimit: limit,
     selectionStrategy: "top_40_percent_plus_deterministic_rank_spread",
     selectedCandidates: selected.map(item => item.address),
