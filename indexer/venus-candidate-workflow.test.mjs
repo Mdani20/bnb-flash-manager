@@ -20,3 +20,32 @@ test("candidate refresh requires branch-scoped historical checkpoint discovery",
   assert.doesNotMatch(workflow, /VENUS_CANDIDATES_JSON:\s*>-/,
     "candidate addresses must come from the restored checkpoint, not a static fallback list");
 });
+
+test("candidate refresh scans the complete historical address set in bounded pinned batches", async () => {
+  const workflow = await readFile(
+    new URL("../.github/workflows/venus-candidate-readonly-refresh.yml", import.meta.url),
+    "utf8"
+  );
+  const batchRunner = await readFile(
+    new URL("./run-venus-candidate-batches.mjs", import.meta.url),
+    "utf8"
+  );
+  const discovery = await readFile(
+    new URL("./discover-historical-candidates.mjs", import.meta.url),
+    "utf8"
+  );
+  const verifier = await readFile(
+    new URL("./live-verify-shortfall-candidates.mjs", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(discovery, /allCandidateAddresses:\s*ranked\.map/);
+  assert.match(workflow, /report\.allCandidateAddresses\.length !== report\.uniqueCandidateCount/);
+  assert.match(workflow, /run-venus-candidate-batches\.mjs/);
+  assert.doesNotMatch(workflow, /selected-candidates\.json|selectedCandidates\.length/);
+  assert.match(batchRunner, /const batchSize = 50/);
+  assert.match(batchRunner, /VENUS_EVALUATION_BLOCK/);
+  assert.match(batchRunner, /refresh\.scanned \+ refresh\.errors !== unique\.length/);
+  assert.match(verifier, /requestedBlock > safeLatest/);
+  assert.match(verifier, /Math\.min\(50, Number\(process\.env\.VENUS_DEEP_CANDIDATE_COUNT/);
+});
