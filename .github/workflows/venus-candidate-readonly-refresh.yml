@@ -30,9 +30,9 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 360
     env:
-      VENUS_DEEP_CANDIDATE_COUNT: "19"
+      VENUS_DEEP_CANDIDATE_COUNT: "50"
       EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -46,72 +46,60 @@ jobs:
           key: ${{ runner.os }}-venus-candidate-discovery-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
-      - name: Require and discover candidates from the restored historical checkpoint
+      - name: Require and discover all candidates from the restored historical checkpoint
         run: |
           set -euo pipefail
           mkdir -p artifacts
           CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
           if [ ! -s "$CHECKPOINT" ]; then
-            echo "::error::Historical checkpoint was not restored for this branch. Refusing to use a hard-coded candidate list or report a fallback scan as historical discovery."
+            echo "::error::Historical checkpoint was not restored. Refusing fallback discovery."
             exit 1
           fi
-          node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 45 > artifacts/historical-candidate-discovery.json
+          node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 50 > artifacts/historical-candidate-discovery.json
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
           const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
           if (report.chainId !== 56 || !Number.isSafeInteger(report.pinnedBlock) ||
               !Number.isSafeInteger(report.completeChunkCount) || report.completeChunkCount < 1 ||
-              !Array.isArray(report.selectedCandidates) || report.selectedCandidates.length < 1 ||
-              report.selectedCandidates.length > 45 ||
-              report.selectedCandidates.some(address => !/^0x[a-f0-9]{40}$/.test(address))) {
-            throw new Error("Historical discovery produced no valid event-derived candidates; refusing fallback.");
+              !Array.isArray(report.allCandidateAddresses) || report.allCandidateAddresses.length < 1 ||
+              report.allCandidateAddresses.length !== report.uniqueCandidateCount ||
+              report.allCandidateAddresses.some(address => !/^0x[a-f0-9]{40}$/.test(address))) {
+            throw new Error("Complete historical discovery is invalid; refusing partial fallback.");
           }
-          writeFileSync("artifacts/selected-candidates.json", JSON.stringify(report.selectedCandidates));
-          appendFileSync(process.env.GITHUB_ENV,
-            "VENUS_CANDIDATES_JSON=" + JSON.stringify(report.selectedCandidates) + "\n");
+          writeFileSync("artifacts/all-candidates.json", JSON.stringify(report.allCandidateAddresses));
           const summary = [
-            "## Historical candidate discovery",
-            "",
-            "- Pinned block: " + report.pinnedBlock,
-            "- Complete chunks: " + report.completeChunkCount,
+            "## Exhaustive historical candidate discovery", "",
+            "- Pinned historical block: " + report.pinnedBlock,
+            "- Completed chunks: " + report.completeChunkCount,
             "- Markets with completed chunks: " + report.completeMarketCount,
-            "- Unique event-derived accounts: " + report.uniqueCandidateCount,
-            "- Accounts selected for live recheck: " + report.selectedCandidates.length,
-            "",
-            "Selection is based on event history only; current shortfall and profitability are evaluated separately."
+            "- All unique event-derived accounts: " + report.uniqueCandidateCount,
+            "", "Every discovered account is queued for bounded read-only live screening."
           ].join("\n") + "\n";
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
           console.log(JSON.stringify({
             pinnedBlock: report.pinnedBlock,
             completeChunks: report.completeChunkCount,
             completeMarkets: report.completeMarketCount,
-            uniqueEventDerivedAccounts: report.uniqueCandidateCount,
-            selectedForLiveRecheck: report.selectedCandidates.length
+            uniqueHistoricalAccounts: report.uniqueCandidateCount
           }));
           NODE
-      - name: Run read-only BNB candidate refresh at a confirmed block
+      - name: Run exhaustive read-only candidate refresh in bounded batches at one confirmed block
         run: |
           set -euo pipefail
-          mkdir -p artifacts
-          # Pass the exact artifact file directly to this process. This avoids
-          # shell/GITHUB_ENV propagation ambiguity for the bounded 45-address list.
-          VENUS_CANDIDATES_JSON="$(cat artifacts/selected-candidates.json)" \
-            node --experimental-default-type=module indexer/live-verify-shortfall-candidates.mjs \
-            > artifacts/venus-candidate-refresh.json
+          node indexer/run-venus-candidate-batches.mjs \
+            artifacts/all-candidates.json \
+            artifacts/venus-candidate-refresh.json
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           const discovery = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
           const refresh = JSON.parse(readFileSync("artifacts/venus-candidate-refresh.json", "utf8"));
-          if (refresh.inputCandidateCount !== discovery.selectedCandidates.length ||
-              refresh.uniqueCandidateCount !== discovery.selectedCandidates.length) {
-            throw new Error(
-              "Candidate propagation mismatch: discovery selected " +
-              discovery.selectedCandidates.length + ", refresh received " +
-              refresh.inputCandidateCount + " and uniquely scanned " +
-              refresh.uniqueCandidateCount
-            );
+          if (refresh.inputCandidateCount !== discovery.uniqueCandidateCount ||
+              refresh.uniqueCandidateCount !== discovery.uniqueCandidateCount ||
+              refresh.scanned + refresh.errors !== discovery.uniqueCandidateCount) {
+            throw new Error("Exhaustive batch propagation or accounting mismatch.");
           }
-          console.log("Verified exact propagation of " + refresh.scanned + " selected historical accounts.");
+          console.log("Verified exhaustive scan accounting for " + refresh.scanned +
+            " accounts at block " + refresh.evaluatedAtBlock + "; errors=" + refresh.errors);
           NODE
       - name: Validate report and publish bounded summary
         run: |
