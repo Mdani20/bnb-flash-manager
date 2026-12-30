@@ -32,7 +32,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 330
     env:
       VENUS_DEEP_CANDIDATE_COUNT: "50"
       EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
@@ -41,7 +41,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Restore prior candidate checkpoint artifact when continuing
+        if: ${{ inputs.resume_run_id != '' && inputs.resume_artifact_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run_id }}
+          artifact-ids: ${{ inputs.resume_artifact_id }}
+          path: artifacts
       - name: Restore latest completed historical backfill checkpoint
+        if: ${{ inputs.resume_run_id == '' }}
         uses: actions/cache/restore@v4
         with:
           path: .cache/venus-historical-backfill
@@ -49,6 +58,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
       - name: Require and discover all candidates from the restored historical checkpoint
+        if: ${{ inputs.resume_run_id == '' }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
@@ -85,12 +95,14 @@ jobs:
             uniqueHistoricalAccounts: report.uniqueCandidateCount
           }));
           NODE
-      - name: Run exhaustive read-only candidate refresh in bounded batches at one confirmed block
+      - name: Run or resume exhaustive read-only candidate refresh in bounded batches at one confirmed block
+        id: scan
         run: |
           set -euo pipefail
           node indexer/run-venus-candidate-batches.mjs \
             artifacts/all-candidates.json \
-            artifacts/venus-candidate-refresh.json
+            artifacts/venus-candidate-refresh.json \
+            artifacts/candidate-scan-checkpoint.json
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           const discovery = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
@@ -181,14 +193,48 @@ jobs:
           node indexer/live-venus-fork-candidate-manifest.mjs \
             artifacts/venus-candidate-refresh.json \
             artifacts/live-venus-fork-candidates.json
-      - name: Upload read-only candidate report
+      - name: Upload durable candidate scan checkpoint and batch reports
+        id: upload
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: venus-readonly-candidate-refresh
-          path: artifacts/*.json
+          name: venus-candidate-checkpoint-${{ github.run_id }}
+          path: artifacts/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 30
+      - name: Automatically dispatch the next scan segment when incomplete
+        if: ${{ always() && steps.upload.outcome == 'success' && (steps.scan.outcome == 'cancelled' || steps.scan.outcome == 'success') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          set -euo pipefail
+          if [ ! -s artifacts/candidate-scan-checkpoint.json ] || [ ! -s artifacts/all-candidates.json ]; then
+            echo "No durable candidate checkpoint exists; automatic continuation is not safe."
+            exit 0
+          fi
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const checkpoint = JSON.parse(readFileSync("artifacts/candidate-scan-checkpoint.json", "utf8"));
+          const candidates = JSON.parse(readFileSync("artifacts/all-candidates.json", "utf8"));
+          const totalBatches = Math.ceil(candidates.length / checkpoint.batchSize);
+          if (checkpoint.completedBatchCount >= totalBatches) {
+            console.log("All candidate batches are complete; no continuation dispatched.");
+            process.exit(0);
+          }
+          if (process.env.SCAN_OUTCOME !== "cancelled" && process.env.SCAN_OUTCOME !== "success") {
+            throw new Error("Unexpected scan outcome; refusing automatic continuation.");
+          }
+          NODE
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/venus-candidate-readonly-refresh.yml/dispatches" \
+            -d "{\"ref\":\"feat/guarded-venus-executor-deploy-script\",\"inputs\":{\"resume_run_id\":\"$GITHUB_RUN_ID\",\"resume_artifact_id\":\"$UPLOAD_ARTIFACT_ID\"}}"
+          echo "Dispatched the next read-only candidate scan segment from checkpoint artifact $UPLOAD_ARTIFACT_ID."
 
   fork-current-live-candidate:
     needs: refresh
