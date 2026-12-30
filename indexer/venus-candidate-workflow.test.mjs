@@ -45,7 +45,7 @@ test("candidate refresh scans the complete historical address set in bounded pin
   assert.doesNotMatch(workflow, /selected-candidates\.json|selectedCandidates\.length/);
   assert.match(batchRunner, /const batchSize = 50/);
   assert.match(batchRunner, /VENUS_EVALUATION_BLOCK/);
-  assert.match(batchRunner, /refresh\.scanned \+ refresh\.errors !== unique\.length/);
+  assert.match(batchRunner, /aggregate\.scanned \+ aggregate\.errors !== unique\.length/);
   assert.match(verifier, /requestedBlock > safeLatest/);
   assert.match(verifier, /Math\.min\(50, Number\(process\.env\.VENUS_DEEP_CANDIDATE_COUNT/);
 });
