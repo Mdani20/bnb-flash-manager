@@ -16,6 +16,8 @@ on:
       - "indexer/pinned-dex-gas-adapters.js"
       - "indexer/discover-historical-candidates.mjs"
       - "indexer/discover-historical-candidates.test.mjs"
+      - "indexer/run-venus-candidate-batches.mjs"
+      - "indexer/venus-candidate-workflow.test.mjs"
       - "indexer/live-venus-fork-candidate-manifest.mjs"
       - "scripts/verify-venus-executor-estimate-gas.mjs"
       - "script/PrepareVenusForkGasEstimate.s.sol"
