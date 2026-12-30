@@ -38,6 +38,9 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 const totalBatches = Math.ceil(unique.length / batchSize);
+const maxBatchesPerRun = Number(process.env.VENUS_MAX_BATCHES_PER_RUN || 700);
+if (!Number.isSafeInteger(maxBatchesPerRun) || maxBatchesPerRun < 1) throw new Error("VENUS_MAX_BATCHES_PER_RUN must be a positive integer.");
+const startingBatchCount = checkpoint.completedBatchCount;
 const atomicWrite = async (path, value) => {
   const target = resolve(path);
   await mkdir(dirname(target), { recursive: true });
@@ -88,6 +91,20 @@ for (let batchIndex = checkpoint.completedBatchCount; batchIndex < totalBatches;
   process.stdout.write("Completed and checkpointed batch " + checkpoint.completedBatchCount + "/" +
     totalBatches + ": " + checkpoint.completedAccountCount + "/" + unique.length +
     " accounts at block " + checkpoint.pinnedBlock + "\n");
+  if (checkpoint.completedBatchCount - startingBatchCount >= maxBatchesPerRun) break;
+}
+
+if (checkpoint.completedBatchCount < totalBatches) {
+  process.stdout.write(JSON.stringify({
+    status: "segment_checkpoint_saved",
+    complete: false,
+    completedBatchCount: checkpoint.completedBatchCount,
+    totalBatches,
+    completedAccountCount: checkpoint.completedAccountCount,
+    totalAccounts: unique.length,
+    pinnedBlock: checkpoint.pinnedBlock
+  }) + "\n");
+  process.exit(0);
 }
 
 const reports = [];
