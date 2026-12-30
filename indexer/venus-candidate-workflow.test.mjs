@@ -16,7 +16,7 @@ test("candidate refresh requires branch-scoped historical checkpoint discovery",
     /restore-keys:\s*\|\s*\n\s*\$\{\{\s*runner\.os\s*\}\}-venus-backfill-\$\{\{\s*github\.ref_name\s*\}\}-/);
   assert.match(workflow,
     /if \[ ! -s "\$CHECKPOINT" \]; then[\s\S]*?Refusing fallback discovery/);
-  assert.match(workflow, /VENUS_CANDIDATES_JSON=/);
+  assert.match(workflow, /all-candidates\.json/);
   assert.doesNotMatch(workflow, /VENUS_CANDIDATES_JSON:\s*>-/,
     "candidate addresses must come from the restored checkpoint, not a static fallback list");
 });
