@@ -79,7 +79,14 @@ if (BigInt(chainId) !== 56n) throw new Error("RPC endpoints are not BNB Chain 56
 const latest = BigInt(await rpc("eth_blockNumber", []));
 const confirmationOffset = 15n;
 if (latest <= confirmationOffset) throw new Error("Insufficient BNB block height");
-const blockNumber = Number(latest - confirmationOffset);
+const safeLatest = latest - confirmationOffset;
+const requestedBlock = process.env.VENUS_EVALUATION_BLOCK
+  ? BigInt(process.env.VENUS_EVALUATION_BLOCK)
+  : safeLatest;
+if (requestedBlock < 1n || requestedBlock > safeLatest) {
+  throw new Error("VENUS_EVALUATION_BLOCK must be a positive confirmed block no newer than latest-15");
+}
+const blockNumber = Number(requestedBlock);
 const report = await scanCandidatesAtBlock({
   rpc, candidates, blockNumber, nativeMarkets: NATIVE_MARKETS, concurrency: 1
 });
@@ -120,7 +127,7 @@ const reconciled = report.results.map(item => {
   };
 });
 const deepCandidateScreens = [];
-const deepCandidateLimit = Math.max(1, Math.min(19, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 19)));
+const deepCandidateLimit = Math.max(1, Math.min(50, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 19)));
 const priority = reconciled
   .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
   .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
