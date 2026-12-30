@@ -1,10 +1,12 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 
 const inputPath = process.argv[2];
 const outputPath = process.argv[3] || "artifacts/venus-candidate-refresh.json";
-if (!inputPath) throw new Error("Usage: node indexer/run-venus-candidate-batches.mjs <all-candidates.json> [output.json]");
+const checkpointPath = process.argv[4] || "artifacts/candidate-scan-checkpoint.json";
+if (!inputPath) throw new Error("Usage: node indexer/run-venus-candidate-batches.mjs <all-candidates.json> [output.json] [checkpoint.json]");
 
 const candidates = JSON.parse(await readFile(resolve(inputPath), "utf8"));
 if (!Array.isArray(candidates) || candidates.length < 1 ||
@@ -14,41 +16,85 @@ if (!Array.isArray(candidates) || candidates.length < 1 ||
 const unique = [...new Set(candidates.map(address => address.toLowerCase()))];
 if (unique.length !== candidates.length) throw new Error("Historical candidate list contains duplicates.");
 const batchSize = 50;
-const reports = [];
-let pinnedBlock = null;
+const inputHash = createHash("sha256").update(unique.join("\n")).digest("hex");
+const batchDir = resolve("artifacts/candidate-batches");
+await mkdir(batchDir, { recursive: true });
 
-for (let offset = 0; offset < unique.length; offset += batchSize) {
+let checkpoint = {
+  schemaVersion: 1, inputHash, inputCandidateCount: unique.length, batchSize,
+  pinnedBlock: null, completedBatchCount: 0, completedAccountCount: 0
+};
+try {
+  checkpoint = JSON.parse(await readFile(resolve(checkpointPath), "utf8"));
+  if (checkpoint.schemaVersion !== 1 || checkpoint.inputHash !== inputHash ||
+      checkpoint.inputCandidateCount !== unique.length || checkpoint.batchSize !== batchSize ||
+      !Number.isSafeInteger(checkpoint.completedBatchCount) || checkpoint.completedBatchCount < 0 ||
+      checkpoint.completedBatchCount > Math.ceil(unique.length / batchSize) ||
+      checkpoint.completedAccountCount !== Math.min(checkpoint.completedBatchCount * batchSize, unique.length) ||
+      (checkpoint.completedBatchCount > 0 && !Number.isSafeInteger(checkpoint.pinnedBlock))) {
+    throw new Error("Checkpoint does not match this exact candidate set or has invalid progress.");
+  }
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+const totalBatches = Math.ceil(unique.length / batchSize);
+const atomicWrite = async (path, value) => {
+  const target = resolve(path);
+  await mkdir(dirname(target), { recursive: true });
+  const temp = target + ".tmp";
+  await writeFile(temp, JSON.stringify(value, null, 2) + "\n");
+  const { rename } = await import("node:fs/promises");
+  await rename(temp, target);
+};
+for (let batchIndex = 0; batchIndex < checkpoint.completedBatchCount; batchIndex++) {
+  await access(resolve(batchDir, "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json"));
+}
+await atomicWrite(checkpointPath, checkpoint);
+
+for (let batchIndex = checkpoint.completedBatchCount; batchIndex < totalBatches; batchIndex++) {
+  const offset = batchIndex * batchSize;
   const batch = unique.slice(offset, offset + batchSize);
   const env = {
     ...process.env,
     VENUS_CANDIDATES_JSON: JSON.stringify(batch),
     VENUS_DEEP_CANDIDATE_COUNT: "50"
   };
-  if (pinnedBlock !== null) env.VENUS_EVALUATION_BLOCK = String(pinnedBlock);
+  if (checkpoint.pinnedBlock !== null) env.VENUS_EVALUATION_BLOCK = String(checkpoint.pinnedBlock);
   const child = spawnSync(process.execPath, [
     "--experimental-default-type=module",
     "indexer/live-verify-shortfall-candidates.mjs"
   ], { env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (child.error) throw child.error;
   if (child.status !== 0) {
-    throw new Error("Candidate batch " + (reports.length + 1) + " failed: " +
+    throw new Error("Candidate batch " + (batchIndex + 1) + " failed: " +
       String(child.stderr || child.stdout || "unknown child process error").slice(-4000));
   }
   let report;
   try { report = JSON.parse(child.stdout); }
-  catch { throw new Error("Candidate batch " + (reports.length + 1) + " returned invalid JSON"); }
+  catch { throw new Error("Candidate batch " + (batchIndex + 1) + " returned invalid JSON"); }
   if (report.chainId !== 56 || report.inputCandidateCount !== batch.length ||
-      report.uniqueCandidateCount !== batch.length || report.scanned + report.errors !== batch.length) {
-    throw new Error("Candidate batch " + (reports.length + 1) + " count or chain mismatch.");
+      report.uniqueCandidateCount !== batch.length || report.scanned + report.errors !== batch.length ||
+      !Number.isSafeInteger(report.evaluatedAtBlock)) {
+    throw new Error("Candidate batch " + (batchIndex + 1) + " count, chain or block mismatch.");
   }
-  if (pinnedBlock === null) pinnedBlock = report.evaluatedAtBlock;
-  if (report.evaluatedAtBlock !== pinnedBlock) throw new Error("Candidate batches were not evaluated at one pinned block.");
-  reports.push(report);
-  process.stdout.write("Completed batch " + reports.length + ": " +
-    Math.min(offset + batchSize, unique.length) + "/" + unique.length +
-    " accounts at block " + pinnedBlock + "\n");
+  if (checkpoint.pinnedBlock === null) checkpoint.pinnedBlock = report.evaluatedAtBlock;
+  if (report.evaluatedAtBlock !== checkpoint.pinnedBlock) throw new Error("Candidate batches were not evaluated at one pinned block.");
+
+  const batchFile = resolve(batchDir, "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json");
+  await atomicWrite(batchFile, report);
+  checkpoint.completedBatchCount = batchIndex + 1;
+  checkpoint.completedAccountCount = Math.min((batchIndex + 1) * batchSize, unique.length);
+  await atomicWrite(checkpointPath, checkpoint);
+  process.stdout.write("Completed and checkpointed batch " + checkpoint.completedBatchCount + "/" +
+    totalBatches + ": " + checkpoint.completedAccountCount + "/" + unique.length +
+    " accounts at block " + checkpoint.pinnedBlock + "\n");
 }
 
+const reports = [];
+for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+  reports.push(JSON.parse(await readFile(resolve(batchDir,
+    "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json"), "utf8")));
+}
 const sum = key => reports.reduce((total, report) => total + Number(report[key] || 0), 0);
 const mergedErrors = {};
 for (const report of reports) for (const [key, count] of Object.entries(report.rpcErrorCounts || {})) {
@@ -58,7 +104,7 @@ const aggregate = {
   status: sum("errors") === 0 ? "live_scan_complete" : "live_scan_partial",
   chainId: 56,
   latestBlock: reports[0].latestBlock,
-  evaluatedAtBlock: pinnedBlock,
+  evaluatedAtBlock: checkpoint.pinnedBlock,
   confirmationOffset: reports[0].confirmationOffset,
   rpcEndpoints: [...new Set(reports.flatMap(report => report.rpcEndpoints || []))],
   rpcFallbackEvents: sum("rpcFallbackEvents"),
@@ -91,20 +137,15 @@ const aggregate = {
   ])
 };
 if (aggregate.inputCandidateCount !== unique.length || aggregate.uniqueCandidateCount !== unique.length ||
-    aggregate.scanned + aggregate.errors !== unique.length) {
+    aggregate.scanned + aggregate.errors !== unique.length || checkpoint.completedBatchCount !== totalBatches) {
   throw new Error("Aggregate candidate accounting mismatch; refusing to publish a complete report.");
 }
-await mkdir(dirname(resolve(outputPath)), { recursive: true });
-await writeFile(resolve(outputPath), JSON.stringify(aggregate, null, 2) + "\n");
+await atomicWrite(outputPath, aggregate);
 process.stdout.write(JSON.stringify({
-  status: aggregate.status,
-  evaluatedAtBlock: aggregate.evaluatedAtBlock,
-  uniqueHistoricalAccounts: unique.length,
-  scanned: aggregate.scanned,
-  errors: aggregate.errors,
+  status: aggregate.status, evaluatedAtBlock: aggregate.evaluatedAtBlock,
+  uniqueHistoricalAccounts: unique.length, scanned: aggregate.scanned, errors: aggregate.errors,
   shortfallAccounts: aggregate.shortfallAccounts,
   reconciledShortfallAccounts: aggregate.reconciledShortfallAccounts,
   deepCandidateScreens: aggregate.deepCandidateScreens.length,
-  batchCount: aggregate.batchCount,
-  output: outputPath
+  batchCount: aggregate.batchCount, output: outputPath
 }, null, 2) + "\n");
