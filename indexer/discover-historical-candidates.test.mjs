@@ -70,6 +70,13 @@ test("keeps top cross-market accounts and deterministically spreads the remainin
     addresses[0], addresses[1], addresses[9], addresses[16], addresses[23]
   ]);
   assert.equal(new Set(report.selectedCandidates).size, 5);
+  assert.equal(report.allCandidateAddresses.length, 30);
+  assert.equal(new Set(report.allCandidateAddresses).size, 30);
+  assert.deepEqual(report.allCandidateAddresses, [...report.allCandidateAddresses].sort((a, b) => {
+    const indexA = addresses.indexOf(a);
+    const indexB = addresses.indexOf(b);
+    return indexA - indexB;
+  }));
 });
 
 test("supports a 45-account bounded sample without exceeding the parser ceiling", () => {
