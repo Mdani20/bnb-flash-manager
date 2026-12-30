@@ -46,6 +46,17 @@ test("candidate refresh scans the complete historical address set in bounded pin
   assert.match(batchRunner, /const batchSize = 50/);
   assert.match(batchRunner, /VENUS_EVALUATION_BLOCK/);
   assert.match(batchRunner, /aggregate\.scanned \+ aggregate\.errors !== unique\.length/);
+  assert.match(batchRunner, /candidate-scan-checkpoint\.json|checkpointPath/);
+  assert.match(batchRunner, /completedBatchCount/);
+  assert.match(batchRunner, /VENUS_MAX_BATCHES_PER_RUN/);
+  assert.match(batchRunner, /segment_checkpoint_saved/);
+  assert.match(batchRunner, /await atomicWrite\(checkpointPath, checkpoint\)/);
+  assert.match(workflow, /resume_run_id/);
+  assert.match(workflow, /resume_artifact_id/);
+  assert.match(workflow, /actions\/download-artifact@v4/);
+  assert.match(workflow, /Automatically dispatch the next scan segment when incomplete/);
+  assert.match(workflow, /steps\.scan\.outputs\.complete == 'false'/);
+  assert.match(workflow, /needs\.refresh\.outputs\.complete == 'true'/);
   assert.match(verifier, /requestedBlock > safeLatest/);
   assert.match(verifier, /Math\.min\(50, Number\(process\.env\.VENUS_DEEP_CANDIDATE_COUNT/);
 });
