@@ -36,7 +36,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: venus-candidate-readonly-refresh-${{ github.event_name }}-${{ github.ref }}
+  group: venus-candidate-readonly-refresh-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -279,7 +279,7 @@ jobs:
       - name: Download the manifest from this exact read-only refresh run
         uses: actions/download-artifact@v4
         with:
-          name: venus-readonly-candidate-refresh
+          name: venus-candidate-checkpoint-${{ github.run_id }}
           path: artifacts
       - name: Run exact candidate checks on a disposable pinned BNB fork
         run: |
