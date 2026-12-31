@@ -60,7 +60,8 @@ test("candidate refresh scans the complete historical address set in bounded pin
   assert.match(workflow, /resume_run_id/);
   assert.match(workflow, /resume_artifact_id/);
   assert.match(workflow, /actions\/download-artifact@v4/);
-  assert.match(workflow, /artifact-ids: \\$\\{\\{ inputs\\.resume_artifact_id \\}\\}[\\s\\S]*?merge-multiple: true/,
+  assert.match(workflow, /artifact-ids: \$\{\{ inputs\.resume_artifact_id \}\}/);
+  assert.match(workflow, /merge-multiple: true/,
     "resumed artifacts must be flattened into the artifacts root expected by the batch runner");
   assert.match(workflow, /Automatically dispatch the next scan segment when incomplete/);
   assert.match(workflow, /steps\.scan\.outputs\.complete == 'false'/);
