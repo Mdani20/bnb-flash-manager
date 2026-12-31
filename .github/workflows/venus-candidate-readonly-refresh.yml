@@ -49,6 +49,7 @@ jobs:
       VENUS_DEEP_CANDIDATE_COUNT: "50"
       VENUS_MAX_BATCHES_PER_RUN: "700"
       EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
+      BSC_RPC_URLS: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }},https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
