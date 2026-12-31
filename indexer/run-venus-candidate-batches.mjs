@@ -30,7 +30,8 @@ try {
       checkpoint.inputCandidateCount !== unique.length || checkpoint.batchSize !== batchSize ||
       !Number.isSafeInteger(checkpoint.completedBatchCount) || checkpoint.completedBatchCount < 0 ||
       checkpoint.completedBatchCount > Math.ceil(unique.length / batchSize) ||
-      checkpoint.completedAccountCount !== Math.min(checkpoint.completedBatchCount * batchSize, unique.length) ||
+      !Number.isSafeInteger(checkpoint.completedAccountCount) || checkpoint.completedAccountCount < 0 ||
+      checkpoint.completedAccountCount > unique.length ||
       (checkpoint.completedBatchCount > 0 && !Number.isSafeInteger(checkpoint.pinnedBlock))) {
     throw new Error("Checkpoint does not match this exact candidate set or has invalid progress.");
   }
@@ -40,7 +41,29 @@ try {
 const totalBatches = Math.ceil(unique.length / batchSize);
 const maxBatchesPerRun = Number(process.env.VENUS_MAX_BATCHES_PER_RUN || 700);
 if (!Number.isSafeInteger(maxBatchesPerRun) || maxBatchesPerRun < 1) throw new Error("VENUS_MAX_BATCHES_PER_RUN must be a positive integer.");
-const startingBatchCount = checkpoint.completedBatchCount;
+const completedBatchIndices = new Set();
+let completedAccountCount = 0;
+for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+  const expectedCount = unique.slice(batchIndex * batchSize, (batchIndex + 1) * batchSize).length;
+  const batchFile = resolve(batchDir, "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json");
+  try {
+    const report = JSON.parse(await readFile(batchFile, "utf8"));
+    if (report.chainId !== 56 || report.inputCandidateCount !== expectedCount ||
+        report.uniqueCandidateCount !== expectedCount || report.scanned + report.errors !== expectedCount ||
+        !Number.isSafeInteger(report.evaluatedAtBlock) ||
+        (checkpoint.pinnedBlock !== null && report.evaluatedAtBlock !== checkpoint.pinnedBlock)) {
+      throw new Error("Existing candidate batch " + (batchIndex + 1) + " has invalid accounting or block metadata.");
+    }
+    if (report.status === "live_scan_complete" && report.scanned === expectedCount && report.errors === 0) {
+      completedBatchIndices.add(batchIndex);
+      completedAccountCount += expectedCount;
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+checkpoint.completedBatchCount = completedBatchIndices.size;
+checkpoint.completedAccountCount = completedAccountCount;
 const atomicWrite = async (path, value) => {
   const target = resolve(path);
   await mkdir(dirname(target), { recursive: true });
@@ -49,12 +72,11 @@ const atomicWrite = async (path, value) => {
   const { rename } = await import("node:fs/promises");
   await rename(temp, target);
 };
-for (let batchIndex = 0; batchIndex < checkpoint.completedBatchCount; batchIndex++) {
-  await access(resolve(batchDir, "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json"));
-}
 await atomicWrite(checkpointPath, checkpoint);
+let processedThisRun = 0;
 
-for (let batchIndex = checkpoint.completedBatchCount; batchIndex < totalBatches; batchIndex++) {
+for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+  if (completedBatchIndices.has(batchIndex)) continue;
   const offset = batchIndex * batchSize;
   const batch = unique.slice(offset, offset + batchSize);
   const env = {
@@ -85,13 +107,22 @@ for (let batchIndex = checkpoint.completedBatchCount; batchIndex < totalBatches;
 
   const batchFile = resolve(batchDir, "batch-" + String(batchIndex + 1).padStart(6, "0") + ".json");
   await atomicWrite(batchFile, report);
-  checkpoint.completedBatchCount = batchIndex + 1;
-  checkpoint.completedAccountCount = Math.min((batchIndex + 1) * batchSize, unique.length);
+  if (report.status !== "live_scan_complete" || report.scanned !== batch.length || report.errors !== 0) {
+    process.stdout.write("Batch " + (batchIndex + 1) + " remains incomplete (" +
+      report.scanned + " scanned, " + report.errors + " errors); it will be retried in a later segment.\n");
+  } else {
+    completedBatchIndices.add(batchIndex);
+    completedAccountCount += batch.length;
+  }
+  checkpoint.completedBatchCount = completedBatchIndices.size;
+  checkpoint.completedAccountCount = completedAccountCount;
   await atomicWrite(checkpointPath, checkpoint);
-  process.stdout.write("Completed and checkpointed batch " + checkpoint.completedBatchCount + "/" +
-    totalBatches + ": " + checkpoint.completedAccountCount + "/" + unique.length +
-    " accounts at block " + checkpoint.pinnedBlock + "\n");
-  if (checkpoint.completedBatchCount - startingBatchCount >= maxBatchesPerRun) break;
+  processedThisRun++;
+  process.stdout.write("Processed batch " + (batchIndex + 1) + "/" + totalBatches + "; " +
+    checkpoint.completedBatchCount + "/" + totalBatches + " batches fully successful, " +
+    checkpoint.completedAccountCount + "/" + unique.length + " accounts complete at block " +
+    checkpoint.pinnedBlock + "\n");
+  if (processedThisRun >= maxBatchesPerRun) break;
 }
 
 if (checkpoint.completedBatchCount < totalBatches) {
