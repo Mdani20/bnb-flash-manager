@@ -268,7 +268,7 @@ jobs:
     timeout-minutes: 30
     env:
       BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
-      VENUS_GAS_CANDIDATE: live-busd
+      VENUS_GAS_CANDIDATE: live-candidate
       VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
     steps:
       - uses: actions/checkout@v4
