@@ -51,6 +51,12 @@ test("candidate refresh scans the complete historical address set in bounded pin
   assert.match(batchRunner, /VENUS_MAX_BATCHES_PER_RUN/);
   assert.match(batchRunner, /segment_checkpoint_saved/);
   assert.match(batchRunner, /await atomicWrite\(checkpointPath, checkpoint\)/);
+  assert.match(batchRunner, /completedBatchIndices\.add\(batchIndex\)/,
+    "only fully successful batch reports may count as completed");
+  assert.match(batchRunner, /report\.status === "live_scan_complete" && report\.scanned === expectedCount && report\.errors === 0/,
+    "partial or errored batches must be retried instead of being skipped by the checkpoint");
+  assert.match(batchRunner, /for \(let batchIndex = 0; batchIndex < totalBatches; batchIndex\+\+\)/,
+    "resume must re-evaluate all batch reports, not assume completion is a contiguous prefix");
   assert.match(workflow, /resume_run_id/);
   assert.match(workflow, /resume_artifact_id/);
   assert.match(workflow, /actions\/download-artifact@v4/);
