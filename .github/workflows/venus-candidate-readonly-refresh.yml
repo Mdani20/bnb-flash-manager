@@ -1,0 +1,301 @@
+name: Venus read-only candidate refresh
+
+on:
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: Previous run containing the durable scan checkpoint
+        required: false
+        type: string
+      resume_artifact_id:
+        description: Artifact ID containing the candidate list and completed batches
+        required: false
+        type: string
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/venus-candidate-readonly-refresh.yml"
+      - ".github/workflows/bstock-liquidator-compatibility.yml"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
+      - "indexer/venus-market-inspector.js"
+      - "indexer/venus-liquidator-verifier.js"
+      - "indexer/pinned-dex-gas-adapters.js"
+      - "indexer/discover-historical-candidates.mjs"
+      - "indexer/discover-historical-candidates.test.mjs"
+      - "indexer/run-venus-candidate-batches.mjs"
+      - "indexer/venus-candidate-workflow.test.mjs"
+      - "indexer/live-venus-fork-candidate-manifest.mjs"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
+      - "script/PrepareVenusForkGasEstimate.s.sol"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: venus-candidate-readonly-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    outputs:
+      complete: ${{ steps.scan.outputs.complete }}
+    timeout-minutes: 330
+    env:
+      VENUS_DEEP_CANDIDATE_COUNT: "50"
+      VENUS_MAX_BATCHES_PER_RUN: "700"
+      EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
+      BSC_RPC_URLS: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }},${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }},https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore prior candidate checkpoint artifact when continuing
+        if: ${{ inputs.resume_run_id != '' && inputs.resume_artifact_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run_id }}
+          artifact-ids: ${{ inputs.resume_artifact_id }}
+          path: artifacts
+          merge-multiple: true
+      - name: Restore latest completed historical backfill checkpoint
+        if: ${{ inputs.resume_run_id == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-candidate-discovery-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+      - name: Require and discover all candidates from the restored historical checkpoint
+        if: ${{ inputs.resume_run_id == '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
+          if [ ! -s "$CHECKPOINT" ]; then
+            echo "::error::Historical checkpoint was not restored. Refusing fallback discovery."
+            exit 1
+          fi
+          node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 50 > artifacts/historical-candidate-discovery.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+          if (report.chainId !== 56 || !Number.isSafeInteger(report.pinnedBlock) ||
+              !Number.isSafeInteger(report.completeChunkCount) || report.completeChunkCount < 1 ||
+              !Array.isArray(report.allCandidateAddresses) || report.allCandidateAddresses.length < 1 ||
+              report.allCandidateAddresses.length !== report.uniqueCandidateCount ||
+              report.allCandidateAddresses.some(address => !/^0x[a-f0-9]{40}$/.test(address))) {
+            throw new Error("Complete historical discovery is invalid; refusing partial fallback.");
+          }
+          writeFileSync("artifacts/all-candidates.json", JSON.stringify(report.allCandidateAddresses));
+          const summary = [
+            "## Exhaustive historical candidate discovery", "",
+            "- Pinned historical block: " + report.pinnedBlock,
+            "- Completed chunks: " + report.completeChunkCount,
+            "- Markets with completed chunks: " + report.completeMarketCount,
+            "- All unique event-derived accounts: " + report.uniqueCandidateCount,
+            "", "Every discovered account is queued for bounded read-only live screening."
+          ].join("\n") + "\n";
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          console.log(JSON.stringify({
+            pinnedBlock: report.pinnedBlock,
+            completeChunks: report.completeChunkCount,
+            completeMarkets: report.completeMarketCount,
+            uniqueHistoricalAccounts: report.uniqueCandidateCount
+          }));
+          NODE
+      - name: Run or resume exhaustive read-only candidate refresh in bounded batches at one confirmed block
+        id: scan
+        run: |
+          set -euo pipefail
+          node indexer/run-venus-candidate-batches.mjs \
+            artifacts/all-candidates.json \
+            artifacts/venus-candidate-refresh.json \
+            artifacts/candidate-scan-checkpoint.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from "node:fs";
+          const checkpoint = JSON.parse(readFileSync("artifacts/candidate-scan-checkpoint.json", "utf8"));
+          const candidates = JSON.parse(readFileSync("artifacts/all-candidates.json", "utf8"));
+          const complete = checkpoint.completedBatchCount === Math.ceil(candidates.length / checkpoint.batchSize);
+          if (checkpoint.inputCandidateCount !== candidates.length) throw new Error("Checkpoint input count mismatch.");
+          if (complete) {
+            const discovery = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+            const refresh = JSON.parse(readFileSync("artifacts/venus-candidate-refresh.json", "utf8"));
+            if (refresh.inputCandidateCount !== discovery.uniqueCandidateCount ||
+                refresh.uniqueCandidateCount !== discovery.uniqueCandidateCount ||
+                refresh.scanned + refresh.errors !== discovery.uniqueCandidateCount) {
+              throw new Error("Exhaustive batch propagation or accounting mismatch.");
+            }
+            console.log("Verified complete scan accounting for " + refresh.scanned + " accounts.");
+          } else {
+            console.log("Segment checkpoint saved: " + checkpoint.completedAccountCount + "/" + candidates.length);
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, "complete=" + String(complete) + "\n");
+          NODE
+      - name: Validate report and publish bounded summary
+        if: ${{ steps.scan.outputs.complete == 'true' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync("artifacts/venus-candidate-refresh.json", "utf8"));
+          if (report.chainId !== 56 || !report.evaluatedAtBlock || !Array.isArray(report.deepCandidateScreens)) {
+            throw new Error("Candidate refresh report is incomplete or not pinned to BNB Chain");
+          }
+          const lines = [
+            "## Venus read-only candidate refresh",
+            "",
+            "- Chain: BNB (56)",
+            "- Confirmed evaluation block: " + report.evaluatedAtBlock,
+            "- Input accounts: " + report.inputCandidateCount,
+            "- Unique accounts: " + report.uniqueCandidateCount,
+            "- Scanned: " + report.scanned,
+            "- Scan errors: " + report.errors,
+            "- Scan status: " + report.status,
+            "- Shortfall accounts at this block: " + report.shortfallAccounts,
+            "- Oracle-reconciled shortfalls: " + report.reconciledShortfallAccounts,
+            "- Deep screens: " + report.deepCandidateScreens.length,
+            "- RPC fallback events: " + report.rpcFallbackEvents,
+            "",
+            "This is read-only screening. It does not deploy, authorize, sign, broadcast, write to D1, or establish net profitability."
+          ];
+          const forcedPairs = report.deepCandidateScreens.flatMap(item =>
+            (item.pairChecks || []).filter(p => p.pair?.forcedLiquidationEnabled === true).map(p => ({ borrower: item.borrower, ...p }))
+          );
+          const forcedPositive = forcedPairs.filter(p =>
+            p.status === "pair_and_dex_quote_verified" &&
+            p.flashLoanLiquiditySufficient === true &&
+            p.afterIntrinsicGasFloorUsdWad != null &&
+            BigInt(p.afterIntrinsicGasFloorUsdWad) > 0n &&
+            p.maximumAffordableGasUnits != null &&
+            BigInt(p.maximumAffordableGasUnits) > 0n
+          );
+          const usd = value => {
+            if (value == null) return "unavailable";
+            const n = BigInt(value);
+            const sign = n < 0n ? "-" : "";
+            const abs = n < 0n ? -n : n;
+            return sign + (abs / 10n ** 18n).toString() + "." + (abs % 10n ** 18n).toString().padStart(18, "0").slice(0, 8);
+          };
+          lines.push("", "## Forced-liquidation candidates", "",
+            "- Forced-enabled pairs: " + forcedPairs.length,
+            "- Quote-verified, flash-liquid and positive after intrinsic gas floor: " + forcedPositive.length,
+            "- Exact Executor gas remains unavailable until an exact configured transaction can be simulated."
+          );
+          for (const p of forcedPositive) {
+            lines.push(
+              "",
+              "### " + p.borrower,
+              "- Debt market: " + (p.pair?.borrowedMarket || "unavailable"),
+              "- Collateral market: " + (p.pair?.collateralMarket || "unavailable"),
+              "- USD margin after intrinsic gas floor: $" + usd(p.afterIntrinsicGasFloorUsdWad),
+              "- Maximum affordable gas units: " + p.maximumAffordableGasUnits,
+              "- Pinned block: " + (p.pair?.blockTag || "unavailable"),
+              "- Full Executor simulation: required; this is not a net-profit verdict."
+            );
+          }
+          for (const item of report.deepCandidateScreens) {
+            lines.push("", "### " + (item.borrower || "Candidate screen"), "", "- Status: " + item.status);
+            if (item.reason) lines.push("- Reason: " + item.reason);
+            if (Array.isArray(item.pairChecks)) {
+              lines.push("- Pair checks: " + item.pairChecks.length);
+              lines.push("- Quote-verified pairs: " + item.pairChecks.filter(p => p.status === "pair_and_dex_quote_verified").length);
+              lines.push("- Pairs with positive pre-gas margin: " + item.pairChecks.filter(p => p.preGasAfterFlashFeeRaw && BigInt(p.preGasAfterFlashFeeRaw) > 0n).length);
+              lines.push("- Forced-liquidation-enabled pairs: " + item.pairChecks.filter(p => p.pair?.forcedLiquidationEnabled === true).length);
+              lines.push("- Exact Executor gas: unavailable without a deployed/configured project Executor.");
+            }
+          }
+          process.stdout.write(lines.join("\n") + "\n");
+          NODE
+      - name: Build block-pinned fail-closed fork candidate manifest
+        if: ${{ steps.scan.outputs.complete == 'true' }}
+        run: |
+          node indexer/live-venus-fork-candidate-manifest.mjs \
+            artifacts/venus-candidate-refresh.json \
+            artifacts/live-venus-fork-candidates.json
+      - name: Upload durable candidate scan checkpoint and batch reports
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-candidate-checkpoint-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Automatically dispatch the next scan segment when incomplete
+        if: ${{ always() && steps.upload.outcome == 'success' && steps.scan.outputs.complete == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          set -euo pipefail
+          if [ ! -s artifacts/candidate-scan-checkpoint.json ] || [ ! -s artifacts/all-candidates.json ]; then
+            echo "No durable candidate checkpoint exists; automatic continuation is not safe."
+            exit 0
+          fi
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const checkpoint = JSON.parse(readFileSync("artifacts/candidate-scan-checkpoint.json", "utf8"));
+          const candidates = JSON.parse(readFileSync("artifacts/all-candidates.json", "utf8"));
+          const totalBatches = Math.ceil(candidates.length / checkpoint.batchSize);
+          if (checkpoint.completedBatchCount >= totalBatches) {
+            console.log("All candidate batches are complete; no continuation dispatched.");
+            process.exit(0);
+          }
+          if (process.env.SCAN_OUTCOME !== "cancelled" && process.env.SCAN_OUTCOME !== "success") {
+            throw new Error("Unexpected scan outcome; refusing automatic continuation.");
+          }
+          NODE
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/venus-candidate-readonly-refresh.yml/dispatches" \
+            -d "{\"ref\":\"feat/guarded-venus-executor-deploy-script\",\"inputs\":{\"resume_run_id\":\"$GITHUB_RUN_ID\",\"resume_artifact_id\":\"$UPLOAD_ARTIFACT_ID\"}}"
+          echo "Dispatched the next read-only candidate scan segment from checkpoint artifact $UPLOAD_ARTIFACT_ID."
+
+  fork-current-live-candidate:
+    needs: refresh
+    if: ${{ needs.refresh.outputs.complete == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      VENUS_GAS_CANDIDATE: live-candidate
+      VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the manifest from this exact read-only refresh run
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-candidate-checkpoint-${{ github.run_id }}
+          path: artifacts
+      - name: Run exact candidate checks on a disposable pinned BNB fork
+        run: |
+          set -euo pipefail
+          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
+            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing; no fork simulation can run."
+            exit 1
+          fi
+          node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload current-candidate fork measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-current-live-candidate-fork
+          path: artifacts/venus-executor-estimate-gas-live-busd.json
+          if-no-files-found: warn
+          retention-days: 14
