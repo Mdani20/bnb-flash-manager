@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 330
     env:
       VENUS_DEEP_CANDIDATE_COUNT: "50"
-      VENUS_MAX_BATCHES_PER_RUN: "700"
+      VENUS_MAX_BATCHES_PER_RUN: "90"
       EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
       BSC_RPC_URLS: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }},${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }},https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org
     steps:
@@ -228,7 +228,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - name: Automatically dispatch the next scan segment when incomplete
-        if: ${{ always() && steps.upload.outcome == 'success' && steps.scan.outputs.complete == 'false' }}
+        if: ${{ always() && steps.upload.outcome == 'success' && steps.scan.outputs.complete != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           UPLOAD_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
