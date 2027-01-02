@@ -64,7 +64,7 @@ test("candidate refresh scans the complete historical address set in bounded pin
   assert.match(workflow, /merge-multiple: true/,
     "resumed artifacts must be flattened into the artifacts root expected by the batch runner");
   assert.match(workflow, /Automatically dispatch the next scan segment when incomplete/);
-  assert.match(workflow, /steps\.scan\.outputs\.complete == 'false'/);
+  assert.match(workflow, /steps\.scan\.outputs\.complete != 'true'/);
   assert.match(workflow, /needs\.refresh\.outputs\.complete == 'true'/);
   assert.match(workflow, /VENUS_GAS_CANDIDATE: live-candidate/,
     "fork gas validation must use one of the verifier supported candidate modes");
