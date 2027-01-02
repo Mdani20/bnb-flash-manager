@@ -2,6 +2,7 @@
 // Every eth_call is pinned to the same explicit block. Market discovery is external;
 // this module independently verifies live Diamond routes and decodes on-chain state.
 import { venusLiquidatorSelector as selector, venusKeccak256Hex, VENUS_LIQUIDATOR_ADDRESSES } from "./venus-liquidator-verifier.js";
+import { decodeAbiString } from "./venus-market-discovery.js";
 
 const UNITROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -198,16 +199,29 @@ export async function inspectVenusCoreMarkets({
   const forcedLiquidation={};
   for(const market of markets) {
     marketConfigs[market]=await readMarket(rpc,unitroller,market,blockTag);
-    const readFlashField=async (signature,decode,label)=>{
-      try { return decode(await call(rpc,market,signature,blockTag)); }
-      catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
-    };
-    flashLoanMarkets[market]={
-      enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
-      feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
-      protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
-      cashRaw:await readFlashField(SIG.getCash,data=>decodeWords(data)[0].toString(),"getCash")
-    };
+    let marketSymbol;
+    try {
+      marketSymbol=decodeAbiString(await call(rpc,market,selector("symbol()"),blockTag));
+    } catch(error) {
+      flashLoanMarkets[market]={status:"blocked_symbol_unresolved",error:String(error).slice(0,180)};
+    }
+    // Venus VIP-567 did not upgrade standalone vBNB. Do not call flash-loan
+    // getters on it: malformed/empty responses are expected and must not be
+    // misclassified as zero-fee or unreadable upgraded-market configuration.
+    if(marketSymbol?.toLowerCase()==="vbnb") {
+      flashLoanMarkets[market]={status:"not_supported_by_vip567",symbol:marketSymbol};
+    } else if(marketSymbol) {
+      const readFlashField=async (signature,decode,label)=>{
+        try { return decode(await call(rpc,market,signature,blockTag)); }
+        catch(error) { return {status:"read_error",error:String(error).slice(0,180),label}; }
+      };
+      flashLoanMarkets[market]={
+        enabled:await readFlashField(SIG.isFlashLoanEnabled,data=>decodeBool(decodeWords(data)[0],"isFlashLoanEnabled"),"isFlashLoanEnabled"),
+        feeMantissa:await readFlashField(SIG.flashLoanFeeMantissa,data=>decodeWords(data)[0].toString(),"flashLoanFeeMantissa"),
+        protocolShareMantissa:await readFlashField(SIG.flashLoanProtocolShareMantissa,data=>decodeWords(data)[0].toString(),"flashLoanProtocolShareMantissa"),
+        cashRaw:await readFlashField(SIG.getCash,data=>decodeWords(data)[0].toString(),"getCash")
+      };
+    }
     try {
       const marketFlagSlot=mappingStorageSlot(encodeAddress(market),45n);
       const forced=await storageWord(unitroller,marketFlagSlot);
@@ -335,6 +349,85 @@ export async function inspectVenusCoreMarkets({
 
 export const VENUS_CORE_MARKET_SELECTORS=SIG;
 
+
+/**
+ * Evaluate Venus Core's exact liquidateBorrowAllowed policy at one pinned block.
+ * A zero error code is a positive policy result for the explicitly supplied
+ * liquidator address; it does not prove flash-loan authorization or profitability.
+ */
+export async function verifyCoreLiquidationPermission({
+  rpc, borrower, borrowedMarket, collateralMarket, liquidator, repayAmountRaw,
+  blockTag, unitroller=UNITROLLER
+}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  for(const [label,value] of Object.entries({borrower,borrowedMarket,collateralMarket,liquidator,unitroller})) {
+    addr(value);
+  }
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const repay=BigInt(repayAmountRaw);
+  if(repay<=0n) throw new Error("Repay amount must be positive");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  const facet=await route(rpc,unitroller,SIG.liquidateBorrowAllowed,blockTag);
+  if(!facet) {
+    return {
+      status:"selector_unavailable",
+      allowed:null,
+      borrower:addr(borrower),
+      borrowedMarket:addr(borrowedMarket),
+      collateralMarket:addr(collateralMarket),
+      liquidator:addr(liquidator),
+      repayAmountRaw:repay.toString(),
+      blockTag
+    };
+  }
+  const data=SIG.liquidateBorrowAllowed+
+    encodeAddress(borrowedMarket)+encodeAddress(collateralMarket)+
+    encodeAddress(liquidator)+encodeAddress(borrower)+encodeUint(repay);
+  const words=decodeWords(await call(rpc,unitroller,data,blockTag));
+  const errorCode=words[0];
+  return {
+    status:"verified",
+    allowed:errorCode===0n,
+    errorCode:errorCode.toString(),
+    errorName:errorCode===0n?"NO_ERROR":errorCode===17n?"TOO_MUCH_REPAY":null,
+    borrower:addr(borrower),
+    borrowedMarket:addr(borrowedMarket),
+    collateralMarket:addr(collateralMarket),
+    liquidator:addr(liquidator),
+    repayAmountRaw:repay.toString(),
+    blockTag,
+    facet
+  };
+}
+
+/**
+ * Read the stored (not interest-accrued) borrow balance used by the standalone
+ * Comptroller liquidation-policy probe. Live position scans use borrowBalanceCurrent
+ * inside eth_call; comparing both values avoids treating a pre-accrual policy probe
+ * as a definitive denial of the later accrueInterest + liquidateBorrow transaction.
+ */
+export async function readStoredBorrowBalance({rpc,market,borrower,blockTag}) {
+  if(typeof rpc!=="function") throw new Error("RPC function is required");
+  addr(market); addr(borrower);
+  if(!/^0x[0-9a-fA-F]+$/.test(blockTag||"")) throw new Error("A fixed blockTag is required");
+  const chain=await rpcCall(rpc,"eth_chainId",[]);
+  if(typeof chain!=="string" || !/^0x[0-9a-fA-F]+$/.test(chain) || BigInt(chain)!==56n) {
+    throw new Error("RPC is not BNB Chain 56");
+  }
+  const data=selector("borrowBalanceStored(address)")+encodeAddress(borrower);
+  const storedBorrowRaw=decodeWords(await call(rpc,market,data,blockTag))[0];
+  return {
+    status:"verified",
+    chainId:"56",
+    market:addr(market),
+    borrower:addr(borrower),
+    blockTag,
+    storedBorrowRaw:storedBorrowRaw.toString()
+  };
+}
 
 /**
  * Verify the custom executor's authorizedFlashLoan mapping entry at one fixed block.

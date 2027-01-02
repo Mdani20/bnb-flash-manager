@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "engineering/indexer-hardening"
+      - "feat/guarded-venus-executor-deploy-script"
     paths:
       - "indexer/market-start-blocks.js"
       - "indexer/discover-market-start-blocks.mjs"

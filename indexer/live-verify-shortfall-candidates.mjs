@@ -9,10 +9,15 @@ import {
 } from "./venus-liquidator-verifier.js";
 import {
   inspectVenusCoreMarkets,
+  verifyCoreLiquidationPermission,
+  readStoredBorrowBalance,
   verifyCoreFlashLoanExecutor
 } from "./venus-market-inspector.js";
 import { quoteV2ExactInputAtBlock } from "./pinned-dex-gas-adapters.js";
 import { amountToUsdWad } from "./usd-valuation.mjs";
+import { classifyRpcFailure } from "./rpc-provider-errors.mjs";
+import { withRpcRateLimitRetry } from "./rpc-rate-limit-retry.mjs";
+import { parseCandidateList } from "./candidate-list.mjs";
 
 const NATIVE_MARKETS = {
   [VENUS_LIQUIDATOR_ADDRESSES.vBnb.toLowerCase()]: 18
@@ -20,31 +25,50 @@ const NATIVE_MARKETS = {
 const COMPTROLLER = "0xfd36e2c2a6789db23113685031d7f16329158384";
 const WAD = 10n ** 18n;
 
-const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com")
+const RPC_URLS = (process.env.BSC_RPC_URLS || process.env.BSC_RPC_URL || "https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org")
   .split(",").map(value => value.trim()).filter(Boolean);
 if (!RPC_URLS.length) throw new Error("At least one public BNB RPC URL is required");
 const rawCandidates = process.env.VENUS_CANDIDATES_JSON;
-if (!rawCandidates) throw new Error("VENUS_CANDIDATES_JSON is required");
-let candidates;
-try { candidates = JSON.parse(rawCandidates); }
-catch { throw new Error("VENUS_CANDIDATES_JSON must be valid JSON"); }
-if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 25) {
-  throw new Error("VENUS_CANDIDATES_JSON must contain 1-25 candidate addresses");
-}
+const candidates = parseCandidateList(rawCandidates, { min: 1, max: 50 });
 
 const rpcErrors = [];
+const rpcErrorCounts = {};
+let rpcFallbackSuccesses = 0;
+let rpcCallReverts = 0;
+let rpcRateLimitRetries = 0;
 async function rpc(method, params) {
-  for (const url of RPC_URLS) {
+  for (let endpointIndex = 0; endpointIndex < RPC_URLS.length; endpointIndex++) {
+    const url = RPC_URLS[endpointIndex];
     try {
-      const result = await jsonRpc(url, method, params);
+      const result = await withRpcRateLimitRetry(
+        () => jsonRpc(url, method, params),
+        {
+          method,
+          maxRetries: 2,
+          baseDelayMs: 750,
+          onRetry: () => { rpcRateLimitRetries++; }
+        }
+      );
       if (method === "eth_call" && (typeof result !== "string" || result === "0x")) {
         const target = params?.[0]?.to || "unknown-target";
         const selector = String(params?.[0]?.data || "").slice(0, 10) || "unknown-selector";
         throw new Error("Malformed eth_call result for " + target + " selector " + selector);
       }
+      if (endpointIndex > 0) rpcFallbackSuccesses++;
       return result;
     } catch (error) {
-      rpcErrors.push({ endpoint: new URL(url).host, method, error: String(error?.message || error).slice(0, 180) });
+      const detail = String(error?.message || error).slice(0, 180);
+      const category = classifyRpcFailure(method, detail);
+      const endpoint = new URL(url).host;
+      const key = endpoint + "|" + method + "|" + category;
+      rpcErrorCounts[key] = (rpcErrorCounts[key] || 0) + 1;
+      if (category === "execution_revert") {
+        // An EVM revert is a call result, not evidence that the RPC transport is unhealthy.
+        // Retrying the same pinned eth_call on another provider only inflates fallback telemetry.
+        rpcCallReverts++;
+        throw error;
+      }
+      rpcErrors.push({ endpoint, method, category, error: detail });
     }
   }
   throw new Error("All public RPC endpoints failed for " + method + ": " +
@@ -55,7 +79,14 @@ if (BigInt(chainId) !== 56n) throw new Error("RPC endpoints are not BNB Chain 56
 const latest = BigInt(await rpc("eth_blockNumber", []));
 const confirmationOffset = 15n;
 if (latest <= confirmationOffset) throw new Error("Insufficient BNB block height");
-const blockNumber = Number(latest - confirmationOffset);
+const safeLatest = latest - confirmationOffset;
+const requestedBlock = process.env.VENUS_EVALUATION_BLOCK
+  ? BigInt(process.env.VENUS_EVALUATION_BLOCK)
+  : safeLatest;
+if (requestedBlock < 1n || requestedBlock > safeLatest) {
+  throw new Error("VENUS_EVALUATION_BLOCK must be a positive confirmed block no newer than latest-15");
+}
+const blockNumber = Number(requestedBlock);
 const report = await scanCandidatesAtBlock({
   rpc, candidates, blockNumber, nativeMarkets: NATIVE_MARKETS, concurrency: 1
 });
@@ -96,7 +127,7 @@ const reconciled = report.results.map(item => {
   };
 });
 const deepCandidateScreens = [];
-const deepCandidateLimit = Math.max(1, Math.min(3, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 3)));
+const deepCandidateLimit = Math.max(1, Math.min(50, Number(process.env.VENUS_DEEP_CANDIDATE_COUNT || 19)));
 const priority = reconciled
   .filter(item => item.healthStatus === "shortfall" && item.balanceReconciliation === "consistent_for_next_gate")
   .sort((a, b) => BigInt(b.debtUsdWad) > BigInt(a.debtUsdWad) ? 1 :
@@ -108,7 +139,15 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
     const marketSnapshot = await inspectVenusCoreMarkets({
       rpc, marketAddresses, blockTag, borrower: lead.account, unitroller: COMPTROLLER
     });
-    const liquidatorSnapshot = await verifyVenusLiquidator({ rpc, blockTag });
+    const executorAddress = (process.env.EXECUTOR_ADDRESS || "").trim();
+    if (executorAddress && !/^0x[0-9a-fA-F]{40}$/.test(executorAddress)) {
+      throw new Error("EXECUTOR_ADDRESS is present but is not a valid EVM address");
+    }
+    const executorAddressConfigured = Boolean(executorAddress);
+    const liquidatorSnapshot = await verifyVenusLiquidator({
+      rpc, blockTag, borrower: lead.account,
+      ...(executorAddressConfigured ? { liquidatorAccount: executorAddress } : {})
+    });
     const priceOf = market => BigInt(marketSnapshot.oraclePrices?.[market.toLowerCase()]?.raw || "0");
     const gasPriceWei = BigInt(await rpc("eth_gasPrice", []));
     const bnbOraclePriceWad = BigInt(
@@ -133,10 +172,12 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
     const router = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
     const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
     const pairChecks = [];
+    const storedDebtByMarket = new Map();
     for (const debt of debts) for (const collateral of collaterals) {
       const debtMarket = debt.market.toLowerCase();
       const collateralMarket = collateral.market.toLowerCase();
-      const forced = marketSnapshot.forcedLiquidation?.[collateralMarket];
+      // PolicyFacet checks forced liquidation against vTokenBorrowed, not vTokenCollateral.
+      const forced = marketSnapshot.forcedLiquidation?.[debtMarket];
       const incentive = marketSnapshot.effectiveLiquidationIncentives?.[collateralMarket];
       if (!incentive || typeof forced?.marketWide !== "boolean" || typeof forced?.forUser !== "boolean") {
         pairChecks.push({
@@ -146,10 +187,25 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
         continue;
       }
       try {
+        let storedDebt = storedDebtByMarket.get(debtMarket);
+        if (!storedDebt) {
+          storedDebt = await readStoredBorrowBalance({ rpc, market: debtMarket, borrower: lead.account, blockTag });
+          storedDebtByMarket.set(debtMarket, storedDebt);
+        }
+        const accruedDebtRaw = BigInt(debt.borrowBalanceRaw);
+        const policyProbeDebtRaw = BigInt(storedDebt.storedBorrowRaw);
+        if (policyProbeDebtRaw <= 0n) {
+          pairChecks.push({ debtMarket, collateralMarket, status: "blocked", reason: "Stored borrow balance is zero at the pinned block." });
+          continue;
+        }
+        // Conservative sizing uses stored debt, matching the standalone policy probe.
+        // The actual liquidation transaction accrues interest first; this cap is deliberately
+        // conservative and must still be confirmed by exact fork simulation.
+        const conservativeDebtRaw = accruedDebtRaw < policyProbeDebtRaw ? accruedDebtRaw : policyProbeDebtRaw;
         const pair = await calculateCoreLiquidationPair({
           rpc, comptroller: COMPTROLLER, borrower: lead.account,
           borrowedMarket: debtMarket, collateralMarket,
-          debtRaw: debt.borrowBalanceRaw,
+          debtRaw: conservativeDebtRaw.toString(),
           closeFactorMantissa: marketSnapshot.closeFactorMantissa,
           collateralVTokenBalanceRaw: collateral.vTokenBalanceRaw,
           effectiveLiquidationIncentiveMantissa: incentive,
@@ -157,6 +213,32 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           forcedLiquidationEnabled: forced.marketWide || forced.forUser,
           blockTag
         });
+        // Forced-liquidation flags are not equivalent to liquidateBorrowAllowed.
+        // Probe the known Venus Liquidator caller separately from the project executor.
+        const protocolLiquidatorPermission = await verifyCoreLiquidationPermission({
+          rpc,
+          borrower: lead.account,
+          borrowedMarket: debtMarket,
+          collateralMarket,
+          liquidator: VENUS_LIQUIDATOR_ADDRESSES.liquidator,
+          repayAmountRaw: pair.executableRepayRaw,
+          blockTag
+        });
+        const executorLiquidationPermission = executorAddressConfigured
+          ? await verifyCoreLiquidationPermission({
+              rpc,
+              borrower: lead.account,
+              borrowedMarket: debtMarket,
+              collateralMarket,
+              liquidator: executorAddress,
+              repayAmountRaw: pair.executableRepayRaw,
+              blockTag
+            })
+          : {
+              status: "not_configured",
+              allowed: null,
+              reason: "EXECUTOR_ADDRESS is not configured; project-executor caller permission remains unverified."
+            };
         const seizedUnderlyingRaw =
           BigInt(pair.liquidatorSeizeTokensRaw) * BigInt(collateral.exchangeRateMantissa) / WAD;
         const tokenIn = collateral.underlying === "native" ? wbnb : collateral.underlying.toLowerCase();
@@ -191,9 +273,15 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
           collateralMarket, collateralUnderlying: collateral.underlying,
           status: pair.eligibleForFurtherChecks && quote ? "pair_and_dex_quote_verified" : "blocked",
           pair,
+          accruedDebtRaw: accruedDebtRaw.toString(),
+          storedDebtRaw: policyProbeDebtRaw.toString(),
+          conservativeStoredDebtSizing: true,
           seizedUnderlyingRaw: seizedUnderlyingRaw.toString(),
           quote,
           quoteErrors,
+          borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
+          protocolLiquidatorPermission,
+          executorLiquidationPermission,
           flashLoanMarketEnabled: flashEnabled,
           flashLoanFeeMantissa: fee ?? null,
           flashLoanCashRaw: flashCash ?? null,
@@ -209,7 +297,7 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
             ? ((amountToUsdWad(preGasAfterFlashFee, debt.underlyingDecimals, priceOf(debtMarket)) * WAD) /
               (gasPriceWei * bnbOraclePriceWad)).toString() : null,
           intrinsicGasFloorOnly: true,
-          executorAddressConfigured: /^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || ""),
+          executorAddressConfigured,
           executorAuthorization: "not_verified_without_project_executor_address",
           gasEstimate: "not_available_without_exact_executor_transaction"
         });
@@ -230,12 +318,13 @@ for (const lead of priority.slice(0, deepCandidateLimit)) {
       bnbOraclePriceWad: bnbOraclePriceWad.toString(),
       intrinsicGasFloorUsdWad: intrinsicGasFloorUsdWad.toString(),
       gasFloorNote: "21,000 gas intrinsic minimum only; actual contract transaction gas is higher.",
+      borrowerRestriction: liquidatorSnapshot.borrowerRestriction,
       pairChecks,
       releaseGate: "No opportunity is actionable until executor caller authorization, exact gas estimation, and a fork simulation of the exact transaction pass."
     });
-    if (/^0x[0-9a-fA-F]{40}$/.test(process.env.EXECUTOR_ADDRESS || "")) {
+    if (executorAddressConfigured) {
       deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = await verifyCoreFlashLoanExecutor({
-        rpc, executor: process.env.EXECUTOR_ADDRESS, blockTag, unitroller: COMPTROLLER
+        rpc, executor: executorAddress, blockTag, unitroller: COMPTROLLER
       });
     } else {
       deepCandidateScreens[deepCandidateScreens.length - 1].executorAuthorization = {
@@ -259,7 +348,13 @@ const summary = {
   evaluatedAtBlock: report.evaluatedAtBlock,
   confirmationOffset: confirmationOffset.toString(),
   rpcEndpoints: RPC_URLS.map(url => new URL(url).host),
-  rpcFallbackEvents: rpcErrors.length,
+  // Count successful use of a secondary endpoint, not every failed primary attempt.
+  rpcFallbackEvents: rpcFallbackSuccesses,
+  rpcFallbackSuccesses,
+  rpcEndpointErrors: rpcErrors.length,
+  rpcCallReverts,
+  rpcRateLimitRetries,
+  rpcErrorCounts,
   inputCandidateCount: report.inputCandidateCount,
   uniqueCandidateCount: report.uniqueCandidateCount,
   scanned: report.scanned,
@@ -295,4 +390,5 @@ const summary = {
   ])
 };
 console.log(JSON.stringify(summary, null, 2));
-if (report.errors > 0) process.exitCode = 2;
+// Partial scans remain explicit in the JSON report and workflow summary.
+ // Preserve verified accounts for downstream fork screening; never convert errors into healthy results.

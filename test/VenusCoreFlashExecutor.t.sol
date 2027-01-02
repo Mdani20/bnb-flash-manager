@@ -371,4 +371,20 @@ contract VenusCoreFlashExecutorTest {
         (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
         require(!ok, "pre-existing inventory must not backfill loss");
     }
+
+    function testProfitTransferPreservesPreexistingDebtTokenInventory() public {
+        debtToken.mint(address(executor), 100);
+        executor.flashLiquidate(_params(415));
+        require(debtToken.balanceOf(address(0xBEEF)) == 10, "recipient must receive only this trade's incremental profit");
+        require(debtToken.balanceOf(address(executor)) == 100, "pre-existing executor inventory must remain untouched");
+    }
+
+    function testRecipientReceivesNothingWhenMinimumProfitIsNotMet() public {
+        VenusCoreFlashExecutor.LiquidationParams memory p = _params(415);
+        p.minProfit = 11;
+        (bool ok, ) = address(executor).call(abi.encodeWithSelector(executor.flashLiquidate.selector, p));
+        require(!ok, "trade below minimum profit must revert");
+        require(debtToken.balanceOf(address(0xBEEF)) == 0, "recipient must receive nothing after reverted trade");
+        require(debtToken.balanceOf(address(executor)) == 0, "reverted trade must not leave executor funds");
+    }
 }

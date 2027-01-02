@@ -3,12 +3,37 @@ name: Venus access and live candidate verification
 
 on:
   workflow_dispatch:
+    inputs:
+      run_fork:
+        description: "Opt in to the bounded, read-only pinned BNB fork simulation after candidate verification"
+        required: true
+        default: false
+        type: boolean
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/bstock-liquidator-compatibility.yml"
+      - "indexer/bstock-liquidator-verifier.js"
+      - "indexer/bstock-liquidator-verifier.test.mjs"
+      - "indexer/live-verify-bstock-liquidator.mjs"
+      - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/candidate-list.mjs"
+      - "indexer/candidate-list.test.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.test.mjs"
+      - "indexer/scan-candidate-health.mjs"
+      - "indexer/liquidation-engine.js"
   pull_request:
     paths:
       - "indexer/bstock-liquidator-verifier.js"
       - "indexer/bstock-liquidator-verifier.test.mjs"
       - "indexer/live-verify-bstock-liquidator.mjs"
       - "indexer/live-verify-shortfall-candidates.mjs"
+      - "indexer/candidate-list.mjs"
+      - "indexer/candidate-list.test.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.mjs"
+      - "scripts/build-pinned-venus-fork-manifest.test.mjs"
       - "indexer/scan-candidate-health.mjs"
       - "indexer/liquidation-engine.js"
       - ".github/workflows/bstock-liquidator-compatibility.yml"
@@ -18,11 +43,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BSC_RPC_URLS: https://bsc-dataseed.binance.org,https://bsc-rpc.publicnode.com
+      # Public deployment address only; absent value keeps authorization checks fail-closed.
+      EXECUTOR_ADDRESS: ${{ vars.EXECUTOR_ADDRESS || '' }}
       # Bounded candidate snapshot from Preview D1, read on 2026-12-24.
       # Read-only access probe: check whether the user wallet is already an authorized BStock operator.
       BSTOCK_OPERATOR_PROBE_ADDRESS: "0x4EC9c1b0BdE0703B7fBa763AfB34fD2F0cb58129"
       BSTOCK_ROUTER_PROBE_ADDRESSES_JSON: '["0x10ed43c718714eb63d5aa57b78b54704e256024e"]'
-      VENUS_DEEP_CANDIDATE_COUNT: "3"
+      VENUS_DEEP_CANDIDATE_COUNT: "19"
       VENUS_CANDIDATES_JSON: >-
         ["0x5d1124fb77c539ec92e3ef853053bbce1e98271b","0xf4d3406dc82e5e5a4251b2afc4c5016358e7db8e","0x519c23b65e9d79b67fd804954d88d4cb48982957","0xb8f95d0707a6811cfa4676316de289beea0daa5d","0x00000b20f0f6a3a212aa6b85106709cd5941457c","0xf37a8fad82771ee2c27b698163646cb99e228ca9","0xb3fc535f715a163bfeb71f40082f5fc1c60e1667","0x6dd11b09c954ce53b5948f84e27142a220a800dc","0xdac976629020966a03ed95f19d0db8f3a8a7215a","0xf19f4c6427b154f766f114b45fd2e3b461e06764","0x356930cad4554f95f425d5ef8c22bca952c1aed1","0x19246d4cb92671d0f2166d00c9de687ead3206f8","0xe6eeb5d275fa784a32afc945b9d6844ac20b7aaa","0x4f6a9ffb1d57fe936a7a05c7f09a99623a9dd3c5","0xc1e8aa7348419a10e0b5413fb1dc4c3e2a00970d","0x5da0834f5dbec360675a2e32377e2346a01b7c12","0xf8673bb7c7b34ba8c6f4402c629a45019f945ab7","0xed11a3ee440816a9b12c3512262b424f3ebaea26","0x35d52daeace8bec91deccc5e7acbab7b16e98261","0xbea1ed3a54c4d19649713b246459a9228a4a13ee"]
     steps:
@@ -30,12 +57,66 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Restore latest completed historical backfill checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-candidate-discovery-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+      - name: Prefer candidates discovered from completed historical chunks
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          CHECKPOINT=".cache/venus-historical-backfill/checkpoint.json"
+          if [ -s "$CHECKPOINT" ]; then
+            node indexer/discover-historical-candidates.mjs "$CHECKPOINT" 25 > artifacts/historical-candidate-discovery.json
+            node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync("artifacts/historical-candidate-discovery.json", "utf8"));
+            if (report.chainId !== 56 || !Array.isArray(report.selectedCandidates)) {
+              throw new Error("Historical candidate discovery report is invalid");
+            }
+            const snapshotCandidates = JSON.parse(process.env.VENUS_CANDIDATES_JSON || "[]");
+            if (!Array.isArray(snapshotCandidates) ||
+                snapshotCandidates.some(address => typeof address !== "string" || !/^0x[a-f0-9]{40}$/.test(address))) {
+              throw new Error("Bounded Preview D1 candidate snapshot is invalid");
+            }
+            const union = [];
+            const seen = new Set();
+            const add = address => {
+              if (typeof address !== "string" || !/^0x[a-f0-9]{40}$/.test(address)) {
+                throw new Error("Candidate discovery returned an invalid address");
+              }
+              if (!seen.has(address)) { seen.add(address); union.push(address); }
+            };
+            // Interleave the bounded current snapshot with event-derived history.
+            // This ensures both independent discovery sources reach the deep-screen tier.
+            for (let i = 0; i < Math.max(snapshotCandidates.length, report.selectedCandidates.length); i++) {
+              if (i < snapshotCandidates.length) add(snapshotCandidates[i]);
+              if (i < report.selectedCandidates.length) add(report.selectedCandidates[i]);
+            }
+            writeFileSync("artifacts/selected-candidates.json", JSON.stringify(union));
+            process.stdout.write("Prepared " + snapshotCandidates.length +
+              " bounded snapshot accounts and " + report.selectedCandidates.length +
+              " event-derived accounts; deduplicated union=" + union.length +
+              " from " + report.completeChunkCount + " completed chunks across " +
+              report.completeMarketCount + " markets.\\n");
+            '
+            if [ -s artifacts/selected-candidates.json ]; then
+              echo "VENUS_CANDIDATES_JSON=$(cat artifacts/selected-candidates.json)" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "No restored historical checkpoint; retaining the bounded fallback candidate list."
+          fi
       - name: Syntax check
         run: |
           node --experimental-default-type=module --check indexer/bstock-liquidator-verifier.js
           node --experimental-default-type=module --check indexer/live-verify-bstock-liquidator.mjs
+          node --experimental-default-type=module --check scripts/build-pinned-venus-fork-manifest.mjs
+          node --experimental-default-type=module --check indexer/candidate-list.mjs
       - name: Unit tests
-        run: node --experimental-default-type=module --test indexer/bstock-liquidator-verifier.test.mjs indexer/usd-valuation.test.mjs
+        run: node --experimental-default-type=module --test indexer/bstock-liquidator-verifier.test.mjs indexer/usd-valuation.test.mjs scripts/build-pinned-venus-fork-manifest.test.mjs indexer/candidate-list.test.mjs
       - name: Read-only BNB BStockLiquidator compatibility verification
         run: node --experimental-default-type=module indexer/live-verify-bstock-liquidator.mjs | tee bstock-liquidator-report.json
 
@@ -60,3 +141,69 @@ jobs:
             bstock-liquidator-report.json
           if-no-files-found: ignore
           retention-days: 7
+
+  fork-best-pinned-candidate:
+    needs: verify
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_fork == true)) && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Dedicated Ankr archive secret; does not change the Backfill provider secret.
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }}
+      VENUS_GAS_CANDIDATE: live-candidate
+      VENUS_GAS_MANIFEST_PATH: artifacts/live-venus-fork-candidates.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the candidate report from this exact read-only scan
+        uses: actions/download-artifact@v4
+        with:
+          name: live-venus-candidate-report
+          path: artifacts
+      - name: Build a block-pinned, exact-harness fork manifest
+        run: |
+          node scripts/build-pinned-venus-fork-manifest.mjs \
+            artifacts/live-candidate-report.json \
+            artifacts/live-venus-fork-candidates.json
+      - name: Detect whether an exact pinned candidate exists
+        id: candidate
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("artifacts/live-venus-fork-candidates.json", "utf8"));
+          const ready = manifest.chainId === 56 && manifest.candidateCount === 1 &&
+            manifest.actionReady === false && manifest.localOnly === true;
+          appendFileSync(process.env.GITHUB_OUTPUT, "has_candidate=" + String(ready) + "\n");
+          console.log(JSON.stringify({
+            status: manifest.status,
+            sourceScanBlock: manifest.sourceScanBlock,
+            candidateCount: manifest.candidateCount,
+            actionReady: false,
+            localOnly: true
+          }));
+          NODE
+      - name: Require dedicated archive RPC secret without printing it
+        if: steps.candidate.outputs.has_candidate == 'true'
+        run: |
+          if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
+            echo "BSC_FORK_ARCHIVE_RPC_URL GitHub Actions secret is missing; fork simulation is blocked."
+            exit 1
+          fi
+      - name: Simulate the selected candidate on a disposable pinned BNB fork
+        if: steps.candidate.outputs.has_candidate == 'true'
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload pinned-candidate fork report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-best-pinned-candidate-fork
+          path: |
+            artifacts/live-venus-fork-candidates.json
+            artifacts/venus-executor-estimate-gas-live-candidate.json
+          if-no-files-found: warn
+          retention-days: 14

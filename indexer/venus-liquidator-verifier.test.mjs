@@ -100,7 +100,24 @@ test("checks borrower restriction and allowlist when both accounts are supplied"
   assert.equal(allowed.borrowerRestriction.allowedByThisCheck,true);
 });
 
-test("requires borrower and liquidator restriction inputs together", async()=>{
+test("checks borrower restriction without assuming a project Executor address", async()=>{
+  const restricted=mockRpc({restricted:true});
+  const denied=await verifyVenusLiquidator({rpc:restricted.rpc,blockTag:BLOCK,borrower:BORROWER});
+  assert.equal(denied.borrowerRestriction.restricted,true);
+  assert.equal(denied.borrowerRestriction.liquidator,null);
+  assert.equal(denied.borrowerRestriction.allowlisted,null);
+  assert.equal(denied.borrowerRestriction.allowedByThisCheck,null);
+
+  const unrestricted=mockRpc({restricted:false});
+  const permitted=await verifyVenusLiquidator({rpc:unrestricted.rpc,blockTag:BLOCK,borrower:BORROWER});
+  assert.equal(permitted.borrowerRestriction.restricted,false);
+  assert.equal(permitted.borrowerRestriction.allowedByThisCheck,true);
+});
+
+test("requires a borrower when a liquidator account is supplied", async()=>{
   const {rpc}=mockRpc();
-  await assert.rejects(verifyVenusLiquidator({rpc,blockTag:BLOCK,borrower:BORROWER}),/Provide both borrower/);
+  await assert.rejects(
+    verifyVenusLiquidator({rpc,blockTag:BLOCK,liquidatorAccount:BOT}),
+    /A borrower is required/
+  );
 });

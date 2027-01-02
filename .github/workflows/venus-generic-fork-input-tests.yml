@@ -1,0 +1,54 @@
+name: Venus generic fork input validation
+
+on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - "scripts/venus-fork-candidate-manifest.mjs"
+      - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - "scripts/venus-fork-candidate-support.mjs"
+      - "scripts/venus-fork-candidate-support.test.mjs"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
+      - "test/VenusCoreFlashExecutorGenericFork.t.sol"
+      - "contracts/VenusCoreFlashExecutor.sol"
+      - ".github/workflows/venus-generic-fork-input-tests.yml"
+  pull_request:
+    paths:
+      - "scripts/venus-fork-candidate-manifest.mjs"
+      - "scripts/venus-fork-candidate-manifest.test.mjs"
+      - "scripts/venus-fork-candidate-support.mjs"
+      - "scripts/venus-fork-candidate-support.test.mjs"
+      - "scripts/verify-venus-executor-estimate-gas.mjs"
+      - "test/VenusCoreFlashExecutorGenericFork.t.sol"
+      - "contracts/VenusCoreFlashExecutor.sol"
+      - ".github/workflows/venus-generic-fork-input-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venus-generic-fork-input-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Compile the manifest-driven generic fork harness without contacting an RPC
+        run: forge build
+      - name: Check executor gas-report script syntax
+        run: node --check scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Run generic pinned-manifest and compatibility validation tests
+        run: |
+          node --test \
+            scripts/venus-fork-candidate-manifest.test.mjs \
+            scripts/venus-fork-candidate-support.test.mjs

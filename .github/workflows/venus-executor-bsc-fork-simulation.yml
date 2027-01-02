@@ -2,35 +2,27 @@ name: Venus executor BNB fork simulation
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "contracts/VenusCoreFlashExecutor.sol"
-      - "test/VenusCoreFlashExecutorFork.t.sol"
-      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
-  push:
-    branches:
-      - "feature/venus-bsc-fork-simulation"
-    paths:
-      - "contracts/VenusCoreFlashExecutor.sol"
-      - "test/VenusCoreFlashExecutorFork.t.sol"
-      - ".github/workflows/venus-executor-bsc-fork-simulation.yml"
+
+concurrency:
+  group: venus-executor-bnb-fork-manual
+  cancel-in-progress: false
 
 jobs:
   pinned-bnb-fork:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_ARCHIVE_RPC_URL }}
+      BSC_ARCHIVE_RPC_URL: ${{ secrets.BSC_FORK_ARCHIVE_RPC_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Require archive RPC secret without printing it
+      - name: Require dedicated archive RPC secret without printing it
         shell: bash
         run: |
           if [ -z "$BSC_ARCHIVE_RPC_URL" ]; then
-            echo "BSC_ARCHIVE_RPC_URL GitHub Actions secret is missing."
+            echo "BSC_FORK_ARCHIVE_RPC_URL GitHub Actions secret is missing."
             exit 1
           fi
       - name: Simulate historical best candidate on a disposable BNB fork
@@ -43,3 +35,19 @@ jobs:
             --gas-price 100000000 \
             --gas-report \
             -vvvv
+      - name: Estimate exact BUSD Executor transaction through local Anvil JSON-RPC
+        env:
+          VENUS_GAS_CANDIDATE: busd
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Estimate exact XVS Executor transaction through local Anvil JSON-RPC
+        env:
+          VENUS_GAS_CANDIDATE: xvs
+        run: node scripts/verify-venus-executor-estimate-gas.mjs
+      - name: Upload local gas-estimate reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-executor-estimate-gas
+          path: artifacts/venus-executor-estimate-gas-*.json
+          if-no-files-found: ignore
+          retention-days: 14

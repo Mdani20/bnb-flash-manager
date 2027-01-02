@@ -94,7 +94,7 @@ test("BNB Core v10.4 borrower-aware seize calculation applies close factor and t
  assert.equal(result.eligibleForFurtherChecks,true);
 });
 
-test("BNB Core forced liquidation bypasses close factor but remains collateral bounded",async()=>{
+test("BNB Core forced-liquidation flag does not bypass the conservative close-factor cap",async()=>{
  const borrower="0x1111111111111111111111111111111111111111";
  const borrowed="0x2222222222222222222222222222222222222222";
  const collateral="0x3333333333333333333333333333333333333333";
@@ -112,8 +112,8 @@ test("BNB Core forced liquidation bypasses close factor but remains collateral b
   treasuryPercentMantissa:"500000000000000000",
   forcedLiquidationEnabled:true,blockTag:"0x123"
  });
- assert.equal(result.maxRepayRaw,"1000");
- assert.equal(result.executableRepayRaw,"1000");
+ assert.equal(result.maxRepayRaw,"500");
+ assert.equal(result.executableRepayRaw,"500");
  assert.equal(result.forcedLiquidationEnabled,true);
  assert.equal(result.collateralLimited,false);
 });

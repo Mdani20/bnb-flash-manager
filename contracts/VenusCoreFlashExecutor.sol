@@ -333,7 +333,11 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         // This contract must never carry an existing Venus debt position. This also makes
         // the optional partial-repayment debt conversion in FlashLoanFacet fail closed.
         uint256 existingExecutorDebt = params.debtMarket.borrowBalanceCurrent(address(this));
-        uint256 existingFlashSourceDebt = params.flashLoanMarket.borrowBalanceCurrent(address(this));
+        // When the debt and flash source are the same vToken (the common same-market
+        // flash-loan path), reuse the first accrued debt read instead of calling it twice.
+        uint256 existingFlashSourceDebt = address(params.flashLoanMarket) == address(params.debtMarket)
+            ? existingExecutorDebt
+            : params.flashLoanMarket.borrowBalanceCurrent(address(this));
         if (existingExecutorDebt != 0 || existingFlashSourceDebt != 0) revert ExecutorHasExistingDebt();
 
         startingDebtBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));
@@ -368,9 +372,11 @@ contract VenusCoreFlashExecutor is IFlashLoanReceiverCoreExecutor {
         uint256 executorDebtAfter = params.debtMarket.borrowBalanceCurrent(address(this));
         if (executorDebtAfter != 0) revert PartialFlashLoanDebt(executorDebtAfter);
         // Venus can convert an underpaid flash-loan remainder into debt on the
-        // flash-loan source market. This can differ from the liquidation debt market
-        // when both markets share the same underlying token.
-        uint256 flashSourceDebtAfter = params.flashLoanMarket.borrowBalanceCurrent(address(this));
+        // flash-loan source market. When both references are the same vToken, the
+        // first post-settlement read already proves both debt invariants.
+        uint256 flashSourceDebtAfter = address(params.flashLoanMarket) == address(params.debtMarket)
+            ? executorDebtAfter
+            : params.flashLoanMarket.borrowBalanceCurrent(address(this));
         if (flashSourceDebtAfter != 0) revert PartialFlashLoanDebt(flashSourceDebtAfter);
 
         uint256 finalDebtBalance = IERC20CoreExecutor(debtToken).balanceOf(address(this));

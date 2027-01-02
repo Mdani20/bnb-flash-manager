@@ -1,0 +1,288 @@
+# Select the best configured BNB log RPC, then resume bounded read-only backfill.
+# Push-triggered runs preserve the cached manifest/checkpoint; never set refresh_manifest on this path.
+name: Venus historical borrower backfill (read-only)
+
+on:
+  push:
+    branches:
+      - "feat/guarded-venus-executor-deploy-script"
+    paths:
+      - ".github/workflows/venus-historical-backfill.yml"
+      - "indexer/historical-backfill.mjs"
+      - "indexer/discover-market-start-blocks.mjs"
+      - "indexer/market-start-blocks.js"
+      - "indexer/rpc-range-diagnostic.mjs"
+      - "indexer/rpc-range-diagnostic.test.mjs"
+  workflow_dispatch:
+    inputs:
+      refresh_manifest:
+        description: "Start a new pinned coverage epoch (discards the cached manifest/checkpoint)"
+        required: false
+        type: boolean
+        default: false
+      chunk_blocks:
+        description: "Initial block span per log request; 50,000 was measured successfully at the pinned market boundary and adaptive splitting handles provider limits"
+        required: false
+        type: number
+        default: 50000
+      max_rpc_requests:
+        description: "Total RPC request budget per run, including preflight; sized for the measured 4,000-chunk continuation"
+        required: false
+        type: number
+        default: 4400
+      max_chunks_per_run:
+        description: "Maximum completed chunks per run; raised from 3,600 after run 59 completed within the RPC budget"
+        required: false
+        type: number
+        default: 4000
+      concurrency:
+        description: "Bounded concurrent market scans (1-8)"
+        required: false
+        type: number
+        default: 2
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: venus-historical-backfill-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore pinned manifest and checkpoint
+        if: ${{ inputs.refresh_manifest != true }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-
+
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 79
+        if: ${{ contains(github.event.head_commit.message, 'Resume Run 79 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52508483488
+          run-id: 52508483488
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run79-recovery
+
+      - name: Install recovered Run 79 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Resume Run 79 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run79-recovery/checkpoint.json
+          test -s .cache/run79-recovery/manifest.json
+          cp .cache/run79-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run79-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run79-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered Run 79's atomically persisted checkpoint; pinned manifest retained."
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 63
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 63 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52308528019
+          run-id: 52308528019
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run63-recovery
+
+      - name: Install recovered Run 63 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 63 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run63-recovery/checkpoint.json
+          test -s .cache/run63-recovery/manifest.json
+          cp .cache/run63-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run63-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run63-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered the atomic checkpoint written during Run 63; pinned manifest retained."
+
+      - name: Recover the incrementally persisted checkpoint from cancelled Run 69
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 69 checkpoint') }}
+        uses: actions/download-artifact@v4
+        with:
+          name: venus-historical-backfill-52354393348
+          run-id: 52354393348
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: .cache/run69-recovery
+
+      - name: Install recovered Run 69 checkpoint
+        if: ${{ contains(github.event.head_commit.message, 'Recover Run 69 checkpoint') }}
+        run: |
+          set -euo pipefail
+          test -s .cache/run69-recovery/checkpoint.json
+          test -s .cache/run69-recovery/manifest.json
+          cp .cache/run69-recovery/checkpoint.json .cache/venus-historical-backfill/checkpoint.json
+          cp .cache/run69-recovery/manifest.json .cache/venus-historical-backfill/manifest.json
+          cp .cache/run69-recovery/rpc-range-diagnostic.json .cache/venus-historical-backfill/rpc-range-diagnostic.json
+          echo "Recovered Run 69's newer checkpoint; pinned manifest retained."
+
+      - name: Validate archive RPC configuration
+        env:
+          NODEREAL_BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
+          BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_RPC_URL="${NODEREAL_BSC_ARCHIVE_RPC_URL:-}"
+          if [ -z "$ARCHIVE_RPC_URL" ]; then
+            echo "::error::NODEREAL_BSC_ARCHIVE_RPC_URL is required; refusing to silently fall back to another provider."
+            exit 1
+          fi
+          echo "::add-mask::$ARCHIVE_RPC_URL"
+          echo "BSC_RPC_URL=$ARCHIVE_RPC_URL" >> "$GITHUB_ENV"
+          echo "BSC_ARCHIVE_RPC_URL=$ARCHIVE_RPC_URL" >> "$GITHUB_ENV"
+          RPC_ENDPOINTS="${BSC_ARCHIVE_RPC_URLS:-}"
+          if [ -n "$ARCHIVE_RPC_URL" ]; then RPC_ENDPOINTS="$RPC_ENDPOINTS,$ARCHIVE_RPC_URL"; fi
+          if [ -n "${PUBLICNODE_BSC_RPC_URL:-}" ]; then RPC_ENDPOINTS="$RPC_ENDPOINTS,$PUBLICNODE_BSC_RPC_URL"; fi
+          echo "BSC_RPC_URLS=$RPC_ENDPOINTS" >> "$GITHUB_ENV"
+
+      - name: Prepare persistent local state
+        env:
+          REFRESH_MANIFEST: ${{ inputs.refresh_manifest }}
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/venus-historical-backfill
+          if [ "$REFRESH_MANIFEST" = "true" ]; then
+            rm -f .cache/venus-historical-backfill/manifest.json .cache/venus-historical-backfill/checkpoint.json
+          fi
+
+      - name: Discover a verified market manifest when starting a new epoch
+        run: |
+          set -euo pipefail
+          MANIFEST=".cache/venus-historical-backfill/manifest.json"
+          if [ ! -s "$MANIFEST" ]; then
+            node indexer/discover-market-start-blocks.mjs > "$MANIFEST"
+          fi
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const manifest = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            if (manifest.status !== "verified" || manifest.chainId !== 56 ||
+                !Number.isSafeInteger(manifest.pinnedBlock) ||
+                !Array.isArray(manifest.markets) || manifest.markets.length !== manifest.marketsDiscovered ||
+                manifest.markets.length === 0) {
+              throw new Error("Cached/discovered market manifest is incomplete or unverified");
+            }
+            process.stdout.write("Pinned BNB block " + manifest.pinnedBlock +
+              "; verified market boundaries " + manifest.markets.length + "\\n");
+          ' "$MANIFEST"
+
+      - name: Select RPC provider using bounded historical range probes
+        env:
+          BSC_ARCHIVE_RPC_URL: ${{ secrets.NODEREAL_BSC_ARCHIVE_RPC_URL }}
+          BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          PUBLICNODE_BSC_RPC_URL: ${{ secrets.PUBLICNODE_BSC_RPC_URL }}
+        run: |
+          set -euo pipefail
+          node indexer/rpc-range-diagnostic.mjs \
+            .cache/venus-historical-backfill/manifest.json \
+            .cache/venus-historical-backfill/rpc-range-diagnostic.json
+
+      - name: Run bounded event-derived historical backfill
+        env:
+          BSC_ARCHIVE_RPC_URLS: ${{ secrets.BSC_ARCHIVE_RPC_URLS }}
+          CHUNK_BLOCKS: ${{ inputs.chunk_blocks }}
+          MAX_RPC_REQUESTS: ${{ inputs.max_rpc_requests }}
+          MAX_CHUNKS_PER_RUN: ${{ inputs.max_chunks_per_run }}
+          BACKFILL_CONCURRENCY: ${{ inputs.concurrency || 2 }}
+        run: |
+          set -euo pipefail
+          SELECTED_CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-0}"
+          if ! [[ "$SELECTED_CHUNK_BLOCKS" =~ ^[0-9]+$ ]] || [ "$SELECTED_CHUNK_BLOCKS" -lt 2000 ]; then
+            echo "::error::Backfill paused: no configured provider passed the 2,000-block historical log-range probe. Diagnostic evidence is retained; checkpoint is not reset."
+            exit 1
+          fi
+          if [ -z "${BSC_RPC_URL:-}" ]; then
+            BSC_RPC_URL="${BSC_ARCHIVE_RPC_URLS%%,*}"
+          fi
+          if [ -z "${BSC_RPC_URL:-}" ]; then
+            echo "::error::No archive RPC endpoint is configured."
+            exit 1
+          fi
+          export BSC_RPC_URL
+          # Prefer an explicit workflow input; otherwise use the range measured for the selected provider.
+          # The safe 5-block fallback is used only if the diagnostic cannot set a selection.
+          if [ -z "${CHUNK_BLOCKS:-}" ]; then CHUNK_BLOCKS="${SELECTED_CHUNK_BLOCKS:-5}"; fi
+          # Validated operating point: Run 70 completed 4,000 chunks in about 87 minutes.
+          # Keep the 4,400 RPC-call budget, 2 workers, and 120-minute timeout to preserve checkpoint reliability.
+          MAX_RPC_REQUESTS="${MAX_RPC_REQUESTS:-4400}"
+          MAX_CHUNKS_PER_RUN="${MAX_CHUNKS_PER_RUN:-4000}"
+          echo "Backfill settings: chunk_blocks=$CHUNK_BLOCKS max_rpc_requests=$MAX_RPC_REQUESTS max_chunks=$MAX_CHUNKS_PER_RUN (checkpoint preserved)"
+          node indexer/historical-backfill.mjs \
+            --manifest .cache/venus-historical-backfill/manifest.json \
+            --checkpoint .cache/venus-historical-backfill/checkpoint.json \
+            --chunk-blocks "$CHUNK_BLOCKS" \
+            --max-rpc-requests "$MAX_RPC_REQUESTS" \
+            --max-chunks-per-run "$MAX_CHUNKS_PER_RUN" \
+            --concurrency "${BACKFILL_CONCURRENCY:-4}" \
+            | tee .cache/venus-historical-backfill/latest-report.json
+
+      - name: Save resumable checkpoint and pinned manifest
+        if: ${{ always() && !cancelled() && hashFiles('.cache/venus-historical-backfill/manifest.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/venus-historical-backfill
+          key: ${{ runner.os }}-venus-backfill-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload read-only coverage evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: venus-historical-backfill-${{ github.run_id }}
+          path: .cache/venus-historical-backfill/
+          if-no-files-found: warn
+          retention-days: 14
+
+# 2026-12-29 continuation: resume the existing pinned checkpoint using the validated 4,000-chunk / 4,400-RPC / 2-worker / 120-minute operating point.
+# 2026-12-29 continuation: next bounded resume from the latest successful cached checkpoint; refresh_manifest remains false.
+# 2026-12-29 continuation after Run72: resume from saved checkpoint; keep refresh_manifest false.
+# 2026-12-29 continuation after Run73: resume from saved checkpoint; keep refresh_manifest false.
+# 2026-12-29 continuation after Run74: resume from the latest successful cached checkpoint; keep refresh_manifest false and preserve pinnedBlock.
+# 2026-12-29 continuation after Run75: resume latest successful checkpoint; preserve pinnedBlock and keep refresh_manifest false.
+# 2026-12-29 continuation after Run76: resume latest successful checkpoint; preserve pinnedBlock and keep refresh_manifest false.
+      - name: Queue next bounded continuation when coverage remains
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPORT=".cache/venus-historical-backfill/latest-report.json"
+          if [ ! -s "$REPORT" ]; then
+            echo "No report found; refusing to queue another run."
+            exit 0
+          fi
+          CONTINUE="$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            process.stdout.write(report.coverageComplete === false && report.stoppedReason === "chunk_budget" ? "true" : "false");
+          ' "$REPORT")"
+          if [ "$CONTINUE" != "true" ]; then
+            echo "Pinned coverage is complete or the stop reason is not the expected chunk budget; no continuation queued."
+            exit 0
+          fi
+          echo "Coverage remains; queueing one bounded continuation from the saved checkpoint."
+          jq -n --arg ref "$GITHUB_REF_NAME" '{
+            ref: $ref,
+            inputs: {
+              refresh_manifest: "false",
+              chunk_blocks: "50000",
+              max_rpc_requests: "4400",
+              max_chunks_per_run: "4000",
+              concurrency: "2"
+            }
+          }' | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/venus-historical-backfill.yml/dispatches" --input -
